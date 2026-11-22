@@ -184,7 +184,6 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		var item: Item = Item.new()
 		item.unit = source_unit
 		CommonUtil.bean_properties_copy(item_meta_res, item)
-		# 手动赋值 skill_script
 		item.item_script = item_meta_res.item_script
 		item.item_res = item_meta_res
 		item.sort = idx
@@ -194,8 +193,6 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		# skill id
 		item.id = UUID.v4()
 
-		# 实例化技能脚本
-		# assert(skill.skill_script != null, "skill script not define")
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
 		elif item_meta_res.modifier_bundle == null:

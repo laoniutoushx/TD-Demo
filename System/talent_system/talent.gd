@@ -97,9 +97,6 @@ signal talent_cast_end(talent_context: TalentContext)	# 技能施法结束事件
 
 
 @export_group("Talent Other Steup")
-# Talent Script Template( 用于 动态 处理 Talent 逻辑 )
-@export var talent_script: Script
-var talent_script_instance: Variant
 
 
 
