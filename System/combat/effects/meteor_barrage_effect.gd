@@ -112,8 +112,8 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 		if is_instance_valid(common_util) and (not bool(_def.get(&"impact_only_first_audio")) or idx == 0):
 			common_util.call(&"play_audio", _source, str(_def.get(&"audio_impact")), float(_def.get(&"audio_impact_vol")))
 
-		if bool(_def.get(&"apply_slow_from_skill")) and is_instance_valid(buff_sys) and is_instance_valid(common_util):
-			var bf = common_util.call(&"get_first_value", _skill.buff_map)
+		if bool(_def.get(&"apply_slow_from_skill")) and is_instance_valid(buff_sys):
+			var bf = _skill.buff_map.values()[0] if not _skill.buff_map.is_empty() else null
 			var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService
 			if bf != null and buff_svc != null:
 				var ratio := clampf(1.0 - float(bf.value) / 100.0, 0.1, 1.0) if bf.value_unit == BuffResource.VALUE_UNIT.PERCENT else 0.5
