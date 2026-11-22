@@ -22,8 +22,8 @@ func run() -> void:
 	var LaserClass = load("res://VFX/laser/laser.gd")
 	var LightningArcClass = load("res://VFX/lightning_arc/LightningArcVFX.gd")
 	var PresetClass = load("res://VFX/lightning_arc/LightningArcPreset.gd")
-	var ThunderChainClass = load("res://System/skill_system/resources/damage/thunder_chain.gd")
-	var ForkedLightningClass = load("res://System/skill_system/resources/damage/forked_lightning.gd")
+	var ThunderChainClass = load("res://System/combat/effects/thunder_chain_effect.gd")
+	var ForkedLightningClass = load("res://System/combat/effects/forked_lightning_effect.gd")
 
 	var main_scene = load("res://Main.tscn").instantiate()
 	root.add_child(main_scene)
@@ -130,7 +130,7 @@ func run() -> void:
 	stage.add_child(hop_near)
 	hop_near.global_position = Vector3(6.5, 0.0, 1.0)
 
-	var picked = ThunderChainClass._pick_nearest_unhit(hop_a, [hop_far, hop_near, hop_a], [hop_a])
+	var picked = ThunderChainClass.pick_nearest_unhit(hop_a, [hop_far, hop_near, hop_a], [hop_a])
 	check(picked == hop_near, "ThunderChain picks nearest un-struck enemy")
 
 	vfx_sys.recycle_vfx(chain)

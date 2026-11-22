@@ -1,0 +1,150 @@
+extends EffectDefinition
+
+const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
+
+
+func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
+	return _ThunderChainRuntime.new()
+
+
+class _ThunderChainRuntime extends EffectRuntime:
+	var _skill: Skill
+	var _src_u: BaseUnit
+	var _tgt_u: BaseUnit
+	var _damaged_units: Array = []
+	var _waves_left: int = 0
+	var _interval: float = 0.1
+	var _accum: float = 0.0
+
+	func _get_autoload(node_name: NodePath) -> Object:
+		var loop := Engine.get_main_loop()
+		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
+
+	func start(ctx: ExecutionContext) -> void:
+		_skill = ctx.source_snapshot.get("skill") as Skill
+		_src_u = ctx.get_source() as BaseUnit
+		_tgt_u = ctx.get_target() as BaseUnit
+		if not is_instance_valid(_skill) or not is_instance_valid(_src_u) or not is_instance_valid(_tgt_u):
+			return
+		_waves_left = maxi(1, _skill.wave)
+		_interval = _skill.internal_time if _skill.internal_time > 0.0 else 0.1
+		_step_chain(true)
+		_waves_left -= 1
+
+	func advance(delta: float) -> void:
+		if _waves_left <= 0 or disposed or not is_instance_valid(_skill):
+			return
+		_accum += delta
+		while _accum >= _interval and _waves_left > 0:
+			_accum -= _interval
+			_step_chain(false)
+			_waves_left -= 1
+
+	func _step_chain(is_first: bool) -> void:
+		if not is_instance_valid(_src_u) or not is_instance_valid(_skill):
+			_waves_left = 0
+			return
+		var sys_util := _get_autoload(^"SystemUtil")
+		var common_util := _get_autoload(^"CommonUtil")
+		var unit_sys: Object = sys_util.get(&"unit_system") if is_instance_valid(sys_util) else null
+		var fire_pos: Node3D = null
+		if is_first:
+			if is_instance_valid(common_util):
+				for fp in common_util.call(&"get_fire_pos", _src_u):
+					if is_instance_valid(fp) and fp is Node3D:
+						fire_pos = fp
+						break
+		else:
+			if not is_instance_valid(_tgt_u) or not is_instance_valid(unit_sys):
+				_waves_left = 0
+				return
+			_src_u = _tgt_u
+			var candidates: Array = unit_sys.call(&"get_units_in_range", _src_u, _skill.match_range, BaseUnit.ARMOR_TYPE_ENUM.ENEMY)
+			var next_target := pick_nearest_unhit(_src_u, candidates, _damaged_units)
+			if next_target == null:
+				_waves_left = 0
+				return
+			_tgt_u = next_target
+
+		_damaged_units.append(_tgt_u)
+		_damaged_units.append(_src_u)
+		_spawn_arc(_src_u, _tgt_u, fire_pos)
+		if is_instance_valid(_tgt_u) and is_instance_valid(common_util):
+			common_util.call(&"play_audio", _tgt_u, "闪电链_爱给网_aigei_com", -5)
+
+	func _spawn_arc(src_u: BaseUnit, tgt_u: BaseUnit, fire_pos: Node3D) -> void:
+		var sys_util := _get_autoload(^"SystemUtil")
+		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
+		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
+
+		var vfx_name := "chain_lightning"
+		var preset_path := ""
+		if is_instance_valid(_skill) and _skill.value_ext is Dictionary:
+			vfx_name = str(_skill.value_ext.get("vfx_name", "chain_lightning"))
+			preset_path = str(_skill.value_ext.get("lightning_preset", ""))
+
+		var vfx: Node3D = null
+		if is_instance_valid(vfx_sys):
+			vfx = vfx_sys.call(&"create_vfx", vfx_name, VFXSystem.VFX_TYPE.RUNNING)
+			if vfx == null and vfx_name != "laser":
+				vfx = vfx_sys.call(&"create_vfx", "laser", VFXSystem.VFX_TYPE.RUNNING)
+			if vfx != null:
+				(vfx_sys as Node).add_child(vfx)
+				if not preset_path.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(preset_path):
+					var preset_res = ResourceLoader.load(preset_path)
+					if preset_res != null:
+						vfx.call("apply_preset", preset_res)
+				if vfx.has_method("set_line_by_unit"):
+					vfx.call("set_line_by_unit", src_u, tgt_u, fire_pos)
+
+		if is_instance_valid(vfx_sys) and is_instance_valid(tgt_u):
+			var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null)
+			if is_instance_valid(sparks):
+				tgt_u.add_child(sparks)
+				sparks.position.y = tgt_u._height * 0.5
+				if sparks.has_method("play"):
+					sparks.call("play")
+		if is_instance_valid(tgt_u):
+			RTS_CTRL.add_trauma(0.12, tgt_u.global_position)
+		if is_instance_valid(src_u) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):
+			dmg_sys.call(&"skill_damage", _skill, src_u, tgt_u)
+
+		if vfx == null:
+			return
+		var loop := Engine.get_main_loop()
+		if not (loop is SceneTree):
+			return
+		var dur := float(vfx.call("get_total_duration")) if vfx.has_method("get_total_duration") and vfx.has_method("play") else 0.5
+		if vfx.has_method("play"):
+			vfx.call("play")
+		var vfx_ref: WeakRef = weakref(vfx)
+		(loop as SceneTree).create_timer(dur).timeout.connect(func() -> void:
+			var v := vfx_ref.get_ref() as Node3D
+			if is_instance_valid(v):
+				if is_instance_valid(vfx_sys):
+					vfx_sys.call(&"recycle_vfx", v)
+				else:
+					v.queue_free()
+		)
+
+	static func pick_nearest_unhit(origin_unit: Node, candidates: Array, hit_list: Array) -> BaseUnit:
+		var hit_ids := {}
+		for u in hit_list:
+			if is_instance_valid(u):
+				hit_ids[u.get_instance_id()] = true
+		var best: BaseUnit = null
+		var best_dist_sq := INF
+		var origin_pos: Vector3 = origin_unit.global_position
+		for c in candidates:
+			if not is_instance_valid(c) or hit_ids.has(c.get_instance_id()):
+				continue
+			if c.has_method("is_alive") and not c.is_alive():
+				continue
+			var d_sq := origin_pos.distance_squared_to(c.global_position)
+			if d_sq < best_dist_sq:
+				best_dist_sq = d_sq
+				best = c
+		return best
+
+static func pick_nearest_unhit(origin_unit: Node, candidates: Array, hit_list: Array) -> BaseUnit:
+	return _ThunderChainRuntime.pick_nearest_unhit(origin_unit, candidates, hit_list)

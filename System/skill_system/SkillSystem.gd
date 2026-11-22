@@ -115,9 +115,6 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 			# add to unit tree
 			skill.name = skill.code
 			source_unit.add_child(skill)
-
-			if is_instance_valid(skill.skill_script_instance):
-				skill.add_child(skill.skill_script_instance)
 			_apply_skill_bundle(skill, source_unit)
 
 			# 被动技能注册（攻击、受击触发）
@@ -166,8 +163,6 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 	source_unit.skill_map[skill.code] = skill
 	skill.name = skill.code
 	source_unit.add_child(skill)
-	if is_instance_valid(skill.skill_script_instance):
-		skill.add_child(skill.skill_script_instance)
 	_apply_skill_bundle(skill, source_unit)
 	if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type)
 		and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)):
@@ -225,8 +220,6 @@ func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource,
 		# skill property init
 		CommonUtil.bean_properties_copy(skill_meta_res, skill)
 		
-		# 手动赋值 skill_script
-		skill.skill_script = skill_meta_res.skill_script
 		skill.skill_meta_res = skill_meta_res
 		skill.sort = idx
 
@@ -239,13 +232,8 @@ func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource,
 		# skill unit
 		skill.unit = source_unit
 
-
-		# 实例化技能脚本
-		# assert(skill.skill_script != null, "skill script not define")
-		if skill.skill_script != null:
-			skill.skill_script_instance = skill.skill_script.new()
-		elif skill_meta_res.ability_definition == null and skill_meta_res.modifier_bundle == null:
-			printerr("ERROR: %s skill script not define" % [skill.title])
+		if skill_meta_res.ability_definition == null and skill_meta_res.modifier_bundle == null:
+			printerr("ERROR: %s skill ability_definition/modifier_bundle not define" % [skill.title])
 		
 		return skill
 	

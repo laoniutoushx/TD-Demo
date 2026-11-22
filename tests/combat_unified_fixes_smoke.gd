@@ -126,32 +126,38 @@ func _run() -> void:
 		assert(sk.skill_level_up.get_connections().is_empty(), "Connections must be cleaned up on slot exit_tree")
 	sk.free()
 
-	# 6. Same-source REFRESH with updated modifiers (rage_power level-up while active)
-	var rage_script = load("res://System/skill_system/resources/effect/rage_power.gd").new()
-	var skill_ctx_cls = load("res://System/skill_system/domain/SkillContext.gd")
-	var rage_skill = SkillCls.new()
-	rage_skill.unit = unit
-	var rage_buff = BuffCls.new()
-	rage_buff.code = "rage_atk"
-	rage_buff.prop = "attack_value"
-	rage_buff.value = 50.0
-	rage_buff.value_unit = BuffResCls.VALUE_UNIT.PERCENT
-	rage_buff.value_dir = BuffResCls.VALUE_DIR.POSITIVE
-	rage_buff.cooldown = 5.0
-	rage_skill.buff_map["rage_atk"] = rage_buff
-	rage_script.action(skill_ctx_cls.new(rage_skill, unit, unit, Vector3.ZERO))
+	# 6. Same-source REFRESH with updated modifiers (e.g. rage_power level-up while active)
+	var rage_mod1 := AttributeModifierDefScript.new()
+	rage_mod1.attribute = &"attack_value"
+	rage_mod1.op = CombatTypesScript.ModOp.PERCENT_ADD
+	rage_mod1.value = 0.5
+	var rage_def1 := BuffDefinitionScript.new()
+	rage_def1.buff_id = &"rage_power"
+	rage_def1.group_id = &"rage_power"
+	rage_def1.lifetime_mode = CombatTypesScript.LifetimeMode.TIMED
+	rage_def1.duration = 5.0
+	rage_def1.stacking = CombatTypesScript.StackingPolicy.REFRESH
+	rage_def1.modifiers = [rage_mod1]
+	buff_svc.acquire(rage_def1, unit, unit)
 	assert(is_equal_approx(unit.attack_value, 150.0), "RagePower lv1 must set attack_value to 150.0 (got %s)" % unit.attack_value)
 	buff_svc.advance(2.0)
-	rage_buff.value = 100.0
-	rage_script.action(skill_ctx_cls.new(rage_skill, unit, unit, Vector3.ZERO))
+	var rage_mod2 := AttributeModifierDefScript.new()
+	rage_mod2.attribute = &"attack_value"
+	rage_mod2.op = CombatTypesScript.ModOp.PERCENT_ADD
+	rage_mod2.value = 1.0
+	var rage_def2 := BuffDefinitionScript.new()
+	rage_def2.buff_id = &"rage_power"
+	rage_def2.group_id = &"rage_power"
+	rage_def2.lifetime_mode = CombatTypesScript.LifetimeMode.TIMED
+	rage_def2.duration = 5.0
+	rage_def2.stacking = CombatTypesScript.StackingPolicy.REFRESH
+	rage_def2.modifiers = [rage_mod2]
+	buff_svc.acquire(rage_def2, unit, unit)
 	assert(is_equal_approx(unit.attack_value, 200.0), "RagePower lv2 recast while active must update attack_value to 200.0 (got %s)" % unit.attack_value)
 	var rage_snap := buff_svc.get_group_snapshot(unit, &"rage_power")
 	assert(is_equal_approx(float(rage_snap.get("remaining", 0.0)), 5.0), "RagePower recast must refresh remaining to 5.0 (got %s)" % rage_snap.get("remaining", 0.0))
 	buff_svc.advance(5.1)
 	assert(is_equal_approx(unit.attack_value, 100.0), "RagePower expiry must restore attack_value to 100.0 (got %s)" % unit.attack_value)
-	rage_buff.free()
-	rage_skill.free()
-	rage_script.free()
 
 	# 7. Same-source REFRESH with changed controls must not flicker unchanged locks
 	var ctrl_svc: ControlService = buff_svc.control_service

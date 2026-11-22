@@ -49,7 +49,8 @@ Level 创建原型 BattleContext，统一推进技能、状态和触发队列，
 - `greedy_talent.gd` / `greedy_talent.tres`、`cooldown_talent.tres`、`shutdown_talent.tres` 全部迁至 `ModifierBundle` / `AbilityDefinition`，已移除 `TalentSystem.gd` 旧 `talent_script` 执行分支；
 - `critical_hit.gd`、`missing.gd`、`force_field.gd`、`recovery.gd` 与 `bounce_attack.gd`、`mult_attack.gd`、`rage_power.gd` 全部迁离 `BuffSystem.apply()`（11/11 无头回归测试通过，退出零泄漏）；
 - `ItemSystem.gd`、`SkillSystem.gd`、`TalentSystem.gd` 均已脱离 `BuffSystem.init_buff_for_unit_by_res()`，该方法已从 `BuffSystem.gd` 删除；
-- 全部技能资源（含效果、治疗、建造、升级、Boss 与主动伤害技能）已迁至 `AbilityDefinition` / `ModifierBundle`，并已移除 `SkillSystem.gd` 中的 `_build_script_bridge_ability()` 旧桥接分支；
+- 全部技能资源（含效果、治疗、建造、升级、Boss 与主动伤害技能）已迁至原生 `EffectDefinition` / `AbilityDefinition` / `ModifierBundle`（含 7 个主动伤害技能拆分为 `MeteorBarrageEffect`、`StormHammerEffect`、`ForkedLightningEffect`、`ScreamWaveEffect`、`ThunderChainEffect`、`TornadoFoxIEffect`），`skill_script =`、`skill_logic_script` 引用与 `SkillSystem.gd` 旧脚本实例化分支均已清零并移除；
+- 已删除 27 个已废弃的旧技能、天赋与桥接脚本（含 `ScriptActionEffect`、`SkillNodeRunnerEffect`、`building_base_turret.gd`、`building_level_up.gd`、`cooldown_talent.gd`、`greedy_talent.gd`、`shutdown_talent.gd` 及全部旧 `damage`/`effect`/`heal` 脚本），升级取消时 `Turret` 与 `UpgradeTowerEffect` 同步恢复物理处理；14/14 无头回归测试通过；
 - 30 塔真实开火压测（`prototype_pressure.gd -- --live-towers`，60 秒 Forward+ 1080×768，30 座开火塔 + 60 移动敌 + 60 状态）：物理处理 P50/P95 为 `10.33 / 15.25 ms`（低于 `16.67 ms` 门槛），渲染帧间隔 P50/P95 为 `16.65 / 20.59 ms`，退回菜单后弹体归零。
 
-后续视觉与波次表现阶段可按需将各旧主动技能的内部延时/VFX 逐个拆分为纯 `.tres` 的 `AbilityDefinition`。
+后续视觉与波次表现阶段可按需继续细化各主动技能的阶段演出与 VFX 表现。

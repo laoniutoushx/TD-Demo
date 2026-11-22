@@ -116,9 +116,7 @@ func run() -> void:
 	var wave_skill = queen.skill_map.get("scream_wave")
 	check(is_instance_valid(wave_skill), "Queen has scream_wave skill")
 	var wave_ctx = SkillContextScript.new(wave_skill, null, queen, queen.global_position + Vector3(18.0, 0.0, 0.0))
-	var wave_script = load("res://System/skill_system/resources/damage/scream_wave.gd").new()
-	level.add_child(wave_script)
-	wave_script.action(wave_ctx)
+	main.skill_system.release(wave_ctx)
 
 	await create_timer(0.10).timeout
 	await _capture_png(root, "res://.godot/queen_vfx_review/sonic_wave_launch.png")
@@ -152,9 +150,7 @@ func run() -> void:
 	var pain_skill = queen.skill_map.get("scream_pain")
 	check(is_instance_valid(pain_skill), "Queen has scream_pain skill")
 	var pain_ctx = SkillContextScript.new(pain_skill, null, queen, queen.global_position)
-	var pain_script = load("res://System/skill_system/resources/damage/scream_pain.gd").new()
-	level.add_child(pain_script)
-	pain_script.action(pain_ctx)
+	main.skill_system.release(pain_ctx)
 
 	await create_timer(0.14).timeout
 	await _capture_png(root, "res://.godot/queen_vfx_review/scream_pain_burst.png")
@@ -174,13 +170,11 @@ func run() -> void:
 		cow.health = 5000.0
 	queen.level_component.level_up()
 	check(wave_skill.level == 2 and wave_skill.wave == 2, "Queen level up advances scream_wave to Lv 2 with wave=2")
-	var multi_wave_script = load("res://System/skill_system/resources/damage/scream_wave.gd").new()
-	level.add_child(multi_wave_script)
-	multi_wave_script.action(wave_ctx)
+	main.skill_system.release(wave_ctx)
 	await create_timer(0.40).timeout
 	var active_waves := 0
-	for child in multi_wave_script.get_children():
-		if child.visible:
+	for child in queen.get_parent().get_children():
+		if child.visible and child.has_method("set") and "max_distance" in child:
 			active_waves += 1
 	check(active_waves == 2, "Lv 2 Sonic Wave spawns 2 staggered shockwaves (active=%d)" % active_waves)
 	await _capture_png(root, "res://.godot/queen_vfx_review/sonic_wave_lv2_double.png")

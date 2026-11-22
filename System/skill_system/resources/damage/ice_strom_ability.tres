@@ -1,28 +1,35 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
 [ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
 [ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/skill_node_runner_effect.gd" id="4_eff"]
-[ext_resource type="Script" path="res://System/skill_system/resources/damage/ice_storm.gd" id="5_sc"]
-[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="6_pr"]
+[ext_resource type="Script" path="res://System/combat/effects/meteor_barrage_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
 
 [sub_resource type="Resource" id="Resource_cue"]
-script = ExtResource("6_pr")
+script = ExtResource("5_pr")
 cue_id = &"ice_strom.cast"
 anim_semantic = &"cast"
 
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_eff")
-skill_logic_script = ExtResource("5_sc")
+vfx_name = "ice_prise"
+audio_launch = "冰雨坠落_爱给网_aigei_com"
+audio_launch_vol = 1.0
+audio_impact = "魔法 魔术 冰 冲击_ 大的 炮弹_ 危险冰块_ 碎片_ 长_爱给网_aigei_com"
+audio_impact_vol = 1.0
+trauma = 0.15
+spawn_burn_decal = false
+apply_slow_from_skill = true
+impact_only_first_audio = true
 
 [sub_resource type="Resource" id="Resource_phase"]
 script = ExtResource("2_ph")
 phase_id = &"cast"
-on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
-max_duration = 0.1
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 4.0
 timeout_target = &"end"
-cues = Array[ExtResource("6_pr")]([SubResource("Resource_cue")])
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
 
 [resource]
 script = ExtResource("1_ab")

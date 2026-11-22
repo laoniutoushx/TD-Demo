@@ -3,7 +3,6 @@
 [ext_resource type="Resource" path="res://System/skill_system/resources/damage/tornado_fox_ability.tres" id="1_88sn7"]
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_v07ic"]
 [ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="2_88sn7"]
-[ext_resource type="Script" path="res://System/skill_system/resources/damage/tornado_fox.gd" id="3_v07ic"]
 
 [resource]
 script = ExtResource("1_v07ic")

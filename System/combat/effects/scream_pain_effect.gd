@@ -14,7 +14,7 @@ class _ScreamPainRuntime extends EffectRuntime:
 	var _interval: float = 0.2
 	var _accum: float = 0.0
 
-	func _get_autoload(node_name: NodePath) -> Object:
+	static func _get_autoload(node_name: NodePath) -> Object:
 		var loop := Engine.get_main_loop()
 		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
 
@@ -62,9 +62,9 @@ class _ScreamPainRuntime extends EffectRuntime:
 				parent_node.add_child(projectile)
 				var ball_vfx = vfx_sys.call(&"create_vfx", "scream_ball", VFXSystem.VFX_TYPE.RUNNING) if is_instance_valid(vfx_sys) else null
 				projectile.configure(_source, target, ball_vfx, _skill.projection_speed)
-				projectile.hit.connect(_on_hit.bind(_skill, _source), CONNECT_ONE_SHOT)
+				projectile.hit.connect(_ScreamPainRuntime._on_hit.bind(_skill, _source), CONNECT_ONE_SHOT)
 
-	func _on_hit(target: BaseUnit, skill: Skill, source: BaseUnit) -> void:
+	static func _on_hit(target: BaseUnit, skill: Skill, source: BaseUnit) -> void:
 		var sys_util := _get_autoload(^"SystemUtil")
 		var common_util := _get_autoload(^"CommonUtil")
 		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
