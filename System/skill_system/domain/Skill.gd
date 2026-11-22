@@ -114,9 +114,6 @@ var code: String
 
 # 其他配置
 @export_group("Skill Other Steup")
-# Skill Script Template( ClassDB )
-@export var skill_script: Script
-var skill_script_instance: Variant
 
 
 

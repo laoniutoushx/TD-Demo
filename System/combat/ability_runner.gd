@@ -51,6 +51,12 @@ func is_finished() -> bool:
 func start() -> void:
 	if _finished or plan == null or ctx == null:
 		return
+	if _session_valid_fn.is_valid() and not bool(_session_valid_fn.call(ctx.session_id)):
+		cancel(&"session_invalid")
+		return
+	if _is_interrupted_by_control():
+		cancel(&"interrupted")
+		return
 	_enter_phase(plan.entry_phase)
 
 

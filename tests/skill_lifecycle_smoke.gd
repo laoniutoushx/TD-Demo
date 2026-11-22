@@ -33,10 +33,32 @@ func _run() -> void:
 	target.health = 500.0
 	target.global_position = builder.global_position + Vector3(8.0, 0.0, 0.0)
 
-	# 1. Normal StormHammer flight -> hit + BuffService stun
+	# 0. CanCast forbidden lease must gate SkillSystem.release() before windup/projectile launch
 	hammer_skill.projection_speed = 60.0
 	var hp_before: float = target.health
 	var ctx_cls = load("res://System/skill_system/domain/SkillContext.gd")
+	var lock_lease = main.buff_system.control_service.acquire(builder, &"CanCast")
+	main.skill_system.release(ctx_cls.new(hammer_skill, target, builder, target.global_position))
+	if main.skill_system.combat_ticker.active_count() != 0:
+		_fail("Locked caster spawned active ability runner")
+		return
+	await create_timer(0.18).timeout
+	if target.health < hp_before:
+		_fail("Locked caster dealt damage via StormHammer")
+		return
+	main.buff_system.control_service.release(lock_lease)
+
+	# 0b. Interrupting during 0.1s windup must cancel before projectile launch
+	main.skill_system.release(ctx_cls.new(hammer_skill, target, builder, target.global_position))
+	await create_timer(0.03).timeout
+	var mid_lease = main.buff_system.control_service.acquire(builder, &"CanCast")
+	await create_timer(0.18).timeout
+	if target.health < hp_before:
+		_fail("StormHammer launched before 0.1s windup or survived windup interrupt")
+		return
+	main.buff_system.control_service.release(mid_lease)
+
+	# 1. Normal StormHammer windup -> flight -> hit + BuffService stun
 	var h_ctx = ctx_cls.new(hammer_skill, target, builder, target.global_position)
 	main.skill_system.release(h_ctx)
 	var deadline := Time.get_ticks_msec() + 3000

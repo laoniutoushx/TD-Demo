@@ -14,16 +14,22 @@ anim_semantic = &"cast"
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_eff")
 
-[sub_resource type="Resource" id="Resource_phase"]
+[sub_resource type="Resource" id="Resource_windup"]
 script = ExtResource("2_ph")
-phase_id = &"cast"
-on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+phase_id = &"windup"
 max_duration = 0.1
-timeout_target = &"end"
+timeout_target = &"release"
 cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[sub_resource type="Resource" id="Resource_release"]
+script = ExtResource("2_ph")
+phase_id = &"release"
+on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 0.01
+timeout_target = &"end"
 
 [resource]
 script = ExtResource("1_ab")
 ability_id = &"forked_lightning"
-phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
-entry_phase = &"cast"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_windup"), SubResource("Resource_release")])
+entry_phase = &"windup"

@@ -28,6 +28,8 @@ func spawn_runner(
 		runner.set_session_validator(session_validator)
 	_runners.append(runner)
 	runner.start()
+	if runner.is_finished():
+		_runners.erase(runner)
 	return runner
 
 

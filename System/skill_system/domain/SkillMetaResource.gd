@@ -168,8 +168,6 @@ enum SKILL_EFFECT_TYPE{
 
 # 其他配置
 @export_group("Skill Other Steup")
-# Skill Script Template( ClassDB )
-@export var skill_script: Script
 
 # skill level config
 # Resource keeps existing serialized entries without retaining this script through its own type.
@@ -178,6 +176,6 @@ enum SKILL_EFFECT_TYPE{
 # skill buff config
 @export var skill_buff_config: Array[BuffResource] = []
 
-# 可选声明式战斗效果定义；存在时走新 CombatTicker 执行器，否则走旧 skill_script
+# 声明式战斗效果定义（走 CombatTicker 执行器）
 @export var ability_definition: AbilityDefinition
 @export var modifier_bundle: ModifierBundle
