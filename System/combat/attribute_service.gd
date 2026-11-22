@@ -6,10 +6,47 @@ signal attribute_changed(target: Object, attribute: StringName, effective: float
 const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"move_speed": &"base_move_speed",
 	&"attack_value": &"base_attack_value",
-	&"attack_speed": &"base_attack_speed",
+	&"attack_rate": &"base_attack_rate",
 	&"attack_range": &"base_attack_range",
 	&"max_health": &"base_max_health",
 	&"max_mana": &"base_max_mana",
+	&"damage_dealt_mult": &"base_damage_dealt_mult",
+	&"damage_taken_mult": &"base_damage_taken_mult",
+	&"shell_damage_mult": &"base_shell_damage_mult",
+	&"crit_chance": &"base_crit_chance",
+	&"crit_multiplier": &"base_crit_multiplier",
+	&"evasion_chance": &"base_evasion_chance",
+	&"splash_radius": &"base_splash_radius",
+	&"attack_num": &"base_attack_num",
+	&"pierce_count": &"base_pierce_count",
+	&"bounce_times": &"base_bounce_times",
+	&"cooldown_scale": &"base_cooldown_scale",
+}
+
+const ATTRIBUTE_CLAMP_MAP: Dictionary = {
+	&"max_health": Vector2(1.0, 999999.0),
+	&"move_speed": Vector2(0.0, 20.0),
+	&"attack_value": Vector2(0.0, 99999.0),
+	&"attack_rate": Vector2(0.1, 8.0),
+	&"attack_range": Vector2(1.0, 40.0),
+	&"max_mana": Vector2(0.0, 10000.0),
+	&"damage_dealt_mult": Vector2(0.1, 5.0),
+	&"damage_taken_mult": Vector2(0.2, 2.2),
+	&"shell_damage_mult": Vector2(0.1, 5.0),
+	&"crit_chance": Vector2(0.0, 1.0),
+	&"crit_multiplier": Vector2(1.0, 5.0),
+	&"evasion_chance": Vector2(0.0, 0.85),
+	&"splash_radius": Vector2(0.0, 12.0),
+	&"attack_num": Vector2(1.0, 8.0),
+	&"pierce_count": Vector2(0.0, 6.0),
+	&"bounce_times": Vector2(0.0, 10.0),
+	&"cooldown_scale": Vector2(0.25, 3.0),
+}
+
+const INT_ATTRIBUTES: Dictionary = {
+	&"attack_num": true,
+	&"pierce_count": true,
+	&"bounce_times": true,
 }
 
 var _next_id: int = 1
@@ -143,8 +180,15 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			CombatTypes.ModOp.MULTIPLY:
 				multiply_prod *= val
 
-	var effective: float = maxf(0.0, (base_val + flat_sum) * (1.0 + percent_sum) * multiply_prod)
-	target.set(attribute, effective)
+	var effective: float = (base_val + flat_sum) * (1.0 + percent_sum) * multiply_prod
+	var bounds: Vector2 = ATTRIBUTE_CLAMP_MAP.get(attribute, Vector2(0.0, INF))
+	effective = clampf(effective, bounds.x, bounds.y)
+	if INT_ATTRIBUTES.has(attribute):
+		var rounded: int = int(roundf(effective))
+		effective = float(rounded)
+		target.set(attribute, rounded)
+	else:
+		target.set(attribute, effective)
 	attribute_changed.emit(target, attribute, effective, base_val)
 	return effective
 

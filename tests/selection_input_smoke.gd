@@ -80,7 +80,7 @@ func run() -> void:
 	check(root.get_visible_rect().has_point(first) and root.get_visible_rect().has_point(second), "friendly fixtures visible")
 	click(first)
 	await process_frame
-	check(level.action_bar.active_unit == cannon, "click cannon changes command bar from robot")
+	check(level.action_bar.active_unit == cannon, "click cannon changes command bar from builder")
 	click(second)
 	await process_frame
 	check(level.action_bar.active_unit == queen, "click another friendly changes command bar again")

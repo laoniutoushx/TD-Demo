@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_d4hgj"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_id2i7"]
-[ext_resource type="Script" uid="uid://rycdt6h4gd8y" path="res://System/skill_system/resources/damage/storm_hammer.gd" id="3_62inj"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/storm_hammer_ability.tres" id="3_ab"]
 [ext_resource type="Resource" uid="uid://x0wsml7ijl17" path="res://System/buff_system/resources/stun_buff.tres" id="3_bkawi"]
 
 [resource]
@@ -41,6 +41,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("3_62inj")
+ability_definition = ExtResource("3_ab")
 skill_level_config = Array[ExtResource("1_d4hgj")]([])
 skill_buff_config = Array[ExtResource("2_id2i7")]([ExtResource("3_bkawi")])

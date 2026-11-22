@@ -138,8 +138,7 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 		var item: Item = _initialize_item(source_unit, item_metas[idx], idx)
 
 		if item != null:
-			# 初始化 buff
-			SystemUtil.buff_system.init_buff_for_unit_by_res(source_unit, item.item_res, item)
+			_apply_bundle_effects(item, source_unit)
 
 			item.unit = source_unit
 			item_map[item.code] = item
@@ -147,9 +146,33 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 			# add to unit tree
 			item.name = item.code
 			source_unit.add_child(item)
-			item.add_child(item.item_script_instance)
+			if is_instance_valid(item.item_script_instance):
+				item.add_child(item.item_script_instance)
 
 	return item_map
+
+
+func grant_item(source: BaseUnit, item_res: ItemResource) -> Item:
+	if not is_instance_valid(source) or item_res == null:
+		return null
+	var new_item: Item = _initialize_item(source, item_res, source.item_map.size())
+	if new_item == null:
+		return null
+	if new_item.code == null or new_item.code == "":
+		new_item.code = new_item.id
+	var key := new_item.code
+	if source.item_map.has(key):
+		key = "%s_%s" % [new_item.code, new_item.id.substr(0, 6)]
+		new_item.code = key
+	_apply_bundle_effects(new_item, source)
+	new_item.unit = source
+	source.item_map[key] = new_item
+	new_item.name = key
+	source.add_child(new_item)
+	if is_instance_valid(new_item.item_script_instance):
+		new_item.add_child(new_item.item_script_instance)
+	SignalBus.unit_item_added.emit(source, new_item)
+	return new_item
 	
  # 实例化
 func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: int = 0) -> Item:
@@ -175,7 +198,7 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		# assert(skill.skill_script != null, "skill script not define")
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
-		else:
+		elif item_meta_res.modifier_bundle == null:
 			printerr("ERROR: item script not define")
 
 		# 初始化 item chest
@@ -214,8 +237,7 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 		printerr("ERROR: failed to initialize item for %s" % drop_item.item_name)
 		return null
 
-	# 初始化 buff
-	SystemUtil.buff_system.init_buff_for_unit_by_res(source, item_res, new_item)
+	_apply_bundle_effects(new_item, source)
 
 	new_item.unit = source
 
@@ -239,8 +261,23 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 
 
 
+func _apply_bundle_effects(item: Item, unit: BaseUnit) -> void:
+	if not is_instance_valid(item) or item.item_res == null or item.item_res.modifier_bundle == null or not is_instance_valid(unit):
+		return
+	if item._bundle_scope != null:
+		item._bundle_scope.release_all()
+		item._bundle_scope = null
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
+		var level := SOS.main.level_controller._cur_scene as Level
+		if is_instance_valid(level) and level.combat_context != null:
+			item._bundle_scope = level.combat_context.apply_bundle(item.item_res.modifier_bundle, unit, "item:%s" % item.id)
+
+
 # Inner Class
 func remove_effects(item: Item, unit: BaseUnit) -> void:
+	if is_instance_valid(item) and item._bundle_scope != null:
+		item._bundle_scope.release_all()
+		item._bundle_scope = null
 	for buff in unit.buff_map.values().duplicate():
 		if is_instance_valid(buff) and buff.reference_instance == item:
 			# Equipment removal must not leave aura reference counts behind.
@@ -259,7 +296,7 @@ func transfer_all(source: BaseUnit, destination: BaseUnit) -> void:
 		item.slot = null
 		item.reparent(destination)
 		destination.item_map[item.code] = item
-		SystemUtil.buff_system.init_buff_for_unit_by_res(destination, item.item_res, item)
+		_apply_bundle_effects(item, destination)
 		SignalBus.unit_item_added.emit(destination, item)
 
 # control item data

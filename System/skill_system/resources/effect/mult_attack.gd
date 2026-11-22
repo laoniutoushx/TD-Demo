@@ -1,25 +1,27 @@
 class_name MultAttack extends Node3D
 
-var skill: Skill 
-var source_unit: BaseUnit 
-var target_position: Vector3 
+var _lease: CombatTypes.Lease = null
+var _unit: BaseUnit = null
 
 
 func action(skill_context: SkillContext) -> void:
-	# 播放施法动画 & 声音
-	skill = skill_context.skill
-	source_unit = skill_context.source
-	target_position = skill_context.target_position
-	
-
-	# stun buff
-	if source_unit.is_alive():
-		for buff: Buff in skill.buff_map.values():
-			buff.value = skill.value
-			# print("---------- %s, buff state %s" % [skill.title, is_instance_valid(buff)])
-			SystemUtil.buff_system.apply(buff, skill, source_unit)
-
-
-
+	var skill: Skill = skill_context.skill
+	var source_unit: BaseUnit = skill_context.source
+	if not is_instance_valid(source_unit) or not source_unit.is_alive() or not is_instance_valid(skill):
+		return
+	_release_lease()
+	_unit = source_unit
+	var delta := float(skill.value) - float(source_unit.base_attack_num)
+	if is_instance_valid(SystemUtil.buff_system):
+		_lease = SystemUtil.buff_system.attribute_service.acquire_modifier(
+			source_unit, &"attack_num", CombatTypes.ModOp.FLAT_ADD, delta
+		)
+	if not tree_exiting.is_connected(_release_lease):
+		tree_exiting.connect(_release_lease, CONNECT_ONE_SHOT)
 
 
+func _release_lease() -> void:
+	if _lease != null and _lease.is_valid() and is_instance_valid(SystemUtil.buff_system):
+		SystemUtil.buff_system.attribute_service.release(_lease)
+	_lease = null
+	_unit = null

@@ -180,3 +180,4 @@ enum SKILL_EFFECT_TYPE{
 
 # 可选声明式战斗效果定义；存在时走新 CombatTicker 执行器，否则走旧 skill_script
 @export var ability_definition: AbilityDefinition
+@export var modifier_bundle: ModifierBundle

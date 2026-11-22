@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/area_effect_emitter.gd" id="4_aee"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_bd"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_unit_pool_effect.gd" id="6_mup"]
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="7_ts"]
+
+[sub_resource type="Resource" id="Resource_pool"]
+script = ExtResource("6_mup")
+mana_pool = false
+amount = 200.0
+
+[sub_resource type="Resource" id="Resource_buff"]
+script = ExtResource("5_bd")
+buff_id = &"peaceful_regen"
+group_id = &"peaceful_regen"
+lifetime_mode = 1
+stacking = 0
+period = 1.0
+periodic_effects = Array[ExtResource("3_ed")]([SubResource("Resource_pool")])
+
+[sub_resource type="Resource" id="Resource_sel"]
+script = ExtResource("7_ts")
+team = 1
+exclude_source = false
+require_alive = true
+
+[sub_resource type="Resource" id="Resource_area"]
+script = ExtResource("4_aee")
+radius = 20.0
+targets = SubResource("Resource_sel")
+on_enter_damage_once = false
+on_enter_buff = SubResource("Resource_buff")
+effect_id = &"peaceful_area"
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_area")])
+max_duration = 20.0
+timeout_target = &"end"
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"peaceful"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

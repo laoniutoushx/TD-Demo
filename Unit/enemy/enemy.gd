@@ -67,6 +67,13 @@ func set_baked_path(baked_path: BakedPathDataScript, p_lane_offset: float = 0.0)
 	_mover.set_baked_path(baked_path, p_lane_offset, is_inside_tree())
 
 
+func remaining_path_distance() -> float:
+	var path := _mover.get_baked_path()
+	if path == null:
+		return INF
+	return maxf(0.0, path.total_length * _mover.finish_ratio - _mover.progress)
+
+
 func get_move_direction() -> Vector3:
 	return _mover.get_move_direction()
 
@@ -86,9 +93,17 @@ func _on_path_reached_end(_ratio: float) -> void:
 	if is_finish or not is_alive():
 		return
 	is_finish = true
+	var controller := SOS.main.level_controller
+	var level := controller._cur_scene as Level
+	var tree_damage := (clazz as EnemyResource).tree_damage if clazz is EnemyResource else 1
+	var context = level.combat_context if is_instance_valid(level) else null
+	if context != null:
+		tree_damage = context.adjust_leak_damage(tree_damage)
 	if is_instance_valid(base):
-		base.take_damage()
+		base.take_damage(tree_damage)
 	do_logical_death("leaked")
+	if context != null:
+		context.emit_combat_event(&"on_enemy_leaked", CombatEventPayload.create(&"on_enemy_leaked", "", self, null, 0, {"tree_damage": tree_damage}))
 	set_physics_process(false)
 
 

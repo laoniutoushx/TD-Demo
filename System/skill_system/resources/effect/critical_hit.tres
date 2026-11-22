@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_hx6ib"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_p34fl"]
 [ext_resource type="Resource" uid="uid://dgiclh44p0yq1" path="res://System/buff_system/resources/critical_hit_buff.tres" id="3_lgj3v"]
-[ext_resource type="Script" uid="uid://dor8nsbmsp8gn" path="res://System/skill_system/resources/effect/critical_hit.gd" id="5_hx6ib"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/critical_hit_ability.tres" id="5_ab"]
 
 [resource]
 script = ExtResource("1_hx6ib")
@@ -46,6 +46,6 @@ effect_type = 8
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("5_hx6ib")
 skill_level_config = Array[ExtResource("1_hx6ib")]([])
 skill_buff_config = Array[ExtResource("2_p34fl")]([ExtResource("3_lgj3v")])
+ability_definition = ExtResource("5_ab")

@@ -68,6 +68,7 @@ func _run() -> void:
 	assert(is_equal_approx(unit.mana, 20.0), "recalculate_all must NOT refill mana (got %s)" % unit.mana)
 
 	buff_sys.call(&"remove", legacy_atk, unit)
+	legacy_atk.free()
 	assert(is_equal_approx(unit.attack_value, 100.0), "Removing legacy buff must restore 100.0, not 50.0 (got %s)" % unit.attack_value)
 
 	# Also verify max_health shrink clamps health without refilling
@@ -124,6 +125,64 @@ func _run() -> void:
 			await process_frame
 		assert(sk.skill_level_up.get_connections().is_empty(), "Connections must be cleaned up on slot exit_tree")
 	sk.free()
+
+	# 6. Same-source REFRESH with updated modifiers (rage_power level-up while active)
+	var rage_script = load("res://System/skill_system/resources/effect/rage_power.gd").new()
+	var skill_ctx_cls = load("res://System/skill_system/domain/SkillContext.gd")
+	var rage_skill = SkillCls.new()
+	rage_skill.unit = unit
+	var rage_buff = BuffCls.new()
+	rage_buff.code = "rage_atk"
+	rage_buff.prop = "attack_value"
+	rage_buff.value = 50.0
+	rage_buff.value_unit = BuffResCls.VALUE_UNIT.PERCENT
+	rage_buff.value_dir = BuffResCls.VALUE_DIR.POSITIVE
+	rage_buff.cooldown = 5.0
+	rage_skill.buff_map["rage_atk"] = rage_buff
+	rage_script.action(skill_ctx_cls.new(rage_skill, unit, unit, Vector3.ZERO))
+	assert(is_equal_approx(unit.attack_value, 150.0), "RagePower lv1 must set attack_value to 150.0 (got %s)" % unit.attack_value)
+	buff_svc.advance(2.0)
+	rage_buff.value = 100.0
+	rage_script.action(skill_ctx_cls.new(rage_skill, unit, unit, Vector3.ZERO))
+	assert(is_equal_approx(unit.attack_value, 200.0), "RagePower lv2 recast while active must update attack_value to 200.0 (got %s)" % unit.attack_value)
+	var rage_snap := buff_svc.get_group_snapshot(unit, &"rage_power")
+	assert(is_equal_approx(float(rage_snap.get("remaining", 0.0)), 5.0), "RagePower recast must refresh remaining to 5.0 (got %s)" % rage_snap.get("remaining", 0.0))
+	buff_svc.advance(5.1)
+	assert(is_equal_approx(unit.attack_value, 100.0), "RagePower expiry must restore attack_value to 100.0 (got %s)" % unit.attack_value)
+	rage_buff.free()
+	rage_skill.free()
+	rage_script.free()
+
+	# 7. Same-source REFRESH with changed controls must not flicker unchanged locks
+	var ctrl_svc: ControlService = buff_svc.control_service
+	var ctrl_events: Array[Array] = []
+	var ctrl_cb := func(t: Object, cap: StringName, allowed: bool) -> void:
+		if t == unit:
+			ctrl_events.append([cap, allowed])
+	ctrl_svc.control_changed.connect(ctrl_cb)
+
+	var ctrl_def1 := BuffDefinitionScript.new()
+	ctrl_def1.buff_id = &"ctrl_refresh"
+	ctrl_def1.group_id = &"ctrl_refresh"
+	ctrl_def1.lifetime_mode = CombatTypesScript.LifetimeMode.TIMED
+	ctrl_def1.duration = 4.0
+	ctrl_def1.stacking = CombatTypesScript.StackingPolicy.REFRESH
+	ctrl_def1.controls.assign([&"move", &"attack"])
+	buff_svc.acquire(ctrl_def1, src1, unit)
+	assert(ctrl_events == [[&"move", false], [&"attack", false]], "Initial acquire must lock move & attack")
+	ctrl_events.clear()
+
+	var ctrl_def2 := BuffDefinitionScript.new()
+	ctrl_def2.buff_id = &"ctrl_refresh"
+	ctrl_def2.group_id = &"ctrl_refresh"
+	ctrl_def2.lifetime_mode = CombatTypesScript.LifetimeMode.TIMED
+	ctrl_def2.duration = 4.0
+	ctrl_def2.stacking = CombatTypesScript.StackingPolicy.REFRESH
+	ctrl_def2.controls.assign([&"move", &"cast"])
+	buff_svc.acquire(ctrl_def2, src1, unit)
+	assert(ctrl_events == [[&"cast", false], [&"attack", true]], "Refresh must lock cast and unlock attack without flickering move (got %s)" % [ctrl_events])
+	assert(not ctrl_svc.is_allowed(unit, &"move") and not ctrl_svc.is_allowed(unit, &"cast") and ctrl_svc.is_allowed(unit, &"attack"))
+	ctrl_svc.control_changed.disconnect(ctrl_cb)
 
 	buff_svc.clear_all()
 	src1.queue_free()

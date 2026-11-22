@@ -1,0 +1,29 @@
+class_name TacticalCardDefinition
+extends Resource
+
+enum CardScope {
+	GRANT_TOWER,
+	TARGET_UNIT,
+	TOWER_TYPE,
+	SYNERGY_BOOST,
+	GLOBAL_RULE,
+	COMMAND_SKILL,
+	EQUIPMENT,
+}
+
+@export var card_id: StringName = &""
+@export var title: String = ""
+@export_multiline var desc: String = ""
+@export var icon_path: String = ""
+@export var card_scope: CardScope = CardScope.GLOBAL_RULE
+@export var unique_per_run: bool = true
+@export var affected_tower_type: StringName = &""
+@export var required_tower_type: StringName = &""
+@export var shop_cost: int = 55
+@export var immediate_feathers := 0
+@export var bundle: ModifierBundle = null
+@export var grant_tower_resource: Resource = null
+@export var grant_skill_meta: Resource = null
+@export var grant_item_resource: Resource = null
+@export var synergy_id: StringName = &""
+@export var synergy_count_delta: int = 1

@@ -251,14 +251,15 @@ func _run() -> void:
 	main_scene.level_controller.next_level("level1")
 	await create_timer(0.5).timeout
 	var level = main_scene.level_controller._cur_scene
-	var gdbot = level.gdbot
-	assert(is_instance_valid(gdbot), "Level1 must provide Gdbot hero")
+	var gdbot = load("res://Unit/player/gdbot/gdbot_skin.tscn").instantiate()
+	level.add_child(gdbot)
 	gdbot.walk()
 	assert(gdbot._at.active, "Gdbot AnimationTree must be active during Walk")
 	gdbot.play_action_animation(&"simple_punch")
 	assert(not gdbot._at.active, "AnimationTree must suspend during _ap punch override")
 	gdbot._ap.animation_finished.emit(&"simple_punch")
 	assert(gdbot._at.active, "AnimationTree must restore after punch finishes")
+	gdbot.queue_free()
 
 	# 5b. Real 00_boss_forest_guard scene on Level1 Path3D uses calibrated walk_ref_speed=1.5 -> ~1.0x
 	var boss_res := load("res://Unit/enemy/resources/00_boss_forest_guard.tres") as Resource

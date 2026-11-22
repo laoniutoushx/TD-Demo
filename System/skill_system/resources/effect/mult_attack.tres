@@ -3,7 +3,19 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_lt73v"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_g8p7r"]
 [ext_resource type="Resource" uid="uid://0y0mntnumqi" path="res://System/buff_system/resources/mult_ack.tres" id="3_g8p7r"]
-[ext_resource type="Script" uid="uid://c6sl3j1xbmdpx" path="res://System/skill_system/resources/effect/mult_attack.gd" id="4_wgebk"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="4_mb"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="5_amd"]
+
+[sub_resource type="Resource" id="Resource_mod2"]
+script = ExtResource("5_amd")
+attribute = &"attack_num"
+op = 0
+value = 2.0
+
+[sub_resource type="Resource" id="Resource_bundle2"]
+script = ExtResource("4_mb")
+bundle_id = &"mult_attack_lv2"
+stat_modifiers = Array[ExtResource("5_amd")]([SubResource("Resource_mod2")])
 
 [sub_resource type="Resource" id="Resource_ijnuw"]
 script = ExtResource("1_lt73v")
@@ -13,14 +25,25 @@ desc = "多重攻击"
 icon_path = "mult_attack"
 level = 2
 level_limit = 5
-init_release = true
+init_release = false
 value = 2.0
 release_type = 32
 target_type = 8
 effect_type = 8
-skill_script = ExtResource("4_wgebk")
 skill_level_config = Array[Resource]([null, null])
 skill_buff_config = Array[ExtResource("2_g8p7r")]([ExtResource("3_g8p7r")])
+modifier_bundle = SubResource("Resource_bundle2")
+
+[sub_resource type="Resource" id="Resource_mod3"]
+script = ExtResource("5_amd")
+attribute = &"attack_num"
+op = 0
+value = 3.0
+
+[sub_resource type="Resource" id="Resource_bundle3"]
+script = ExtResource("4_mb")
+bundle_id = &"mult_attack_lv3"
+stat_modifiers = Array[ExtResource("5_amd")]([SubResource("Resource_mod3")])
 
 [sub_resource type="Resource" id="Resource_08hq4"]
 script = ExtResource("1_lt73v")
@@ -29,14 +52,25 @@ title = "多重攻击"
 desc = "多重攻击"
 icon_path = "mult_attack"
 level = 3
-init_release = true
+init_release = false
 value = 3.0
 release_type = 32
 target_type = 8
 effect_type = 8
-skill_script = ExtResource("4_wgebk")
 skill_level_config = Array[Resource]([null, null])
 skill_buff_config = Array[ExtResource("2_g8p7r")]([ExtResource("3_g8p7r")])
+modifier_bundle = SubResource("Resource_bundle3")
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("5_amd")
+attribute = &"attack_num"
+op = 0
+value = 1.0
+
+[sub_resource type="Resource" id="Resource_bundle1"]
+script = ExtResource("4_mb")
+bundle_id = &"mult_attack_lv1"
+stat_modifiers = Array[ExtResource("5_amd")]([SubResource("Resource_mod1")])
 
 [resource]
 script = ExtResource("1_lt73v")
@@ -44,11 +78,11 @@ code = "mult_attack"
 title = "多重攻击"
 desc = "多重攻击"
 icon_path = "mult_attack"
-init_release = true
+init_release = false
 value = 1.0
 release_type = 32
 target_type = 8
 effect_type = 8
-skill_script = ExtResource("4_wgebk")
 skill_level_config = Array[Resource]([SubResource("Resource_ijnuw"), SubResource("Resource_08hq4")])
 skill_buff_config = Array[ExtResource("2_g8p7r")]([ExtResource("3_g8p7r")])
+modifier_bundle = SubResource("Resource_bundle1")

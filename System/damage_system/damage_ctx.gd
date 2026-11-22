@@ -17,15 +17,21 @@ enum DamageSourceType {
     TALENT   # 天赋
 }
 
+var shell_multiplier: float = 1.0
+var damage_dealt_mult: float = 1.0
 var damage: float = 0.0
 var damage_type: DamageType = DamageType.NORMAL
 var damage_source_type: DamageSourceType = DamageSourceType.UNIT
 var source: BaseUnit
 var target: BaseUnit
 var attack_uid := ""
+var proc_depth := 0
+var parent_event_id := 0
 var hit_role: StringName = &"primary"
 var can_crit: bool = false
 var can_miss: bool = false
+var is_secondary: bool = false
+var from_ult: bool = false
 var skill: Variant = null
 
 func _init(_source: BaseUnit, _target: BaseUnit, _damage: float, _damage_type: DamageType = DamageCtx.DamageType.NORMAL, _damage_source: DamageSourceType = DamageSourceType.UNIT) -> void:

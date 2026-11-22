@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://duhwafogr7nvj" path="res://System/talent_system/resources/talent_resource.gd" id="1_ij0me"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_08kxc"]
-[ext_resource type="Script" uid="uid://br64lat1hr34u" path="res://System/talent_system/resources/cooldown_talent.gd" id="2_ij0me"]
+[ext_resource type="Resource" path="res://System/talent_system/resources/cooldown_talent_ability.tres" id="3_ab"]
 
 [resource]
 script = ExtResource("1_ij0me")
@@ -43,6 +43,6 @@ effect_type = 8
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-talent_script = ExtResource("2_ij0me")
 talent_buff_config = Array[ExtResource("2_08kxc")]([])
+ability_definition = ExtResource("3_ab")
 metadata/_custom_type_script = "uid://duhwafogr7nvj"

@@ -51,7 +51,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("3_v07ic")
 skill_level_config = Array[Resource]([])
 skill_buff_config = Array[ExtResource("2_88sn7")]([])
 ability_definition = ExtResource("1_88sn7")

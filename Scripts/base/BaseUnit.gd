@@ -54,13 +54,16 @@ enum ARMOR_TYPE_ENUM  {
 
 
 # unit status
+var runtime := preload("res://System/combat/unit_runtime.gd").new()
 var health : float :
+	get:
+		return runtime.health
 	set(value):
 		var prev := health
 		var clamped := clampf(value, 0.0, max_health)
 		if prev != value:
 			health_changed.emit(self, prev - value)
-		health = clamped
+		runtime.health = clamped
 		if not is_equal_approx(prev, health):
 			hud_state_changed.emit(self)
 
@@ -136,11 +139,29 @@ func play_attack_animation(animation: StringName, attack_interval: float, max_sp
 
 var base_move_speed : float = 0.0
 var base_attack_value : float = 0.0
-var base_attack_speed : float = 0.0
+var base_attack_rate : float = 1.0
+var base_attack_speed : float :
+	get:
+		return 1.0 / maxf(base_attack_rate, 0.001)
+	set(value):
+		if value > 0.0:
+			base_attack_rate = 1.0 / value
 var base_attack_range : float = 0.0
 var base_max_health : float = 0.0
 var base_max_mana : float = 0.0
+var base_damage_dealt_mult : float = 1.0
+var base_damage_taken_mult : float = 1.0
+var base_shell_damage_mult : float = 1.0
+var base_crit_chance : float = 0.0
+var base_crit_multiplier : float = 1.5
+var base_evasion_chance : float = 0.0
+var base_splash_radius : float = 0.0
+var base_attack_num : float = 1.0
+var base_pierce_count : float = 0.0
+var base_bounce_times : float = 0.0
+var base_cooldown_scale : float = 1.0
 @export var immune_tags : Array[StringName] = []
+@export var synergy_tags : Array[StringName] = []
 
 var move_speed : float :
 	set(value):
@@ -150,10 +171,28 @@ var move_speed : float :
 
 
 var turn_speed : float
-var attack_speed : float
+var attack_rate : float = 1.0
+## Compatibility view: attack interval in seconds (1.0 / attack_rate).
+var attack_speed : float :
+	get:
+		return 1.0 / maxf(attack_rate, 0.001)
+	set(value):
+		if value > 0.0:
+			var rate := 1.0 / value
+			base_attack_rate = rate
+			attack_rate = rate
 var attack_range : float
-var attack_num : int
+var attack_num : int = 1
 var attack_value: float	# 
+var damage_dealt_mult : float = 1.0
+var damage_taken_mult : float = 1.0
+var shell_damage_mult : float = 1.0
+var crit_chance : float = 0.0
+var crit_multiplier : float = 1.5
+var evasion_chance : float = 0.0
+var splash_radius : float = 0.0
+var pierce_count : int = 0
+var cooldown_scale : float = 1.0
 # @export var critical_hit_factor: float = 1.0	# 致命一击
 @export var bounce_times: int = 0	# 弹射次数
 @export var bounce_distance: int = 20	# 弹射距离
@@ -314,6 +353,21 @@ var buff_map: Dictionary = {}
 var _transformed_aabb: AABB		# 当前对象全局空间 AABB 包围盒
 var _height: float				# 当前对象高度
 var _selection_local_aabb: AABB = AABB()	# 当前对象本地空间 3D 选框包围盒
+var use_layered_defense := false
+var armor_shell_remaining: float:
+	get: return runtime.armor_shell_remaining
+	set(value):
+		var prev := runtime.armor_shell_remaining
+		runtime.armor_shell_remaining = maxf(0.0, value)
+		if not is_equal_approx(prev, runtime.armor_shell_remaining):
+			hud_state_changed.emit(self)
+var shield_remaining: float:
+	get: return runtime.shield_remaining
+	set(value):
+		var prev := runtime.shield_remaining
+		runtime.shield_remaining = maxf(0.0, value)
+		if not is_equal_approx(prev, runtime.shield_remaining):
+			hud_state_changed.emit(self)
 var _last_fatal_damage_ctx: DamageCtx = null	# 致死伤害上下文 (用于物理血迹定向与动量判定)
 
 
@@ -450,10 +504,21 @@ func clazz_init():
 		mana = max_mana
 		base_move_speed = move_speed
 		base_attack_value = attack_value
-		base_attack_speed = attack_speed
+		base_attack_rate = attack_rate
 		base_attack_range = attack_range
 		base_max_health = max_health
 		base_max_mana = max_mana
+		base_damage_dealt_mult = damage_dealt_mult
+		base_damage_taken_mult = damage_taken_mult
+		base_shell_damage_mult = shell_damage_mult
+		base_crit_chance = crit_chance
+		base_crit_multiplier = crit_multiplier
+		base_evasion_chance = evasion_chance
+		base_splash_radius = splash_radius
+		base_attack_num = float(attack_num)
+		base_pierce_count = float(pierce_count)
+		base_bounce_times = float(bounce_times)
+		base_cooldown_scale = cooldown_scale
 
 	
 func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
@@ -580,64 +645,40 @@ func take_damage(damage_ctx: DamageCtx) -> bool:
 	return receive_damage(damage_ctx, true, true)
 
 func receive_damage(damage_ctx: DamageCtx, source_modifiers := true, target_modifiers := true) -> bool:
-	if not is_alive() or damage_ctx == null: return false
-	if source_modifiers and is_instance_valid(damage_ctx.source):
-		damage_ctx = damage_ctx.source.action_damage(damage_ctx)
-
-	# 受击音效
-	CommonUtil.play_audio(damage_ctx.target, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
-
-	# TODO 伤害前置处理（暴击、闪避等），附加到某一次攻击当中
-	if target_modifiers and not take_damage_callback_list.is_empty():
-		for callback in take_damage_callback_list.duplicate():
-			if not callback.is_valid(): continue
-			damage_ctx = callback.call(damage_ctx)
-
-	if damage_ctx.damage_type == DamageCtx.DamageType.MISS:
-
-		# 显示漂浮文字
-		SystemUtil.floating_text_system.spawn(
-			Vector3(self.global_position.x, self._height, self.global_position.z),
-			'miss',
-			Color.RED,
-			damage_ctx.damage_type
-		)
-
-		return false
+	return _resolve_damage(damage_ctx, source_modifiers, target_modifiers)
 
 
-	return _damage(damage_ctx)
-
-
-
-# 伤害单位
+# Compatibility entry point for callers that already applied modifiers.
 func _damage(damage_ctx: DamageCtx) -> bool:
-	if not _is_logic_alive: return false
-	var value = damage_ctx.damage
+	return _resolve_damage(damage_ctx, false, false)
 
-	if value <= 0:
-		return _is_logic_alive
 
-	health -= value
+func _resolve_damage(damage_ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> bool:
+	if damage_ctx == null:
+		return false
+	damage_ctx.target = self
+	var result := preload("res://System/damage_system/damage_resolver.gd").resolve(damage_ctx, source_modifiers, target_modifiers)
+	return result.target_alive and not result.missed
+
+
+func play_damage_contact_audio() -> void:
+	if is_inside_tree() and is_instance_valid(SOS.main):
+		CommonUtil.play_audio(self, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
+
+
+func notify_damage_resolved(damage_ctx: DamageCtx, value: float) -> void:
+	var floating_text = SystemUtil.floating_text_system
+	var position: Vector3 = get("global_position") if "global_position" in self else Vector3.ZERO
+	if damage_ctx.damage_type == DamageCtx.DamageType.MISS:
+		if floating_text:
+			floating_text.spawn(Vector3(position.x, _height, position.z), "miss", Color.RED, damage_ctx.damage_type)
+		return
+	if value <= 0.0:
+		return
 	SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
-
-	# 显示漂浮文字
-	if SystemUtil.floating_text_system:
-		var pos_x: float = self.global_position.x if "global_position" in self else 0.0
-		var pos_z: float = self.global_position.z if "global_position" in self else 0.0
-		SystemUtil.floating_text_system.spawn(
-			Vector3(pos_x, self._height, pos_z),
-			str(int(value)),
-			Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK ,
-			damage_ctx.damage_type
-		)
-	
-	if health + value > 0 and health <= 0:
-		_last_fatal_damage_ctx = damage_ctx
-		do_logical_death()
-	
-	return _is_logic_alive
-
+	if floating_text:
+		var color := Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK
+		floating_text.spawn(Vector3(position.x, _height, position.z), str(int(value)), color, damage_ctx.damage_type)
 
 
 # 立即逻辑死亡

@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="SkillMetaResource" load_steps=4 format=3]
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
-[ext_resource type="Script" path="res://System/skill_system/resources/damage/forked_lightning.gd" id="2_script"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/forked_lightning_ability.tres" id="2_ab"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="3_buff"]
 
 [resource]
@@ -47,6 +47,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("2_script")
+ability_definition = ExtResource("2_ab")
 skill_level_config = Array[ExtResource("1_meta")]([])
 skill_buff_config = Array[ExtResource("3_buff")]([])

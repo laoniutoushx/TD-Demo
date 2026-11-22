@@ -18,6 +18,8 @@ var _service_cue_handles: Dictionary = {}
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(SOS.main) and SOS.main.level_controller.level_map.get("level1") is Level:
+		return
 	buff_service.advance(delta)
 
 
@@ -41,7 +43,12 @@ func _cue_key(target: Object, group_key: StringName) -> String:
 	return "%d:%s" % [target.get_instance_id(), String(group_key)]
 
 
-func _on_service_buff_applied(target: Object, _buff_id: StringName, group_key: StringName) -> void:
+func _on_service_buff_applied(target: Object, buff_id: StringName, group_key: StringName) -> void:
+	if is_instance_valid(SOS.main):
+		var level := SOS.main.level_controller._cur_scene as Level
+		if is_instance_valid(level) and level.combat_context != null:
+			var snapshot := buff_service.get_group_snapshot(target, group_key)
+			level.combat_context.emit_combat_event(&"on_status_applied", CombatEventPayload.create(&"on_status_applied", "", null, target, 0, {"buff_id": buff_id, "tags": snapshot.get("tags", [])}))
 	_sync_service_cue(target, group_key, false)
 
 
@@ -115,52 +122,6 @@ func create_buff_by_code(code: String) -> Object:
 
 ## 初始化 buff（通过 skill or item）
 ## ref skill or item resource
-func init_buff_for_unit_by_res(source: BaseUnit, ref: Variant, ele: Variant) -> Dictionary:
-	var buff_instance_map = {}
-	var buff_reses
-	if ref is SkillMetaResource:
-		buff_reses = (ref as SkillMetaResource).skill_buff_config
-
-	if ref is ItemResource:
-		buff_reses = (ref as ItemResource).item_buff_config
-
-	if ref is TalentResource:
-		buff_reses = (ref as TalentResource).talent_buff_config
-
-
-	if buff_reses == null:
-		return {}
-	
-	for buff_res in buff_reses:
-		# 1. 创建 buff
-		
-		if buff_res.buff_script:
-			var buff_instance: Buff = buff_res.buff_script.new()
-
-			# 2. 初始化 buff
-			buff_instance = CommonUtil.bean_properties_copy(buff_res, buff_instance)
-			buff_instance.reference_instance = ele
-
-			# print("value dir %s" % str(buff_instance.value_dir))
-			
-			buff_instance.res = buff_res
-			buff_instance.vfx = buff_res.vfx
-
-			# 保存实例
-			ele.buff_map[buff_instance.code] = buff_instance
-			buff_instance_map[buff_instance.code] = buff_instance
-
-			# 授予 buff 效果到目标单位
-			# 当 buff 是被动时，直接应用到单位身上
-			# 当 buff 是主动时，在技能释放时应用到目标身上
-			if CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, ele.release_type):
-				apply(buff_instance, ele, source)
-
-
-	return buff_instance_map
-
-
-
 ## buff apply 
 # apply 一般 apply buff from one to unit，故 这里 _reference 一般为 Skill 或 Item（通过 skill 或 item 赋予 buff 效果）
 # target 一般为 单位（被授予 buff 效果的目标 target）

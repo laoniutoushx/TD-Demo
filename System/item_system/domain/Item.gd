@@ -57,6 +57,7 @@ var item_script_instance: Variant
 @export_group("Skill Buff")
 # Buff（实例化后的buff列表）
 var buff_map: Dictionary = {}
+var _bundle_scope: CombatTypes.LeaseScope = null
 
 
 
@@ -87,6 +88,9 @@ func action(item_context: ItemContext) -> void:
 
 
 func _exit_tree() -> void:
+	if _bundle_scope != null:
+		_bundle_scope.release_all()
+		_bundle_scope = null
 	CommonUtil.release_detached_nodes(buff_map)
 	if is_instance_valid(chest) and not chest.is_inside_tree():
 		chest.free()

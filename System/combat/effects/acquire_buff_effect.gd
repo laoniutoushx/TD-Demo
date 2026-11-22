@@ -2,6 +2,7 @@ class_name AcquireBuffEffect
 extends EffectDefinition
 
 @export var buff_definition: BuffDefinition
+@export var persist_after_phase: bool = false
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -31,6 +32,8 @@ class _AcquireBuffRuntime extends EffectRuntime:
 			return
 		var target := ctx.get_target()
 		if not is_instance_valid(target):
+			target = ctx.get_source()
+		if not is_instance_valid(target):
 			return
 		var src := ctx.get_source()
 		_lease = svc.acquire(_def.buff_definition, src if is_instance_valid(src) else self, target, ctx.source_snapshot)
@@ -39,7 +42,7 @@ class _AcquireBuffRuntime extends EffectRuntime:
 		if disposed:
 			return
 		super.dispose()
-		if _lease != null and _lease.is_valid() and _def.buff_definition != null and _def.buff_definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+		if not _def.persist_after_phase and _lease != null and _lease.is_valid() and _def.buff_definition != null and _def.buff_definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
 			var svc := _get_buff_service()
 			if svc != null:
 				svc.release(_lease)

@@ -1,44 +1,23 @@
 extends Buff
 
 
-
 func _ready() -> void:
-    super._ready()
-
-    # 注册单位 damage 回调
-    if unit and unit.is_alive():
-        unit.unit_action_damage_regist.emit(_on_action_damge_logic)
-        
-# 暴击逻辑（回调注入）
-func _on_action_damge_logic(damage_ctx: DamageCtx) -> DamageCtx:
-    if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL and not damage_ctx.can_crit:
-        return damage_ctx
-
-    if _prob_controller.next():
-        # 触发暴击
-        damage_ctx.damage_type = DamageCtx.DamageType.CRITICAL
-        damage_ctx.damage = damage_ctx.damage * value
-        return damage_ctx
-    return damage_ctx
+	super._ready()
+	if is_instance_valid(unit) and unit.is_alive() and _prob_controller != null:
+		unit.runtime.legacy_critical_rolls[get_instance_id()] = _prob_controller
+		unit.runtime.legacy_critical_multipliers[get_instance_id()] = value
 
 
 func refresh() -> void:
-    super.refresh()
-
-    if reference_instance:
-        value = reference_instance.value_ext.get("critical_multiplier")    
+	super.refresh()
+	if reference_instance:
+		value = reference_instance.value_ext.get("critical_multiplier")
+	if is_instance_valid(unit):
+		unit.runtime.legacy_critical_multipliers[get_instance_id()] = value
 
 
 func _exit_tree() -> void:
-    super._exit_tree()
-
-    # 恢复单位移动（process false）
-    if unit and unit.is_alive():
-        unit.unit_action_damage_unregist.emit(_on_action_damge_logic)
-
-
-
-# 监听单位死亡事件
-func _on_unit_logic_death(unit: BaseUnit) -> void:
-    unit.unit_action_damage_unregist.emit(_on_action_damge_logic)
-    queue_free()
+	super._exit_tree()
+	if is_instance_valid(unit):
+		unit.runtime.legacy_critical_rolls.erase(get_instance_id())
+		unit.runtime.legacy_critical_multipliers.erase(get_instance_id())

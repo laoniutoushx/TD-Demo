@@ -21,6 +21,16 @@ func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
 	unit_instance.clazz = unit_resource
 	unit_instance = CommonUtil.bean_properties_copy(unit_resource, unit_instance)
 	
+	if unit_resource is EnemyResource:
+		unit_instance.use_layered_defense = unit_resource.use_layered_defense
+		unit_instance.armor_shell_remaining = unit_resource.armor_shell
+		unit_instance.shield_remaining = unit_resource.shield
+	elif unit_resource is TurretResource:
+		unit_instance.base_shell_damage_mult = unit_resource.shell_damage_multiplier
+		unit_instance.shell_damage_mult = unit_resource.shell_damage_multiplier
+	if not unit_resource.synergy_tags.is_empty():
+		unit_instance.synergy_tags = unit_resource.synergy_tags.duplicate()
+
 	# player
 	unit_instance.player_group = player_idx
 	unit_instance.player_owner_idx = player_idx

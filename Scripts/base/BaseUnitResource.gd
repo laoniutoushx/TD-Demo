@@ -75,6 +75,7 @@ enum ELEMENT_PHASE_STR{
 
 @export var health_recove_rate_factor: float = 0.0		# 生命值恢复速率
 @export var mana_recove_rate_factor: float = 0.0		# 魔法值恢复速率
+@export var synergy_tags: Array[StringName] = []		# 羁绊与分类标签
 
 
 

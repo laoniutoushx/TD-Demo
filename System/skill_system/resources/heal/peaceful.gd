@@ -1,116 +1,93 @@
 class_name Peaceful extends Node3D
 # 白风
 
+const ModifyUnitPool = preload("res://System/combat/effects/modify_unit_pool_effect.gd")
 
-var skill: Skill 
-var source_unit: BaseUnit 
-var target_position: Vector3 
-
-
-var affected_units: Dictionary = {}  # 受影响的单位列表
+var _emitter_rt: EffectRuntime = null
+var _vfx: Node3D = null
 
 
 func action(skill_context: SkillContext) -> void:
-	# 播放施法动画 & 声音
-	skill = skill_context.skill
-	source_unit = skill_context.source
-	target_position = skill_context.target_position
-	
+	var skill: Skill = skill_context.skill
+	var source_unit: BaseUnit = skill_context.source
+	if not is_instance_valid(source_unit) or not source_unit.is_alive() or not is_instance_valid(skill):
+		return
 
-	# 创建 vfx
-	var vfx = SystemUtil.vfx_system.create_vfx("peaceful", SystemUtil.vfx_system.VFX_TYPE.BURNING)
-	source_unit.add_child(vfx)
-	vfx.position.y = source_unit._height / 2
+	_cleanup()
+
+	if is_instance_valid(SystemUtil.vfx_system):
+		_vfx = SystemUtil.vfx_system.create_vfx("peaceful", SystemUtil.vfx_system.VFX_TYPE.BURNING)
+		if is_instance_valid(_vfx):
+			source_unit.add_child(_vfx)
+			_vfx.position.y = source_unit._height / 2.0
+
+	var heal_amount: float = maxf(0.0, skill.value)
+	var pool_eff = ModifyUnitPool.new()
+	pool_eff.mana_pool = false
+	pool_eff.amount = heal_amount
+
+	var buff_def := BuffDefinition.new()
+	buff_def.buff_id = &"peaceful_regen"
+	buff_def.group_id = &"peaceful_regen"
+	buff_def.lifetime_mode = CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+	buff_def.stacking = CombatTypes.StackingPolicy.REFRESH
+	buff_def.period = 1.0
+	buff_def.periodic_effects = [pool_eff]
+
+	var selector := TargetSelector.new()
+	selector.team = CombatTypes.TeamFilter.ALLY
+	selector.exclude_source = false
+	selector.require_alive = true
+
+	var emitter := AreaEffectEmitter.new()
+	emitter.radius = skill.range
+	emitter.on_enter_damage_once = false
+	emitter.on_enter_buff = buff_def
+	emitter.targets = selector
+
+	var session_id: int = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) else 0
+	var exec_ctx := ExecutionContext.create_for_cast(session_id, 0, source_unit, null, source_unit.global_position)
+	_emitter_rt = emitter.create_runtime(exec_ctx)
+	_emitter_rt.start(exec_ctx)
+	if is_instance_valid(SystemUtil.skill_system):
+		SystemUtil.skill_system.combat_ticker.register_zone(_PeacefulZoneAdapter.new(_emitter_rt), 0)
+
+	if not skill.skill_cast_end.is_connected(_on_skill_cast_end):
+		skill.skill_cast_end.connect(_on_skill_cast_end, CONNECT_ONE_SHOT)
 
 
-	# 临时创建一个 Area 实例
-	var area_tscn: PackedScene = load("res://Components/area/area.tscn")
-	var area_inst: Area = area_tscn.instantiate()
-
-	area_inst.init(skill.range)
-	source_unit.add_child(area_inst)
-
-	area_inst.area_entered.connect(_on_area_3d_area_entered.bind(skill_context))
-	area_inst.area_exited.connect(_on_area_3d_area_exited.bind(skill_context))
-
-	# 此处监听 技能释放完毕信号，在此处执行所有释放操作
-	skill.skill_cast_end.connect(_on_skill_cast_end.bind(area_inst, vfx), CONNECT_ONE_SHOT)
+func _on_skill_cast_end(_skill_context: SkillContext) -> void:
+	_cleanup()
 
 
-
-
-func _on_skill_cast_end(_skill_context: SkillContext, _area_inst, _vfx):
-	var _su = _skill_context.source
-	var _sk = _skill_context.skill
-	if _area_inst and is_instance_valid(_area_inst):
-		_area_inst.area_entered.disconnect(_on_area_3d_area_entered)
-		_area_inst.area_exited.disconnect(_on_area_3d_area_exited)
-		_area_inst.queue_free()
-	if _vfx and is_instance_valid(_vfx):		
+func _cleanup() -> void:
+	if _emitter_rt != null:
+		_emitter_rt.dispose()
+		_emitter_rt = null
+	if is_instance_valid(_vfx):
 		_vfx.queue_free()
-
-	# 自释放
-	_sk.skill_cast_end.disconnect(_on_skill_cast_end)
-
-	# 删除所有单位 buff 
-	for _au in affected_units.values():
-		if _au and is_instance_valid(_au):
-			for unit_buff: Buff in _au.buff_map.values():
-				for skill_buff: Buff in _sk.buff_map.values():
-					if unit_buff.code == skill_buff.code:
-						SystemUtil.buff_system.remove(unit_buff, _au)
-
-	# for unit_buff: Buff in _su.buff_map.values():
-	# 	for skill_buff: Buff in _sk.buff_map.values():
-	# 		if unit_buff.code == skill_buff.code:
-	# 			SystemUtil.buff_system.remove(unit_buff, _su)
-
-	
+		_vfx = null
 
 
+func _exit_tree() -> void:
+	_cleanup()
 
 
+class _PeacefulZoneAdapter extends RefCounted:
+	var zone_key: String = ""
+	var _rt: EffectRuntime
 
-func _on_area_3d_area_entered(area: Area3D, skill_context):
-	var skill: Skill = skill_context.skill
-	var target_unit: BaseUnit = area.owner
+	func _init(rt: EffectRuntime) -> void:
+		_rt = rt
 
-	# print("---------- %s" % target_unit.title)
-	# print("---------- %s, skill state %s, skill buff_map state %s, " % [skill.title, is_instance_valid(skill), is_instance_valid(skill.buff_map.values())])
-	# print("%s---------- %s" % [str((area.owner as BaseUnit).player_group), str(SOS.main.player_controller.player_group_idx)])
+	func is_finished() -> bool:
+		return _rt == null or _rt.disposed
 
-	if target_unit and target_unit.is_alive() and target_unit.player_group != SOS.main.player_controller.player_group_idx:
+	func advance(delta: float) -> void:
+		if _rt != null and not _rt.disposed:
+			_rt.advance(delta)
 
-		affected_units[target_unit.get_instance_id()] = target_unit
-
-		target_unit.logical_death.connect(_on_target_unit_logical_death, CONNECT_ONE_SHOT)
-
-		for buff: Buff in skill.buff_map.values():
-			buff.value = skill.value
-			# print("---------- %s, buff state %s" % [skill.title, is_instance_valid(buff)])
-			SystemUtil.buff_system.apply(buff, skill, target_unit)
-			
-
-
-
-
-func _on_area_3d_area_exited(area: Area3D, skill_context):
-	var skill: Skill = skill_context.skill
-	var target_unit: BaseUnit = area.owner
-
-	if target_unit and target_unit.is_alive() and target_unit.player_group != SOS.main.player_controller.player_group_idx:
-
-		affected_units.erase(target_unit.get_instance_id())
-
-		for unit_buff: Buff in target_unit.buff_map.values():
-			# if unit_buff.code in skill.buff_map.keys():
-			# 	SystemUtil.buff_system.remove(unit_buff, target_unit)
-
-			for skill_buff: Buff in skill.buff_map.values():
-				if unit_buff.code == skill_buff.code:
-					SystemUtil.buff_system.remove(unit_buff, target_unit)
-
-
-
-func _on_target_unit_logical_death(unit: BaseUnit) -> void:
-	affected_units.erase(unit.get_instance_id())
+	func cancel(_reason: StringName = &"cancelled") -> void:
+		if _rt != null:
+			_rt.dispose()
+			_rt = null

@@ -14,6 +14,14 @@ var _cam_base_rot: Vector3 = Vector3.ZERO
 func _ready() -> void:
 	SOS.main.apply_graphics(self)
 	index_ui._hide()
+	var prototype_button := Button.new()
+	prototype_button.text = "五波战斗原型"
+	add_child(prototype_button)
+	prototype_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	prototype_button.offset_top = 16.0
+	prototype_button.offset_right = -16.0
+	prototype_button.offset_left = -152.0
+	prototype_button.pressed.connect(SOS.main.level_controller.start_prototype)
 
 	if bg_level:
 		_showcase_cam = bg_level.get_node_or_null("Camera3D") as Camera3D

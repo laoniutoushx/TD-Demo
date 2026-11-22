@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_67cf5"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_oo7f5"]
-[ext_resource type="Script" uid="uid://barieyn4j8plx" path="res://System/skill_system/resources/damage/thunder_chain.gd" id="2_rsmhd"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunder_chain_ability.tres" id="2_ab"]
 
 [resource]
 script = ExtResource("1_67cf5")
@@ -45,6 +45,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("2_rsmhd")
+ability_definition = ExtResource("2_ab")
 skill_level_config = Array[ExtResource("1_67cf5")]([])
 skill_buff_config = Array[ExtResource("2_oo7f5")]([])

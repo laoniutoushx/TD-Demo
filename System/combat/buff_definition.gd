@@ -11,6 +11,7 @@ extends Resource
 @export var lifetime_mode: CombatTypes.LifetimeMode = CombatTypes.LifetimeMode.TIMED
 @export var duration: float = 0.0
 @export var period: float = 0.0
+@export var expire_before_periodic_tick := false
 @export var stacking: CombatTypes.StackingPolicy = CombatTypes.StackingPolicy.REFRESH
 @export var max_stacks: int = 1
 @export var tags: Array[StringName] = []

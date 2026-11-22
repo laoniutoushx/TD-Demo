@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_k0j1h"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_voe6e"]
-[ext_resource type="Script" uid="uid://ce34cauu0lay" path="res://System/skill_system/resources/damage/fire_rain.gd" id="2_xxo4j"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/fire_rain_ability.tres" id="2_ab"]
 
 [resource]
 script = ExtResource("1_k0j1h")
@@ -42,6 +42,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("2_xxo4j")
+ability_definition = ExtResource("2_ab")
 skill_level_config = Array[ExtResource("1_k0j1h")]([null])
 skill_buff_config = Array[ExtResource("2_voe6e")]([])

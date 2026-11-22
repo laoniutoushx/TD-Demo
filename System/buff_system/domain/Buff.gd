@@ -161,10 +161,26 @@ func apply(_reference: Variant, _target: Variant) -> bool:
     return false
 
 func _uses_attribute_service(prop_name: String) -> bool:
-    return SystemUtil.buff_system != null and prop_name != "" and AttributeService.ATTRIBUTE_BASE_MAP.has(StringName(prop_name))
+    if SystemUtil.buff_system == null or prop_name == "":
+        return false
+    return prop_name == "attack_speed" or AttributeService.ATTRIBUTE_BASE_MAP.has(StringName(prop_name))
 
 func _acquire_attribute_lease(target: Variant, attr: StringName) -> void:
     if SystemUtil.buff_system == null or not is_instance_valid(target):
+        return
+    if attr == &"attack_speed":
+        var rate_mult := 1.0
+        if value_unit == BuffResource.VALUE_UNIT.PERCENT:
+            var interval_delta := (value / 100.0) * _value_dir
+            rate_mult = 1.0 / maxf(0.1, 1.0 + interval_delta)
+        else:
+            var cur_interval := maxf(0.1, float(target.get(&"attack_speed")))
+            rate_mult = cur_interval / maxf(0.1, cur_interval + value * _value_dir)
+        var rate_lease := SystemUtil.buff_system.attribute_service.acquire_modifier(
+            target, &"attack_rate", CombatTypes.ModOp.MULTIPLY, rate_mult
+        )
+        if rate_lease.is_valid():
+            _attr_leases.append(rate_lease)
         return
     var op := CombatTypes.ModOp.PERCENT_ADD if value_unit == BuffResource.VALUE_UNIT.PERCENT else CombatTypes.ModOp.FLAT_ADD
     var mod_val := (value / 100.0) * _value_dir if value_unit == BuffResource.VALUE_UNIT.PERCENT else value * _value_dir

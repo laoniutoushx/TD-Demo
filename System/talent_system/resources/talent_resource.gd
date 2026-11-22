@@ -147,4 +147,6 @@ enum TALENT_EFFECT_TYPE{
 
 # talent buff config
 @export var talent_buff_config: Array[BuffResource] = []
+@export var ability_definition: AbilityDefinition = null
+@export var modifier_bundle: ModifierBundle = null
 

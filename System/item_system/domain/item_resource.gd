@@ -68,3 +68,4 @@ enum ITEM_RELEASE_TYPE{
 
 # item buff config
 @export var item_buff_config: Array[BuffResource] = []
+@export var modifier_bundle: ModifierBundle = null

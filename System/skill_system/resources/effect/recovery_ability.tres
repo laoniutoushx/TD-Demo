@@ -1,0 +1,61 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_abe"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_bd"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_unit_pool_effect.gd" id="6_mup"]
+
+[sub_resource type="Resource" id="Resource_hp_pool"]
+script = ExtResource("6_mup")
+mana_pool = false
+percent_of_current = true
+amount = 1.0
+
+[sub_resource type="Resource" id="Resource_hp_buff"]
+script = ExtResource("5_bd")
+buff_id = &"health_rate_buff"
+group_id = &"recovery_health_rate_buff"
+lifetime_mode = 1
+stacking = 0
+period = 1.0
+periodic_effects = Array[ExtResource("3_ed")]([SubResource("Resource_hp_pool")])
+
+[sub_resource type="Resource" id="Resource_hp_eff"]
+script = ExtResource("4_abe")
+buff_definition = SubResource("Resource_hp_buff")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_mp_pool"]
+script = ExtResource("6_mup")
+mana_pool = true
+percent_of_current = true
+amount = 1.0
+
+[sub_resource type="Resource" id="Resource_mp_buff"]
+script = ExtResource("5_bd")
+buff_id = &"mana_rate_buff"
+group_id = &"recovery_mana_rate_buff"
+lifetime_mode = 1
+stacking = 0
+period = 1.0
+periodic_effects = Array[ExtResource("3_ed")]([SubResource("Resource_mp_pool")])
+
+[sub_resource type="Resource" id="Resource_mp_eff"]
+script = ExtResource("4_abe")
+buff_definition = SubResource("Resource_mp_buff")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_hp_eff"), SubResource("Resource_mp_eff")])
+max_duration = 0.05
+timeout_target = &"end"
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"recovery"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

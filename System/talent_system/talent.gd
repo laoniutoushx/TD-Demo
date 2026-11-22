@@ -407,6 +407,8 @@ func change_state(new_state: TALENT_STATE) -> void:
         TALENT_STATE.Cool_Down:
 
             # 开始倒计时
+            var cd_scale := unit.cooldown_scale if is_instance_valid(unit) else 1.0
+            cool_down_timer.wait_time = maxf(cooldown * cd_scale, 0.001)
             cool_down_timer.start()
 
             # 槽

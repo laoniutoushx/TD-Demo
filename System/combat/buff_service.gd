@@ -49,8 +49,27 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			var existing_lid: int = int(grp["source_map"][source_key])
 			if _leases.has(existing_lid):
 				var existing: Dictionary = _leases[existing_lid]
+				var old_def: BuffDefinition = existing.get("definition") as BuffDefinition
+				existing["definition"] = definition
+				existing["context"] = context.duplicate()
 				if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 					existing["remaining"] = maxf(float(existing["remaining"]), definition.duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else definition.duration
+				if not bool(existing.get("is_alias", false)):
+					grp["definition"] = definition
+					if _definition_effects_differ(old_def, definition):
+						_reapply_entry_effects(existing, target, group_key, definition)
+				elif definition.stacking == CombatTypes.StackingPolicy.REFRESH or definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING:
+					var primary_lid: int = int(existing.get("primary_lid", -1))
+					if _leases.has(primary_lid):
+						var primary: Dictionary = _leases[primary_lid]
+						if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
+							primary["remaining"] = maxf(float(primary["remaining"]), definition.duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else definition.duration
+						if definition.stacking == CombatTypes.StackingPolicy.REFRESH:
+							var p_old_def: BuffDefinition = primary.get("definition") as BuffDefinition
+							primary["definition"] = definition
+							grp["definition"] = definition
+							if _definition_effects_differ(p_old_def, definition):
+								_reapply_entry_effects(primary, target, group_key, definition)
 				buff_updated.emit(target, definition.buff_id, group_key)
 				return CombatTypes.Lease.create(existing_lid, int(existing["generation"]), &"buff")
 
@@ -100,6 +119,10 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 	# STACK cap check: refresh oldest stack instead of exceeding max_stacks
 	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks:
 		var oldest_lid: int = int(lease_ids[0])
+		for lid in lease_ids:
+			var candidate_lid: int = int(lid)
+			if _leases.has(candidate_lid) and (not _leases.has(oldest_lid) or float(_leases[candidate_lid]["remaining"]) < float(_leases[oldest_lid]["remaining"])):
+				oldest_lid = candidate_lid
 		if _leases.has(oldest_lid) and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 			_leases[oldest_lid]["remaining"] = maxf(float(_leases[oldest_lid]["remaining"]), definition.duration)
 		buff_updated.emit(target, definition.buff_id, group_key)
@@ -196,8 +219,12 @@ func advance(delta: float) -> void:
 		# Periodic tick (only on primary/non-alias entries, never reset on normal refresh)
 		if not bool(entry.get("is_alias", false)) and def.period > 0.0 and not def.periodic_effects.is_empty() and effective_delta > 0.0:
 			entry["period_accum"] = float(entry["period_accum"]) + effective_delta
+			var remaining_after_step: float = maxf(0.0, float(entry["remaining"]) - effective_delta) if def.lifetime_mode == CombatTypes.LifetimeMode.TIMED else INF
 			while float(entry["period_accum"]) >= def.period:
-				entry["period_accum"] = float(entry["period_accum"]) - def.period
+				var overshoot: float = float(entry["period_accum"]) - def.period
+				if def.expire_before_periodic_tick and def.lifetime_mode == CombatTypes.LifetimeMode.TIMED and remaining_after_step + overshoot <= 0.0001:
+					break
+				entry["period_accum"] = overshoot
 				var target: Object = _get_target(int(entry["target_id"]))
 				if is_instance_valid(target):
 					periodic_triggered.emit(target, def, entry["context"])
@@ -466,6 +493,55 @@ func _on_source_tree_exiting(source_id: int) -> void:
 	for lid in lids:
 		if _leases.has(int(lid)):
 			_remove_lease_entry(int(lid))
+
+
+func _reapply_entry_effects(entry: Dictionary, target: Object, group_key: StringName, definition: BuffDefinition) -> void:
+	var old_attr_leases: Array = entry["attr_leases"]
+	var old_ctrl_leases: Array = entry["ctrl_leases"]
+	for a_lease in old_attr_leases:
+		attribute_service.release(a_lease)
+	var attr_leases: Array[CombatTypes.Lease] = []
+	var ctrl_leases: Array[CombatTypes.Lease] = []
+	for mod in definition.modifiers:
+		var a_lease := attribute_service.acquire_modifier(
+			target,
+			mod.attribute,
+			mod.op,
+			mod.value,
+			group_key,
+			definition.stacking
+		)
+		if a_lease.is_valid():
+			attr_leases.append(a_lease)
+	# Acquire new control leases before releasing old ones so unchanged locks do not flicker unlocked->locked.
+	for cap in definition.controls:
+		var c_lease := control_service.acquire(target, cap)
+		if c_lease.is_valid():
+			ctrl_leases.append(c_lease)
+	for c_lease in old_ctrl_leases:
+		control_service.release(c_lease)
+	entry["attr_leases"] = attr_leases
+	entry["ctrl_leases"] = ctrl_leases
+
+
+func _definition_effects_differ(a: BuffDefinition, b: BuffDefinition) -> bool:
+	if a == b:
+		return false
+	if a == null or b == null:
+		return true
+	if a.modifiers.size() != b.modifiers.size() or a.controls.size() != b.controls.size():
+		return true
+	for i in range(a.modifiers.size()):
+		var ma: AttributeModifierDef = a.modifiers[i]
+		var mb: AttributeModifierDef = b.modifiers[i]
+		if ma == mb:
+			continue
+		if ma == null or mb == null or ma.attribute != mb.attribute or ma.op != mb.op or not is_equal_approx(ma.value, mb.value):
+			return true
+	for i in range(a.controls.size()):
+		if a.controls[i] != b.controls[i]:
+			return true
+	return false
 
 
 func _get_target(target_id: int) -> Object:

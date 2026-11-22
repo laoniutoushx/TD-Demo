@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_uejo4"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_4s3fd"]
-[ext_resource type="Script" uid="uid://phmljj7fy5km" path="res://System/skill_system/resources/damage/scream_wave.gd" id="3_uejo4"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/scream_wave_ability.tres" id="3_ab"]
 
 [sub_resource type="Resource" id="Resource_sw_lv2"]
 script = ExtResource("1_uejo4")
@@ -40,7 +40,7 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("3_uejo4")
+ability_definition = ExtResource("3_ab")
 skill_level_config = Array[ExtResource("1_uejo4")]([])
 skill_buff_config = Array[ExtResource("2_4s3fd")]([])
 
@@ -80,7 +80,7 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("3_uejo4")
+ability_definition = ExtResource("3_ab")
 skill_level_config = Array[ExtResource("1_uejo4")]([])
 skill_buff_config = Array[ExtResource("2_4s3fd")]([])
 
@@ -122,6 +122,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("3_uejo4")
+ability_definition = ExtResource("3_ab")
 skill_level_config = Array[ExtResource("1_uejo4")]([SubResource("Resource_sw_lv2"), SubResource("Resource_sw_lv3")])
 skill_buff_config = Array[ExtResource("2_4s3fd")]([])

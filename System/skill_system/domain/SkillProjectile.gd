@@ -8,14 +8,26 @@ var speed := 1.0
 var max_lifetime := 15.0
 var _elapsed := 0.0
 var _visual: Node3D
+var _session_id := 0
+
 
 func configure(origin, destination, visual: Node3D, velocity: float) -> void:
 	source = origin
 	target = destination
 	speed = velocity
 	_visual = visual
-	add_child(visual)
-	global_position = source.global_position + Vector3.UP * source._height * 0.5
+	_session_id = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) else 0
+	if is_instance_valid(visual):
+		add_child(visual)
+	if is_instance_valid(source):
+		global_position = source.global_position + Vector3.UP * source._height * 0.5
+
+
+func _session_valid() -> bool:
+	return is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) \
+		and SOS.main.level_controller.battle_active \
+		and SOS.main.level_controller.session_id == _session_id
+
 
 func _cleanup_visual() -> void:
 	if is_instance_valid(_visual):
@@ -25,9 +37,10 @@ func _cleanup_visual() -> void:
 			_visual.queue_free()
 		_visual = null
 
+
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
-	if not is_instance_valid(source) or not is_instance_valid(target) or not target.is_alive() or speed <= 0.0 or _elapsed >= max_lifetime:
+	if not _session_valid() or not is_instance_valid(source) or not is_instance_valid(target) or not target.is_alive() or speed <= 0.0 or _elapsed >= max_lifetime:
 		_cleanup_visual()
 		queue_free()
 		return

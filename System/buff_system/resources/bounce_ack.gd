@@ -1,37 +1,37 @@
 extends Buff
 
-
 var _vfx
+var _bounce_lease: CombatTypes.Lease = null
 
-var bounce_times_increase: int = 0
 
 func _ready() -> void:
-    super._ready()
+	super._ready()
+	refresh()
 
-    refresh()
-        
 
 func refresh() -> void:
-    if unit and unit.is_alive() and reference_instance:
-        bounce_times_increase = reference_instance.value - unit.bounce_times
-        unit.bounce_times = value
+	_release_bounce_lease()
+	if unit and unit.is_alive() and reference_instance:
+		var delta := float(reference_instance.value) - float(unit.base_bounce_times)
+		if SystemUtil.buff_system != null:
+			_bounce_lease = SystemUtil.buff_system.attribute_service.acquire_modifier(
+				unit, &"bounce_times", CombatTypes.ModOp.FLAT_ADD, delta
+			)
+		else:
+			unit.bounce_times = int(reference_instance.value)
+
+
+func _release_bounce_lease() -> void:
+	if _bounce_lease != null and _bounce_lease.is_valid() and SystemUtil.buff_system != null:
+		SystemUtil.buff_system.attribute_service.release(_bounce_lease)
+	_bounce_lease = null
 
 
 func _exit_tree() -> void:
-    super._exit_tree()
-
-    # 恢复单位移动（process false）
-    if unit and unit.is_alive():
-        unit.bounce_times = unit.bounce_times - bounce_times_increase
-
-    # 移出 vfx 从单位
-    # if _vfx and is_instance_valid(_vfx):
-    #     _vfx.queue_free()
+	super._exit_tree()
+	_release_bounce_lease()
 
 
-# 监听单位死亡事件
-func _on_unit_logic_death(unit: BaseUnit) -> void:
-    # 移出 vfx 从单位
-    # _vfx.queue_free()
-
-    queue_free()
+func _on_unit_logic_death(_unit: BaseUnit) -> void:
+	_release_bounce_lease()
+	queue_free()

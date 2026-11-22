@@ -6,7 +6,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_gigtb"]
 [ext_resource type="Resource" uid="uid://cmq42rp4ss8x0" path="res://Unit/turret/resources/Teleporter_2.tres" id="5_vx2e0"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="6_v2cyi"]
-[ext_resource type="Script" uid="uid://d16rx3mg1e028" path="res://System/skill_system/resources/building/building_level_up.gd" id="7_7by67"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="7_ab"]
 
 [sub_resource type="Resource" id="Resource_02sfj"]
 script = ExtResource("4_gigtb")
@@ -22,7 +22,7 @@ target_type = 8
 effect_type = 4
 building_res = ExtResource("5_vx2e0")
 building_level_up_time = 5.0
-skill_script = ExtResource("7_7by67")
+ability_definition = ExtResource("7_ab")
 
 [resource]
 script = ExtResource("3_jbjsj")

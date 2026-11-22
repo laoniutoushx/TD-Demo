@@ -4,7 +4,7 @@
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_4i4s6"]
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="3_fj00h"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="4_yj3jl"]
-[ext_resource type="Script" uid="uid://iturnmfrfl23" path="res://System/skill_system/resources/effect/recovery.gd" id="5_i62tr"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="5_ab"]
 
 [sub_resource type="Resource" id="Resource_wqbbn"]
 script = ExtResource("4_yj3jl")
@@ -91,6 +91,6 @@ effect_type = 24
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("5_i62tr")
 skill_level_config = Array[ExtResource("1_fj00h")]([])
 skill_buff_config = Array[ExtResource("2_4i4s6")]([SubResource("Resource_4i4s6"), SubResource("Resource_7c8df")])
+ability_definition = ExtResource("5_ab")

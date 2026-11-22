@@ -26,6 +26,8 @@ var pre_state: TurretState
 var current_state: TurretState
 var ap: AnimationPlayer
 var _freeze_anim_handle: Dictionary = {}
+var _attack_cooldown: float = 0.0
+var _dead_candidate_ids: Array[int] = []
 
 
 # Called when the node enters the scene tree for the first time.
@@ -62,11 +64,16 @@ func _ready() -> void:
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(current_enemy):
+	if not is_instance_valid(current_enemy) or not current_enemy.is_alive():
 		current_enemy = null
-	for id in enemies.keys():
-		if not is_instance_valid(enemies[id]) or not enemies[id].is_alive():
-			enemies.erase(id)
+	if not enemies.is_empty():
+		_dead_candidate_ids.clear()
+		for id in enemies:
+			var candidate = enemies[id]
+			if not is_instance_valid(candidate) or not candidate.is_alive():
+				_dead_candidate_ids.append(id)
+		for dead_id in _dead_candidate_ids:
+			enemies.erase(dead_id)
 	match current_state:
 		TurretState.BUILDING:
 			pass
@@ -75,10 +82,11 @@ func _physics_process(delta: float) -> void:
 		TurretState.IDLE:
 			if enemies.size() > 0:
 				if current_enemy == null:
-					current_enemy = enemies.values()[0]
+					current_enemy = _first_target()
 					CommonUtil.debug_log([enemies])
-				pre_state = current_state
-				current_state = TurretState.AIMMING
+				if current_enemy != null:
+					pre_state = current_state
+					current_state = TurretState.AIMMING
 			#print("idle")
 
 		
@@ -117,19 +125,16 @@ func _physics_process(delta: float) -> void:
 			
 			
 		TurretState.ATTACK_INTERVAL:
-			# 立即转入寻敌状态
+			# 立即转入寻敌等待状态，由物理时钟统一驱动冷却（零 Timer 分配）
+			_attack_cooldown = attack_speed
 			pre_state = current_state
 			current_state = TurretState.AIMMING_WAITING
-			CommonUtil.delay_execution(attack_speed, self, (func(node: BaseUnit) -> void:
-					if node and is_instance_valid(node):
-						node.pre_state = node.TurretState.AIMMING_WAITING).bind(self)
-				)
 
 
 		TurretState.AIMMING_WAITING:
-			# print(pre_state)
-			# 从攻击状态跳转回瞄准状态，等待攻击间隔完毕
-			if pre_state == TurretState.AIMMING_WAITING:
+			_attack_cooldown -= delta
+			if _attack_cooldown <= 0.0:
+				pre_state = TurretState.AIMMING_WAITING
 				if current_enemy == null:
 					current_state = TurretState.IDLE	
 				else:
@@ -144,7 +149,7 @@ func _physics_process(delta: float) -> void:
 						acquire_slerp_progress = 0
 				else:
 					if enemies.size() > 0:
-						current_enemy = enemies.values()[0]
+						current_enemy = _first_target()
 
 		TurretState.FREEZEING:	# 冻结
 			set_physics_process(false)
@@ -153,12 +158,88 @@ func _physics_process(delta: float) -> void:
 
 
 
+func can_fire_at(target: BaseUnit) -> bool:
+	if not is_instance_valid(target) or not target.is_alive():
+		return false
+	var resource := clazz as TurretResource
+	if resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY:
+		return true
+	return target.player_group != player_group and _horizontal_distance_squared(target) <= attack_range * attack_range
+
+
+func _first_target() -> BaseUnit:
+	var resource := clazz as TurretResource
+	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
+	var first := not legacy and resource.targeting_mode == TurretResource.TargetingMode.FIRST
+	var best: BaseUnit
+	var best_score := INF
+	for id in enemies:
+		var candidate = enemies[id]
+		if not can_fire_at(candidate):
+			continue
+		if legacy:
+			return candidate
+		var score := _target_score(candidate, first)
+		if best == null or score < best_score or (score == best_score and id < best.get_instance_id()):
+			best = candidate
+			best_score = score
+	return best
+
+
+func _ranked_targets() -> Array[BaseUnit]:
+	var ranked: Array[BaseUnit] = []
+	var resource := clazz as TurretResource
+	for candidate in enemies.values():
+		if can_fire_at(candidate):
+			ranked.append(candidate)
+	if resource != null and resource.targeting_mode != TurretResource.TargetingMode.LEGACY:
+		var first := resource.targeting_mode == TurretResource.TargetingMode.FIRST
+		ranked.sort_custom(func(a: BaseUnit, b: BaseUnit) -> bool:
+			var score_a := _target_score(a, first)
+			var score_b := _target_score(b, first)
+			return a.get_instance_id() < b.get_instance_id() if score_a == score_b else score_a < score_b
+		)
+	return ranked
+
+
+func _horizontal_distance_squared(target: BaseUnit) -> float:
+	var offset: Vector3 = target.global_position - self.global_position
+	return Vector2(offset.x, offset.z).length_squared()
+
+
+func _target_score(target: BaseUnit, first: bool) -> float:
+	if first:
+		return (target as Enemy).remaining_path_distance() if target is Enemy else INF
+	return _horizontal_distance_squared(target)
+
+
 func attack(turret_top) -> void:
 
 	#var projectile_ins = projectile.instantiate()
 	#projectile_ins.target = current_enemy
 	#projectile_ins.starting_position = turret_top.global_position
 	#add_child(projectile_ins) 
+
+	var resource := clazz as TurretResource
+	if resource != null and resource.targeting_mode != TurretResource.TargetingMode.LEGACY:
+		if attack_num == 1:
+			var target := _first_target()
+			if target != null:
+				current_enemy = target
+				play_attack_animation(anim_attack, attack_speed)
+				SystemUtil.damage_system.action(self, target)
+				attack_unit.emit(self, target)
+			return
+		var targets := _ranked_targets()
+		if targets.is_empty():
+			return
+		current_enemy = targets[0]
+		play_attack_animation(anim_attack, attack_speed)
+		for index in mini(attack_num, targets.size()):
+			var target := targets[index]
+			(SystemUtil.damage_system as DamageSystem).action(self, target)
+			attack_unit.emit(self, target)
+		return
 
 	# animation play
 	play_attack_animation(anim_attack, attack_speed)

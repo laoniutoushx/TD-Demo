@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="ModifierBundle" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="1_mb"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_bd"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_amd"]
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="4_ts"]
+
+[sub_resource type="Resource" id="Resource_mod"]
+script = ExtResource("3_amd")
+attribute = &"move_speed"
+op = 2
+value = 0.5
+
+[sub_resource type="Resource" id="Resource_buff"]
+script = ExtResource("2_bd")
+buff_id = &"slow_power_aura"
+group_id = &"move_slow"
+modifiers = Array[ExtResource("3_amd")]([SubResource("Resource_mod")])
+lifetime_mode = 1
+stacking = 3
+tags = Array[StringName]([&"slow"])
+
+[sub_resource type="Resource" id="Resource_sel"]
+script = ExtResource("4_ts")
+team = 0
+exclude_source = true
+require_alive = true
+
+[resource]
+script = ExtResource("1_mb")
+bundle_id = &"slow_power"
+aura_buff = SubResource("Resource_buff")
+aura_radius = 10.0
+aura_selector = SubResource("Resource_sel")

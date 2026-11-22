@@ -14,7 +14,7 @@
 [ext_resource type="PackedScene" uid="uid://rv8l5sjnuaty" path="res://Components/range_indicator/range_indicator.tscn" id="9_ftb26"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="10_ghtsn"]
 [ext_resource type="Resource" uid="uid://d20fwfuv5wl6l" path="res://Unit/turret/resources/storm_tower.tres" id="11_7457o"]
-[ext_resource type="Script" uid="uid://bd1uecf3lfsln" path="res://System/skill_system/resources/building/building_base_turret.gd" id="11_t88hu"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_base_turret_ability.tres" id="11_ab"]
 [ext_resource type="PackedScene" uid="uid://lb1p6hi1qybm" path="res://Unit/turret/scenes/storm_tower.tscn" id="12_jkmdk"]
 [ext_resource type="Resource" uid="uid://7n44576jnsc1" path="res://Unit/turret/resources/Bomber_1.tres" id="13_rf4cb"]
 [ext_resource type="PackedScene" uid="uid://u1iq3xrerays" path="res://Unit/turret/scenes/Bomber_1.tscn" id="14_4lm5s"]
@@ -23,7 +23,7 @@
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="19_cpnta"]
 [ext_resource type="Resource" uid="uid://bil715vnpxxw" path="res://Unit/turret/resources/Queen.tres" id="20_0q7ho"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="20_u5x4p"]
-[ext_resource type="Script" uid="uid://iturnmfrfl23" path="res://System/skill_system/resources/effect/recovery.gd" id="21_06vpb"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="21_ab"]
 [ext_resource type="PackedScene" uid="uid://cueiau552hmu4" path="res://Unit/turret/scenes/Queen.tscn" id="21_x2k5u"]
 [ext_resource type="Resource" uid="uid://hn8uap4smw3m" path="res://Unit/turret/resources/Cannon1.tres" id="22_m0g8c"]
 [ext_resource type="PackedScene" uid="uid://b2u3hcfhyja54" path="res://Unit/turret/scenes/Cannon_1.tscn" id="23_f7l2q"]
@@ -73,7 +73,7 @@ building_res = ExtResource("13_rf4cb")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -117,7 +117,7 @@ building_res = ExtResource("22_m0g8c")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -161,7 +161,7 @@ building_res = ExtResource("11_7457o")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 500.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -205,7 +205,7 @@ building_res = ExtResource("17_4d7c0")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -249,7 +249,7 @@ building_res = ExtResource("20_0q7ho")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 500.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -293,7 +293,7 @@ building_res = ExtResource("25_1t8s2")
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("11_t88hu")
+ability_definition = ExtResource("11_ab")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([])
 
@@ -382,9 +382,9 @@ effect_type = 24
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("21_06vpb")
 skill_level_config = Array[ExtResource("4_u5x4p")]([])
 skill_buff_config = Array[ExtResource("10_ghtsn")]([SubResource("Resource_4i4s6"), SubResource("Resource_7c8df")])
+ability_definition = ExtResource("21_ab")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_2nj81"]
 resource_local_to_scene = true

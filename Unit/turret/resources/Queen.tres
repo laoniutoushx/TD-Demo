@@ -10,7 +10,7 @@
 [ext_resource type="Resource" uid="uid://dvxj0t85d6tcp" path="res://System/skill_system/resources/effect/mult_attack.tres" id="7_bdvqh"]
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="10_sh6cu"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="11_yuua2"]
-[ext_resource type="Script" uid="uid://iturnmfrfl23" path="res://System/skill_system/resources/effect/recovery.gd" id="12_dvu1l"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="12_ab"]
 
 [sub_resource type="Resource" id="Resource_wqbbn"]
 script = ExtResource("11_yuua2")
@@ -50,8 +50,8 @@ value = 2.0
 release_type = 2
 target_type = 46
 effect_type = 24
-skill_script = ExtResource("12_dvu1l")
 skill_buff_config = Array[ExtResource("7_b25n5")]([SubResource("Resource_4i4s6"), SubResource("Resource_7c8df")])
+ability_definition = ExtResource("12_ab")
 
 [resource]
 script = ExtResource("3_r62vt")

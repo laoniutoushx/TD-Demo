@@ -11,7 +11,10 @@ func action(skill_context: SkillContext) -> void:
     var target_unit: BaseUnit = skill_context.target
 
 
+    var session_id: int = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) else 0
     for wave in range(skill.wave):
+        if not is_instance_valid(SystemUtil.skill_system) or not SystemUtil.skill_system._session_valid(session_id, source_unit):
+            return
 
         
 
@@ -33,7 +36,7 @@ func action(skill_context: SkillContext) -> void:
             
 
             # 释放
-            var handler = InnerHandler.new(skill_context)
+            var handler = InnerHandler.new(skill_context, session_id)
             add_child(handler)
             handler.vfx_handler(idx, new_point)
             idx += 1
@@ -47,23 +50,33 @@ func action(skill_context: SkillContext) -> void:
 
 class InnerHandler extends Node3D:
     var skill_context: SkillContext
+    var _session_id: int = 0
 
-    func _init(skill_context: SkillContext) -> void:
+    func _init(skill_context: SkillContext, session_id: int = 0) -> void:
         self.skill_context = skill_context
+        self._session_id = session_id
 
     func vfx_handler(idx: int, point: Vector3) -> void:
         var vfx = SystemUtil.vfx_system.create_vfx("ice_prise", SystemUtil.vfx_system.VFX_TYPE.RUNNING)
 
         # vfx.rotate_x(90)
         
-        self.add_child(vfx)
-        # 注意全局位置设置（必须在 add_child 生效之后）
-        vfx.global_position = Vector3(point.x, 30, point.z)
+        if is_instance_valid(vfx):
+            self.add_child(vfx)
+            # 注意全局位置设置（必须在 add_child 生效之后）
+            vfx.global_position = Vector3(point.x, 30, point.z)
 
-        
-        var tween: Tween = create_tween()
-        tween.tween_property(vfx, "global_position", point, 0.75).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-        await tween.finished
+            var tween: Tween = create_tween()
+            tween.tween_property(vfx, "global_position", point, 0.75).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+            await tween.finished
+
+        if not is_instance_valid(self) or not is_inside_tree() or not is_instance_valid(SystemUtil.skill_system) \
+                or not SystemUtil.skill_system._session_valid(_session_id, skill_context.source) \
+                or not is_instance_valid(skill_context.skill):
+            if is_instance_valid(vfx):
+                SystemUtil.vfx_system.recycle_vfx(vfx)
+            queue_free()
+            return
 
         var rts = preload("res://Scripts/controller/RTSController.gd")
         if rts:
@@ -72,9 +85,25 @@ class InnerHandler extends Node3D:
         if idx == 0:    # 只为第一个点播放特效声音
             CommonUtil.play_audio(self, "魔法 魔术 冰 冲击_ 大的 炮弹_ 危险冰块_ 碎片_ 长_爱给网_aigei_com", 1)
         var affect_unit_in_range = SystemUtil.damage_system.skill_range_damage(skill_context.skill, skill_context.source, point, skill_context.skill.damage_range)
-        for au in affect_unit_in_range:
-            var bf = CommonUtil.get_first_value(skill_context.skill.buff_map)
-            SystemUtil.buff_system.apply(bf, skill_context.skill, au)
+        var bf = CommonUtil.get_first_value(skill_context.skill.buff_map)
+        if bf != null and is_instance_valid(SystemUtil.buff_system):
+            var ratio := clampf(1.0 - float(bf.value) / 100.0, 0.1, 1.0) if bf.value_unit == BuffResource.VALUE_UNIT.PERCENT else 0.5
+            var mod := AttributeModifierDef.new()
+            mod.attribute = &"move_speed"
+            mod.op = CombatTypes.ModOp.MULTIPLY
+            mod.value = ratio
+            var slow_def := BuffDefinition.new()
+            slow_def.buff_id = &"ice_storm_slow"
+            slow_def.group_id = &"move_slow"
+            slow_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
+            slow_def.duration = bf.cooldown if bf.cooldown > 0.0 else 3.5
+            slow_def.stacking = CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
+            slow_def.modifiers = [mod]
+            slow_def.tags = [&"slow"]
+            var src: Object = skill_context.source if is_instance_valid(skill_context.source) else self
+            for au in affect_unit_in_range:
+                if is_instance_valid(au):
+                    SystemUtil.buff_system.buff_service.acquire(slow_def, src, au)
 
         # await CommonUtil.await_timer(2.0)
         

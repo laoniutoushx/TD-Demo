@@ -68,12 +68,14 @@ func run() -> void:
 		if not check(level.get("action_bar") != null, "battle route"):
 			return
 		check(is_instance_valid(main_scene.player_controller), "player initialized")
-		var unit = level.gdbot
+		var unit = level.builder
+		check(unit.scene_file_path == "res://Unit/player/jingwei/jingwei_builder.tscn", "Jingwei builder equipped")
+		check(unit._ap.has_animation(unit.anim_release), "Jingwei cast animation available")
 		bus.player_selected_units.emit({unit.get_instance_id(): unit}, Vector3.ZERO, 0)
 		await process_frame
 		check(level.action_bar.active_unit == unit, "selection and action bar")
 		check(not unit.skill_map.is_empty(), "unit skills initialized")
-		check(unit.buff_map.size() > 0, "passive recovery buffs")
+		check(main_scene.buff_system.buff_service.get_active_buff_snapshots(unit).size() > 0, "passive recovery buffs")
 		var health = unit.health
 		unit.health = health - 5.0
 		await create_timer(1.1).timeout
@@ -85,6 +87,7 @@ func run() -> void:
 			# Drop the starting item, remove its effects, then pick it up again.
 			var item = unit.item_map.values()[0]
 			var item_code = item.code
+			var equipped_attack: float = unit.attack_value
 			var slot = item.slot
 			var chest = main_scene.item_system.generate_chest(item, unit.global_position)
 			for buff in unit.buff_map.values():
@@ -93,8 +96,12 @@ func run() -> void:
 			level.action_bar.item_bar_comp.drop_item(slot)
 			main_scene.item_system.remove_item_from_inventory(item)
 			await process_frame
+			if item_code == "axe":
+				check(is_equal_approx(unit.attack_value, equipped_attack - 200.0), "axe releases its attack lease")
 			var picked = main_scene.item_system.pick_up(unit, chest)
 			check(is_instance_valid(picked) and unit.item_map.has(item_code), "drop and pickup")
+			if item_code == "axe":
+				check(is_equal_approx(unit.attack_value, equipped_attack), "axe pickup restores its attack lease once")
 			await process_frame
 			await exercise_building(level, unit, bus)
 			await capture("battle")
@@ -187,8 +194,12 @@ func exercise_building(level, unit, bus) -> void:
 		turret.position = Vector3(3.0 + built.size() * 3.0, 0, 10.0)
 		skill.skill_context.building = turret
 		skill.skill_context.callback = turret.change_state.bind(1)
-		await skill.skill_script_instance.action(skill.skill_context)
-		check(is_instance_valid(turret) and turret.current_state == 1, "building " + skill.code)
+		main_scene.skill_system.release(skill.skill_context)
+		var wait_steps := 0
+		while is_instance_valid(turret) and turret.current_state == 0 and wait_steps < 180:
+			await physics_frame
+			wait_steps += 1
+		check(is_instance_valid(turret) and turret.current_state != 0, "building " + skill.code)
 		built.append(turret)
 	if built.is_empty():
 		check(false, "buildable units")
@@ -198,8 +209,12 @@ func exercise_building(level, unit, bus) -> void:
 	await process_frame
 	if cannon.skill_map.has("building_level_up"):
 		var upgrade = cannon.skill_map["building_level_up"]
-		await upgrade.skill_script_instance.action(upgrade.skill_context)
-		check(not cannon.is_alive(), "upgrade retires old turret")
+		main_scene.skill_system.release(upgrade.skill_context)
+		var up_steps := 0
+		while is_instance_valid(cannon) and cannon.is_alive() and up_steps < 180:
+			await physics_frame
+			up_steps += 1
+		check(not is_instance_valid(cannon) or not cannon.is_alive(), "upgrade retires old turret")
 	for turret in built:
 		if not is_instance_valid(turret) or not turret.is_alive():
 			continue

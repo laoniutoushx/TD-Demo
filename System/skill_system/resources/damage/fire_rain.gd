@@ -11,7 +11,10 @@ func action(skill_context: SkillContext) -> void:
     var target_unit: BaseUnit = skill_context.target
 
 
+    var session_id: int = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) else 0
     for wave in range(skill.wave):
+        if not is_instance_valid(SystemUtil.skill_system) or not SystemUtil.skill_system._session_valid(session_id, source_unit):
+            return
 
         CommonUtil.play_audio(source_unit, "消防(Fire)_爱给网_aigei_com", 0.5)
 
@@ -30,7 +33,7 @@ func action(skill_context: SkillContext) -> void:
             
 
             # 释放
-            var handler = InnerHandler.new(skill_context)
+            var handler = InnerHandler.new(skill_context, session_id)
             add_child(handler)
             handler.vfx_handler(new_point)
     
@@ -46,23 +49,33 @@ func action(skill_context: SkillContext) -> void:
 
 class InnerHandler extends Node3D:
     var skill_context: SkillContext
+    var _session_id: int = 0
 
-    func _init(skill_context: SkillContext) -> void:
+    func _init(skill_context: SkillContext, session_id: int = 0) -> void:
         self.skill_context = skill_context
+        self._session_id = session_id
 
     func vfx_handler(point: Vector3) -> void:
         var vfx = SystemUtil.vfx_system.create_vfx("fireball_another", SystemUtil.vfx_system.VFX_TYPE.RUNNING)
 
         # vfx.rotate_x(90)
         
-        self.add_child(vfx)
-        # 注意全局位置设置（必须在 add_child 生效之后）
-        vfx.global_position = Vector3(point.x, 30, point.z)
+        if is_instance_valid(vfx):
+            self.add_child(vfx)
+            # 注意全局位置设置（必须在 add_child 生效之后）
+            vfx.global_position = Vector3(point.x, 30, point.z)
 
-        
-        var tween: Tween = create_tween()
-        tween.tween_property(vfx, "global_position", point, 0.75).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-        await tween.finished
+            var tween: Tween = create_tween()
+            tween.tween_property(vfx, "global_position", point, 0.75).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+            await tween.finished
+
+        if not is_instance_valid(self) or not is_inside_tree() or not is_instance_valid(SystemUtil.skill_system) \
+                or not SystemUtil.skill_system._session_valid(_session_id, skill_context.source) \
+                or not is_instance_valid(skill_context.skill):
+            if is_instance_valid(vfx):
+                SystemUtil.vfx_system.recycle_vfx(vfx)
+            queue_free()
+            return
 
         var rts = preload("res://Scripts/controller/RTSController.gd")
         if rts:

@@ -2,7 +2,7 @@
 
 [ext_resource type="Resource" uid="uid://cmq42rp4ss8x0" path="res://Unit/turret/resources/Teleporter_2.tres" id="1_lohc3"]
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_8qau1"]
-[ext_resource type="Script" uid="uid://d16rx3mg1e028" path="res://System/skill_system/resources/building/building_level_up.gd" id="4_lohc3"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="4_ab"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="4_oxtdv"]
 
 [resource]
@@ -42,6 +42,6 @@ building_res = ExtResource("1_lohc3")
 building_level_up_time = 5.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("4_lohc3")
 skill_level_config = Array[ExtResource("3_8qau1")]([])
 skill_buff_config = Array[ExtResource("4_oxtdv")]([])
+ability_definition = ExtResource("4_ab")

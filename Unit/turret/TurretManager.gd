@@ -236,6 +236,9 @@ func _continue_shift_build() -> void:
 		_update_range_indicator(true)
 
 func confirm_build(cell: Vector3i) -> bool:
+	var level := get_parent() as Level
+	if level != null and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
+		return false
 	if not is_instance_valid(turret) or skill_context == null or placement_reason(cell) != "": return false
 	var reason := SOS.main.player_controller.validate_skill_cost(skill_context)
 	if reason != "":
@@ -267,6 +270,79 @@ func _finish_building(building: BaseUnit, point: Vector3) -> void:
 	building.player_group = SOS.main.player_controller.get_player_group_idx()
 	building.player_owner_idx = SOS.main.player_controller.get_player_idx()
 	building.change_state(Turret.TurretState.IDLE)
+	building.set_meta(&"paid_feathers", maxi(0, int(building.money_cost)))
+	var level := get_parent() as Level
+	if level != null and level.combat_context != null:
+		level.combat_context.register_unit(building)
+
+
+func _can_manage_prototype_tower(tower: Turret) -> bool:
+	var controller := SOS.main.level_controller
+	return controller.prototype_active and controller.battle_active and is_instance_valid(tower) \
+		and tower.is_alive() and tower.get_parent() == self and tower.has_meta(&"paid_feathers") \
+		and tower.player_owner_idx == SOS.main.player_controller.get_player_idx()
+
+
+func upgrade_prototype_tower(tower: Turret) -> bool:
+	if not _can_manage_prototype_tower(tower) or tower.has_meta(&"prototype_upgraded"):
+		return false
+	var player := SOS.main.player_controller
+	if player.money < 90:
+		return false
+	tower.set_meta(&"prototype_upgraded", true)
+	tower.set_meta(&"paid_feathers", int(tower.get_meta(&"paid_feathers")) + 90)
+	tower.base_attack_value *= 1.3
+	SystemUtil.buff_system.attribute_service.recalculate(tower, &"attack_value")
+	player.set_money(self, player.money - 90)
+	return true
+
+
+func sell_prototype_tower(tower: Turret) -> bool:
+	if not _can_manage_prototype_tower(tower):
+		return false
+	var refund := floori(float(tower.get_meta(&"paid_feathers")) * 0.5)
+	_remove_prototype_gear(tower)
+	tower.do_logical_death("sold")
+	var player := SOS.main.player_controller
+	player.set_money(self, player.money + refund)
+	return true
+
+
+const PROTOTYPE_GEAR_PATH := "res://System/combat/prototype_repeater_gear.tres"
+var _prototype_gear_tower: WeakRef
+var _prototype_gear_lease: CombatTypes.Lease
+
+
+func toggle_prototype_gear(tower: Turret) -> bool:
+	var level := get_parent() as Level
+	if level != null and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
+		return false
+	if not _can_manage_prototype_tower(tower):
+		return false
+	var previous = _prototype_gear_tower.get_ref() if _prototype_gear_tower != null else null
+	if is_instance_valid(previous):
+		_remove_prototype_gear(previous)
+	elif _prototype_gear_lease != null:
+		SystemUtil.buff_system.attribute_service.release(_prototype_gear_lease)
+		_prototype_gear_lease = null
+	if previous != tower:
+		var gear := load(PROTOTYPE_GEAR_PATH) as AttributeModifierDef
+		_prototype_gear_tower = weakref(tower)
+		_prototype_gear_lease = SystemUtil.buff_system.attribute_service.acquire_modifier(
+			tower, gear.attribute, gear.op, gear.value
+		)
+		tower.logical_death.connect(_remove_prototype_gear, CONNECT_ONE_SHOT)
+	return true
+
+
+func _remove_prototype_gear(tower: BaseUnit) -> void:
+	if _prototype_gear_tower == null or _prototype_gear_tower.get_ref() != tower:
+		return
+	if tower.logical_death.is_connected(_remove_prototype_gear):
+		tower.logical_death.disconnect(_remove_prototype_gear)
+	SystemUtil.buff_system.attribute_service.release(_prototype_gear_lease)
+	_prototype_gear_tower = null
+	_prototype_gear_lease = null
 
 func _release_cell(cell: Vector3i, id: int) -> void:
 	if occupied.get(cell, -1) == id: occupied.erase(cell)
