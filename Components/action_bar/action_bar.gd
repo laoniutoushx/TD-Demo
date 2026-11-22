@@ -175,6 +175,15 @@ func open_buff_bar(unit_map: Dictionary):
 	buff_bar_comp.setup_for_unit(unit_map)
 
 
+func refresh_unit(unit: BaseUnit) -> void:
+	if not is_instance_valid(unit) or active_unit != unit:
+		return
+	var unit_map: Dictionary = {unit.get_instance_id(): unit}
+	open_skill_bar(unit_map)
+	open_item_bar(unit_map)
+	open_buff_bar(unit_map)
+
+
 
 func close_skill_bar():
 	skill_bar_comp.clear()
