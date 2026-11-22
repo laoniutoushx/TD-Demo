@@ -74,8 +74,8 @@ func _run() -> void:
 		_fail("Upgrade start did not freeze turret")
 		return
 	main.skill_system.combat_ticker.cancel_all(&"test_cancel")
-	if upgrade_turret.is_upgrading or upgrade_turret.current_state != 1:
-		_fail("Cancelling upgrade left turret frozen or is_upgrading=true")
+	if upgrade_turret.is_upgrading or upgrade_turret.current_state != 1 or not upgrade_turret.is_physics_processing():
+		_fail("Cancelling upgrade left turret frozen, is_upgrading=true, or physics_process disabled")
 		return
 	upgrade_turret.queue_free()
 

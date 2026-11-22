@@ -311,6 +311,8 @@ func _on_enemy_logic_death(enemy: BaseUnit) -> void:
 func change_state(new_state: TurretState) -> void:
 	pre_state = current_state
 	current_state = new_state
+	if new_state != TurretState.FREEZEING and is_alive():
+		set_physics_process(true)
 
 	var ctrl := get_animation_controller()
 	if new_state != TurretState.FREEZEING and not _freeze_anim_handle.is_empty():

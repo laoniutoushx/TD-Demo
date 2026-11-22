@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
 [ext_resource type="Resource" path="res://Unit/turret/resources/jingwei_armed_v004.tres" id="2_res"]
 [ext_resource type="PackedScene" path="res://Unit/turret/scenes/jingwei_armed_v004.tscn" id="3_scene"]
-[ext_resource type="Script" uid="uid://bd1uecf3lfsln" path="res://System/skill_system/resources/building/building_base_turret.gd" id="4_build"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_base_turret_ability.tres" id="4_ab"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="5_buff"]
 
 [resource]
@@ -38,8 +38,8 @@ projection_speed = 1.0
 release_type = 1
 target_type = 1
 effect_type = 4
-skill_script = ExtResource("4_build")
 building_scene = ExtResource("3_scene")
 building_res = ExtResource("2_res")
 skill_level_config = Array[ExtResource("1_meta")]([])
 skill_buff_config = Array[ExtResource("5_buff")]([])
+ability_definition = ExtResource("4_ab")

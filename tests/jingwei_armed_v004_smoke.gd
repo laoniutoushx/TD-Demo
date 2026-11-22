@@ -1,14 +1,18 @@
 extends SceneTree
 
-func _init() -> void:
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
 	var res_unit := load("res://Unit/turret/resources/jingwei_armed_v004.tres")
 	if res_unit == null:
 		push_error("Failed to load TurretResource jingwei_armed_v004.tres")
 		quit(1)
 		return
 	var res_skill := load("res://System/skill_system/resources/building/build_jingwei_armed_v004.tres")
-	if res_skill == null:
-		push_error("Failed to load SkillMetaResource build_jingwei_armed_v004.tres")
+	if res_skill == null or res_skill.ability_definition == null:
+		push_error("Failed to load SkillMetaResource build_jingwei_armed_v004.tres or missing ability_definition")
 		quit(2)
 		return
 	var packed: PackedScene = load("res://Unit/turret/scenes/jingwei_armed_v004.tscn")
