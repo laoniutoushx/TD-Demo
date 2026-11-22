@@ -433,12 +433,30 @@ func _skill_target_unit_cond_matched(target_node: Variant) -> bool:
 
 
 
+func _can_release_by_control() -> bool:
+    var caster = skill_context.source if skill_context != null and is_instance_valid(skill_context.source) else unit
+    if not is_instance_valid(caster):
+        return false
+    if caster.has_method(&"is_alive") and not caster.is_alive():
+        return false
+    var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+    if ctrl_svc == null:
+        return true
+    if skill_meta_res != null and skill_meta_res.ability_definition != null:
+        for cap in skill_meta_res.ability_definition.interrupt_controls:
+            if not ctrl_svc.is_allowed(caster, cap):
+                return false
+        return true
+    return ctrl_svc.is_allowed(caster, &"CanCast")
+
+
 # Handles everything related to changing states
 # You could also move each state's setup into a separate function if you had a lot to do.
 func change_state(new_state: SKILL_STATE) -> void:
 
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
+        if not _can_release_by_control(): return
         skill_context.cost_paid = false
         if not SOS.main.player_controller.commit_skill_cost(skill_context): return
         skill_context.release_id += 1

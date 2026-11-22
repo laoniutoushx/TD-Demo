@@ -33,11 +33,21 @@ func _run() -> void:
 	target.health = 500.0
 	target.global_position = builder.global_position + Vector3(8.0, 0.0, 0.0)
 
-	# 0. CanCast forbidden lease must gate SkillSystem.release() before windup/projectile launch
+	# 0. CanCast forbidden lease must gate both change_state(Release) (no mana/CD) and SkillSystem.release()
 	hammer_skill.projection_speed = 60.0
 	var hp_before: float = target.health
+	var mana_before: float = builder.mana
 	var ctx_cls = load("res://System/skill_system/domain/SkillContext.gd")
 	var lock_lease = main.buff_system.control_service.acquire(builder, &"CanCast")
+	hammer_skill.skill_context.target = target
+	hammer_skill.skill_context.target_position = target.global_position
+	hammer_skill.change_state(hammer_skill.SKILL_STATE.Release)
+	if not is_equal_approx(builder.mana, mana_before):
+		_fail("Locked caster spent mana on change_state(Release)")
+		return
+	if hammer_skill.current_state != hammer_skill.SKILL_STATE.Idle:
+		_fail("Locked caster entered cooldown/non-Idle state on change_state(Release)")
+		return
 	main.skill_system.release(ctx_cls.new(hammer_skill, target, builder, target.global_position))
 	if main.skill_system.combat_ticker.active_count() != 0:
 		_fail("Locked caster spawned active ability runner")
