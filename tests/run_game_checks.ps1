@@ -1,7 +1,7 @@
 param(
     [string]$GodotExecutable = 'H:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe',
     [ValidateSet('forward', 'headless')][string]$Renderer = 'forward',
-    [ValidateSet('full', 'menu-exit', 'combat-exit', 'rts-quality', 'selection-input', 'cursor-policy', 'edge-scroll', 'scene-review', 'battle-review', 'bank-review', 'visual-benchmark', 'tree-review', 'skill-click')][string]$Scenario = 'full',
+    [ValidateSet('tornado-fox', 'vfx-parameters', 'tornado-reference', 'tornado-review', 'vfx-catalog', 'vfx-lab', 'reference-projectiles', 'reference-review', 'projectile-trails', 'full', 'menu-exit', 'combat-exit', 'rts-quality', 'selection-input', 'cursor-policy', 'skill-vfx-buff', 'edge-scroll', 'scene-review', 'battle-review', 'bank-review', 'visual-benchmark', 'tree-review', 'skill-click', 'building-vfx', 'foundation-blend', 'tactical-grid', 'tactical-subgrid', 'anim-collab', 'path-locomotion')][string]$Scenario = 'full',
     [int]$TimeoutSeconds = 180
 )
 
@@ -28,12 +28,77 @@ if ($Scenario -eq 'skill-click') {
     if ($Renderer -eq 'headless') { throw 'skill-click requires native rendering for viewport raycasting and mouse input' }
     $arguments = @('--path', $projectRoot, '--script', 'res://tests/skill_direct_click_smoke.gd', '--log-file', $logPath)
 }
+if ($Scenario -eq 'building-vfx') {
+    if ($Renderer -eq 'headless') { throw 'building-vfx requires native rendering for 3D VFX and building raycasting' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/building_and_spell_vfx_smoke.gd', '--log-file', $logPath)
+}
+if ($Scenario -eq 'foundation-blend') {
+    if ($Renderer -eq 'headless') { throw 'foundation-blend requires native rendering for 3D Decal and building raycasting' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/foundation_blending_smoke.gd', '--log-file', $logPath)
+}
+if ($Scenario -eq 'tactical-grid') {
+    if ($Renderer -eq 'headless') { throw 'tactical-grid requires native rendering for 3D Decal and building raycasting' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/tactical_grid_smoke.gd', '--log-file', $logPath)
+}
+if ($Scenario -eq 'tactical-subgrid') {
+    if ($Renderer -eq 'headless') { throw 'tactical-subgrid requires native rendering for 3D Decal and building raycasting' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/tactical_subgrid_smoke.gd', '--log-file', $logPath)
+}
 if ($Renderer -eq 'headless') { $arguments += '--headless' }
 if ($Scenario -eq 'cursor-policy') {
     $arguments = @('--path', $projectRoot, '--script', 'res://tests/cursor_policy_smoke.gd', '--log-file', $logPath)
     if ($Renderer -eq 'headless') { $arguments += '--headless' }
 }
+if ($Scenario -eq 'skill-vfx-buff') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/skill_vfx_buff_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+}
 $marker = 'FLOW_TEST_OK'
+if ($Scenario -eq 'tornado-fox') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/combat_declarative_fox_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = 'DECLARATIVE_FOX_OK'
+}
+if ($Scenario -eq 'vfx-parameters') {
+    if ($Renderer -eq 'headless') { throw 'vfx-parameters requires native rendering for its focused viewport checks' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/vfx_parameters_smoke.gd', '--log-file', $logPath)
+    $marker = 'VFX_PARAMETERS_OK'
+}
+if ($Scenario -eq 'tornado-reference') {
+    if ($Renderer -eq 'headless') { throw 'tornado-reference requires native rendering' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/tornado_reference_review.gd', '--log-file', $logPath)
+    $marker = 'TORNADO_REFERENCE_OK'
+}
+if ($Scenario -eq 'tornado-review') {
+    if ($Renderer -eq 'headless') { throw 'tornado-review requires native rendering' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/tornado_vfx_review.gd', '--log-file', $logPath)
+    $marker = 'TORNADO_VFX_REVIEW_OK'
+}
+if ($Scenario -eq 'vfx-catalog') {
+    if ($Renderer -eq 'headless') { throw 'vfx-catalog requires native rendering' }
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/vfx_lab_catalog_review.gd', '--log-file', $logPath)
+    $marker = 'VFX_CATALOG_REVIEW_OK'
+}
+
+if ($Scenario -eq 'vfx-lab') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/vfx_lab_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = 'VFX_LAB_OK'
+}
+
+if ($Scenario -in @('reference-projectiles', 'reference-review')) {
+    $scriptPath = if ($Scenario -eq 'reference-review') { 'res://tests/reference_projectiles_review.gd' } else { 'res://tests/reference_projectiles_smoke.gd' }
+    if ($Scenario -eq 'reference-review' -and $Renderer -eq 'headless') { throw 'reference-review requires native rendering' }
+    $arguments = @('--path', $projectRoot, '--script', $scriptPath, '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = if ($Scenario -eq 'reference-review') { 'REFERENCE_REVIEW_OK' } else { 'REFERENCE_PROJECTILES_OK' }
+}
+
+if ($Scenario -eq 'projectile-trails') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/projectile_trails_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = 'PROJECTILE_TRAILS_OK'
+}
 if ($Scenario -in @('scene-review', 'battle-review', 'bank-review', 'visual-benchmark')) {
     if ($Renderer -eq 'headless') { throw "$Scenario requires native rendering" }
     $script = if ($Scenario -eq 'visual-benchmark') { 'res://tests/visual_benchmark.gd' } else { 'res://tests/scene_layout_review.gd' }
@@ -56,9 +121,24 @@ if ($Scenario -eq 'edge-scroll') {
     $marker = 'EDGE_SCROLL_OK'
 }
 if ($Scenario -eq 'cursor-policy') { $marker = 'CURSOR_POLICY_OK' }
+if ($Scenario -eq 'skill-vfx-buff') { $marker = 'SKILL_VFX_BUFF_OK' }
 if ($Scenario -eq 'rts-quality') { $marker = 'RTS_QUALITY_OK' }
 if ($Scenario -eq 'selection-input') { $marker = 'SELECTION_INPUT_OK' }
 if ($Scenario -eq 'skill-click') { $marker = 'SKILL_DIRECT_CLICK_OK' }
+if ($Scenario -eq 'building-vfx') { $marker = 'BUILDING_VFX_OK' }
+if ($Scenario -eq 'foundation-blend') { $marker = 'FOUNDATION_BLEND_OK' }
+if ($Scenario -eq 'tactical-grid') { $marker = 'TACTICAL_GRID_OK' }
+if ($Scenario -eq 'tactical-subgrid') { $marker = 'TACTICAL_SUBGRID_OK' }
+if ($Scenario -eq 'anim-collab') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/animation_collaboration_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = 'ANIMATION_COLLABORATION_OK'
+}
+if ($Scenario -eq 'path-locomotion') {
+    $arguments = @('--path', $projectRoot, '--script', 'res://tests/path_locomotion_smoke.gd', '--log-file', $logPath)
+    if ($Renderer -eq 'headless') { $arguments += '--headless' }
+    $marker = 'PATH_LOCOMOTION_OK'
+}
 if ($Scenario -eq 'menu-exit') {
     $arguments += @('--', '--exit-from-menu')
     $marker = 'MENU_EXIT_OK'

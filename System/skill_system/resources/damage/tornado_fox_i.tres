@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_0357b"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_jcbbt"]
-[ext_resource type="Script" uid="uid://bbl7eh5f6qlhu" path="res://System/skill_system/resources/damage/tornado_fox_i.gd" id="3_0357b"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/tornado_fox_i_ability.tres" id="3_ab"]
 
 [resource]
 script = ExtResource("1_0357b")
@@ -42,6 +42,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("3_0357b")
+ability_definition = ExtResource("3_ab")
 skill_level_config = Array[ExtResource("1_0357b")]([])
 skill_buff_config = Array[ExtResource("2_jcbbt")]([])

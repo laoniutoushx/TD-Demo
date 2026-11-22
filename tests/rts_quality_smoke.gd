@@ -136,23 +136,20 @@ func run() -> void:
 		var uid: String = cannon.unit_uid
 		var kills: int = player.death_unit_num
 		var gold: int = player.money
-		await upgrade.skill_script_instance.action(upgrade.skill_context)
+		main_scene.skill_system.release(upgrade.skill_context)
+		var up_steps := 0
+		while is_instance_valid(cannon) and cannon.is_alive() and up_steps < 60:
+			await physics_frame
+			up_steps += 1
 		var upgraded = instance_from_id(manager.occupied.get(cell, 0))
 		check(is_instance_valid(upgraded) and upgraded != cannon and upgraded.unit_uid == uid, "upgrade keeps identity and occupied cell")
 		check(player.death_unit_num == kills and player.money == gold, "upgrade emits no death income")
 		check(upgraded.item_map.size() == 1 and upgraded.item_map.values()[0].id == item_id, "upgrade preserves item instance")
 		var base_damage: float = upgraded.attack_value
+		var attr_svc: AttributeService = main_scene.buff_system.attribute_service
 		for iteration in 20:
-			var modifier = load("res://System/buff_system/resources/power_buff.gd").new()
-			modifier.code = "quality_roundtrip"
-			modifier.prop = "attack_value"
-			modifier.value = 25
-			modifier.value_unit = 0
-			modifier.max_overlay_num = 1
-			main_scene.buff_system.apply(modifier, upgraded.item_map.values()[0], upgraded)
-			modifier.free()
-			for buff in upgraded.buff_map.values().duplicate():
-				if buff.code == "quality_roundtrip": main_scene.buff_system.remove(buff, upgraded)
+			var m_lease := attr_svc.acquire_modifier(upgraded, &"attack_value", CombatTypes.ModOp.PERCENT_ADD, 0.25)
+			attr_svc.release(m_lease)
 			check(is_equal_approx(upgraded.attack_value, base_damage), "buff roundtrip without residual")
 			await process_frame
 	# Exercise the actual right-click input path, not only ItemSystem.pick_up().

@@ -12,6 +12,15 @@ class_name SkillSystem extends Node
 
 # variable define
 var skill_meta_map: Dictionary = {}
+var combat_ticker: CombatTicker = CombatTicker.new()
+var presentation_port: PresentationPort = PresentationPort.new()
+var _compiled_abilities: Dictionary = {}
+
+
+func _physics_process(delta: float) -> void:
+	if is_instance_valid(SOS.main) and SOS.main.level_controller.level_map.get("level1") is Level:
+		return
+	combat_ticker.advance(delta)
 
 
 func _ready() -> void:
@@ -40,6 +49,56 @@ func load_skill_meta_res():
 func get_meta_skill_by_id(skill_code: String) -> SkillMetaResource:
 	return skill_meta_map[skill_code]
 
+
+func _populate_skill_buff_metadata(skill: Skill) -> void:
+	if not is_instance_valid(skill) or skill.skill_meta_res == null:
+		return
+	for buff_res: BuffResource in skill.skill_meta_res.skill_buff_config:
+		if buff_res == null:
+			continue
+		var buff_instance: Buff = buff_res.buff_script.new() if buff_res.buff_script != null else Buff.new()
+		buff_instance = CommonUtil.bean_properties_copy(buff_res, buff_instance)
+		buff_instance.reference_instance = skill
+		buff_instance.res = buff_res
+		buff_instance.vfx = buff_res.vfx
+		skill.buff_map[buff_instance.code] = buff_instance
+
+
+func _apply_skill_bundle(skill: Skill, source_unit: BaseUnit) -> void:
+	if not is_instance_valid(skill) or skill.skill_meta_res == null or not is_instance_valid(source_unit):
+		return
+	if skill.has_meta(&"_bundle_scope"):
+		var old_scope: CombatTypes.LeaseScope = skill.get_meta(&"_bundle_scope") as CombatTypes.LeaseScope
+		if old_scope != null:
+			old_scope.release_all()
+		skill.remove_meta(&"_bundle_scope")
+	if skill.skill_meta_res.modifier_bundle == null:
+		return
+	if not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.level_controller):
+		return
+	var level := SOS.main.level_controller._cur_scene as Level
+	if is_instance_valid(level) and level.combat_context != null:
+		var scope: CombatTypes.LeaseScope = level.combat_context.apply_bundle(
+			skill.skill_meta_res.modifier_bundle, source_unit, "skill:%s" % skill.id
+		)
+		skill.set_meta(&"_bundle_scope", scope)
+		if not skill.tree_exiting.is_connected(_on_skill_bundle_exiting.bind(skill)):
+			skill.tree_exiting.connect(_on_skill_bundle_exiting.bind(skill), CONNECT_ONE_SHOT)
+		if not skill.skill_level_up.is_connected(_on_skill_bundle_level_up.bind(skill, source_unit)):
+			skill.skill_level_up.connect(_on_skill_bundle_level_up.bind(skill, source_unit))
+
+
+func _on_skill_bundle_exiting(skill: Skill) -> void:
+	if is_instance_valid(skill) and skill.has_meta(&"_bundle_scope"):
+		var scope: CombatTypes.LeaseScope = skill.get_meta(&"_bundle_scope") as CombatTypes.LeaseScope
+		if scope != null:
+			scope.release_all()
+		skill.remove_meta(&"_bundle_scope")
+
+
+func _on_skill_bundle_level_up(_sk: Variant, skill: Skill, source_unit: BaseUnit) -> void:
+	_apply_skill_bundle(skill, source_unit)
+
 	
 # 实例化 技能
 func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResource]) -> Dictionary:
@@ -48,8 +107,7 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 		var skill: Skill = _initialize_skill(source_unit, skill_metas[idx], idx)
 		if skill == null: continue
 
-		# 初始化 buff
-		SystemUtil.buff_system.init_buff_for_unit_by_res(source_unit, skill.skill_meta_res, skill)
+		_populate_skill_buff_metadata(skill)
 
 		if skill != null:
 			skill_map[skill.code] = skill
@@ -57,8 +115,7 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 			# add to unit tree
 			skill.name = skill.code
 			source_unit.add_child(skill)
-
-			skill.add_child(skill.skill_script_instance)
+			_apply_skill_bundle(skill, source_unit)
 
 			# 被动技能注册（攻击、受击触发）
 			if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type)
@@ -92,6 +149,60 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 	return skill_map
 
 
+func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
+	if not is_instance_valid(source_unit) or skill_meta == null:
+		return null
+	if source_unit.skill_map.has(skill_meta.code):
+		return source_unit.skill_map[skill_meta.code]
+	var idx: int = source_unit.skill_map.size()
+	var skill: Skill = _initialize_skill(source_unit, skill_meta, idx)
+	if skill == null:
+		return null
+	_populate_skill_buff_metadata(skill)
+	source_unit.skill_metas.append(skill_meta)
+	source_unit.skill_map[skill.code] = skill
+	skill.name = skill.code
+	source_unit.add_child(skill)
+	_apply_skill_bundle(skill, source_unit)
+	if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type)
+		and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)):
+		source_unit.attack_unit.connect(skill._on_unit_attack)
+		skill._prob_controller = ProbabilityController.new(skill.probability)
+	if SystemUtil.unit_system.is_player_unit(source_unit):
+		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MANA, skill.disable_check):
+			skill._on_mana_changed(source_unit, source_unit.max_mana)
+			skill.skill_released.connect(source_unit._on_skill_released)
+			source_unit.mana_changed.connect(skill._on_mana_changed)
+		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.WOOD, skill.disable_check):
+			skill._on_wood_changed(source_unit, SOS.main.player_controller.wood)
+			SignalBus.wood_changed.connect(skill._on_wood_changed)
+		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MONEY, skill.disable_check):
+			skill._on_money_changed(source_unit, SOS.main.player_controller.money)
+			SignalBus.money_changed.connect(skill._on_money_changed)
+	if is_instance_valid(BaseSlot.action_bar) and BaseSlot.action_bar.active_unit == source_unit:
+		BaseSlot.action_bar.refresh_unit(source_unit)
+	return skill
+
+
+func grant_build_tower(builder_unit: BaseUnit, turret_res: BaseUnitResource) -> Skill:
+	if not is_instance_valid(builder_unit) or turret_res == null:
+		return null
+	var template := load("res://System/skill_system/resources/building/building_base_turret.tres") as SkillMetaResource
+	if template == null:
+		return null
+	var build := template.duplicate() as SkillMetaResource
+	build.code = turret_res.clz_name if turret_res.clz_name != "" else turret_res.title
+	build.title = turret_res.title
+	build.desc = turret_res.desc
+	build.icon_path = turret_res.icon_path
+	build.mana_cost = 0.0
+	build.money_cost = turret_res.money_cost
+	build.wood_cost = turret_res.wood_cost
+	build.building_res = turret_res
+	build.building_scene = turret_res.model_path
+	return grant_skill(builder_unit, build)
+
+
 	
  # 实例化
 func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource, idx: int = 0) -> Skill:
@@ -109,8 +220,6 @@ func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource,
 		# skill property init
 		CommonUtil.bean_properties_copy(skill_meta_res, skill)
 		
-		# 手动赋值 skill_script
-		skill.skill_script = skill_meta_res.skill_script
 		skill.skill_meta_res = skill_meta_res
 		skill.sort = idx
 
@@ -123,17 +232,8 @@ func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource,
 		# skill unit
 		skill.unit = source_unit
 
-
-		# 实例化技能脚本
-		# assert(skill.skill_script != null, "skill script not define")
-		if skill.skill_script != null:
-			skill.skill_script_instance = skill.skill_script.new()
-			# if skill.skill_script_instance.has_method("init"):
-			# 	skill.skill_script_instance.init(skill)
-			# else:
-			# 	printerr("INFO: %s skill script method [init] not define" % [skill.title])
-		else:
-			printerr("ERROR: %s skill script not define" % [skill.title])
+		if skill_meta_res.ability_definition == null and skill_meta_res.modifier_bundle == null:
+			printerr("ERROR: %s skill ability_definition/modifier_bundle not define" % [skill.title])
 		
 		return skill
 	
@@ -148,24 +248,8 @@ func release(skill_context: SkillContext) -> void:
 	if not is_instance_valid(skill) or not is_instance_valid(source_unit):
 		return
 	var generation = SOS.main.level_controller.session_id
-	if source_unit is Gdbot:
-		source_unit.jump()
-		await CommonUtil.await_timer(0.1)
-		if not _session_valid(generation, source_unit):
-			return
-		source_unit.fall()
-		await CommonUtil.await_timer(0.1)
-		if not _session_valid(generation, source_unit):
-			return
-		source_unit.idle()
-	source_unit.play_action_animation(source_unit.anim_release)
-	await CommonUtil.await_timer(skill.start_time)
-	if not _session_valid(generation, source_unit) or not is_instance_valid(skill):
-		return
-	if skill_context.target != null and not is_instance_valid(skill_context.target):
-		return
-	SystemUtil.floating_text_system.spawn(Vector3(source_unit.global_position.x, source_unit._height, source_unit.global_position.z), skill.title, Color.GREEN_YELLOW)
-	skill.skill_script_instance.action(skill_context)
+	if skill.skill_meta_res != null and skill.skill_meta_res.ability_definition != null:
+		_release_declarative(skill_context, skill.skill_meta_res.ability_definition, generation)
 
 func _session_valid(generation: int, source) -> bool:
 	return is_instance_valid(SOS.main) and is_instance_valid(source) and source.is_inside_tree() and SOS.main.level_controller.battle_active and SOS.main.level_controller.session_id == generation
@@ -288,5 +372,46 @@ func skill_release_right_now(skill_context: SkillContext) -> void:
 		skill.change_state(Skill.SKILL_STATE.Release)
 		return
 
+func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, session_id: int) -> void:
+	var snap := {}
+	if skill_context != null:
+		snap["skill"] = skill_context.skill
+		snap["building"] = skill_context.building
+		snap["callback"] = skill_context.callback
+	release_ability(def, session_id, skill_context.source, skill_context.target, skill_context.target_position, snap)
+
+
+func release_ability(def: AbilityDefinition, session_id: int, source: BaseUnit, target: BaseUnit, target_pos: Vector3, initial_snapshot: Dictionary = {}) -> AbilityRunner:
+	if def == null:
+		return null
+	var key := def.ability_id if def.ability_id != &"" else StringName(def.resource_path)
+	if not _compiled_abilities.has(key):
+		var res := CombatCompiler.compile(def)
+		if not res.get("ok", false):
+			push_error("Failed to compile AbilityDefinition '%s': %s" % [key, str(res["diagnostics"].errors)])
+			return null
+		_compiled_abilities[key] = res["plan"]
+	var plan: CombatCompiler.CompiledAbility = _compiled_abilities[key]
+	var buff_svc: BuffService = SystemUtil.buff_system.buff_service if SystemUtil.buff_system != null else null
+	var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if SystemUtil.buff_system != null else null
+	var validator := func(sid: int) -> bool:
+		return is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.session_id == sid
+	return combat_ticker.spawn_runner(
+		plan,
+		session_id,
+		source,
+		target,
+		target_pos,
+		presentation_port,
+		buff_svc,
+		ctrl_svc,
+		validator,
+		initial_snapshot
+	)
+
+
 func reset_session() -> void:
 	auto_release_skill_command_container.clear()
+	combat_ticker.cancel_all(&"session_reset")
+	_compiled_abilities.clear()
+	AreaEffectEmitter.clear_pool()

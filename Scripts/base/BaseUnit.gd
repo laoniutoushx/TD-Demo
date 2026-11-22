@@ -2,6 +2,7 @@
 class_name BaseUnit extends Node
 
 const BloodDecalSystem = preload("res://Scripts/manager/BloodDecalSystem.gd")
+const UnitAnimationControllerScript = preload("res://System/animation/unit_animation_controller.gd")
 
 
 @export_group("Unit Steup")
@@ -14,6 +15,8 @@ signal health_changed(unit: BaseUnit, left_health: float)	# 生命值变化单�
 signal mana_changed(unit: BaseUnit, left_mana: float)	# 魔法变化单位，剩余魔法值
 signal attack_unit(unit: BaseUnit, target: BaseUnit)	# 攻击单位，目标单位
 signal level_up(unit: BaseUnit, unit_level: int)	# 单位升级
+signal level_changed(unit: BaseUnit, new_level: int)
+signal hud_state_changed(unit: BaseUnit)
 
 # signal physic_death(unit: BaseUnit)
 
@@ -51,78 +54,145 @@ enum ARMOR_TYPE_ENUM  {
 
 
 # unit status
-var health : float : 
+var runtime := preload("res://System/combat/unit_runtime.gd").new()
+var health : float :
+	get:
+		return runtime.health
 	set(value):
-		var change_health_val = health - value
-		if health != value:
-			health_changed.emit(self, change_health_val)
-		health = value
-		if health < 0:
-			health = 0
-		elif health > max_health:
-			health = max_health
+		var prev := health
+		var clamped := clampf(value, 0.0, max_health)
+		if prev != value:
+			health_changed.emit(self, prev - value)
+		runtime.health = clamped
+		if not is_equal_approx(prev, health):
+			hud_state_changed.emit(self)
 
 var max_health : float :
 	set(value):
-		health = value
-		max_health = value
+		var prev := max_health
+		max_health = maxf(0.0, value)
+		var prev_hp := health
+		if health > max_health:
+			health = max_health
+		if not is_equal_approx(prev, max_health) or not is_equal_approx(prev_hp, health):
+			hud_state_changed.emit(self)
 		
-var mana : float : 
+var mana : float :
 	set(value):
-		mana = value
+		var prev := mana
+		var clamped := clampf(value, 0.0, max_mana)
+		mana = clamped
 		mana_changed.emit(self, mana)
-		if mana < 0:
-			mana = 0
-		elif mana > max_mana:
-			mana = max_mana
+		if not is_equal_approx(prev, mana):
+			hud_state_changed.emit(self)
 
 @export var max_mana : float :
 	set(value):
-		mana = value
-		max_mana = value
+		var prev := max_mana
+		max_mana = maxf(0.0, value)
+		var prev_mp := mana
+		if mana > max_mana:
+			mana = max_mana
+		if not is_equal_approx(prev, max_mana) or not is_equal_approx(prev_mp, mana):
+			hud_state_changed.emit(self)
 
 
 var _is_logic_alive := true
 var exit_reason := "killed"
 var unit_uid := ""
 var wave_index := -1
-var action_animation_generation := 0
-var resume_animation_tree := false
-var action_animation_name: StringName
+var _anim_controller: UnitAnimationControllerScript = UnitAnimationControllerScript.new()
 
-func play_action_animation(animation: StringName) -> void:
-	if not is_instance_valid(_ap) or animation == "" or not _ap.has_animation(animation): return
-	action_animation_generation += 1
-	action_animation_name = animation
-	if is_instance_valid(_at) and _at.active:
-		resume_animation_tree = true
-		_at.active = false
-	if is_instance_valid(_at) and not _ap.animation_finished.is_connected(_finish_action_animation):
-		_ap.animation_finished.connect(_finish_action_animation)
-	_ap.speed_scale = 1.0
-	_ap.play(animation)
+func get_animation_controller() -> UnitAnimationControllerScript:
+	if _anim_controller == null:
+		_anim_controller = UnitAnimationControllerScript.new()
+	if _anim_controller._ap != _ap or _anim_controller._at != _at:
+		_anim_controller.bind_unit(self, _ap, _at)
+	return _anim_controller
 
-func _finish_action_animation(finished: StringName) -> void:
-	if finished != action_animation_name or not is_alive(): return
-	if resume_animation_tree and is_instance_valid(_at): _at.active = true
-	resume_animation_tree = false
-	action_animation_name = &""
+func anim_event(marker_name: StringName) -> void:
+	get_animation_controller().emit_marker(marker_name)
 
+func play_action_animation(animation: StringName, speed_scale: float = 1.0) -> Dictionary:
+	var ctrl := get_animation_controller()
+	var params: Dictionary = {
+		"auto_release_on_finish": true,
+		"speed_scale": speed_scale,
+	}
+	if animation != &"":
+		params["anim_name"] = animation
+	return ctrl.acquire_action(&"cast", params)
+
+func play_attack_animation(animation: StringName, attack_interval: float, max_speed_scale: float = -1.0) -> float:
+	var ctrl := get_animation_controller()
+	var cap := max_speed_scale if max_speed_scale >= 0.0 else max_attack_anim_speed_scale
+	var params: Dictionary = {
+		"attack_interval": attack_interval,
+		"max_speed_scale": cap,
+		"auto_release_on_finish": true,
+	}
+	if animation != &"":
+		params["anim_name"] = animation
+	var handle := ctrl.acquire_action(&"attack", params)
+	return float(handle.get("speed_scale", 1.0))
+
+
+var base_move_speed : float = 0.0
+var base_attack_value : float = 0.0
+var base_attack_rate : float = 1.0
+var base_attack_speed : float :
+	get:
+		return 1.0 / maxf(base_attack_rate, 0.001)
+	set(value):
+		if value > 0.0:
+			base_attack_rate = 1.0 / value
+var base_attack_range : float = 0.0
+var base_max_health : float = 0.0
+var base_max_mana : float = 0.0
+var base_damage_dealt_mult : float = 1.0
+var base_damage_taken_mult : float = 1.0
+var base_shell_damage_mult : float = 1.0
+var base_crit_chance : float = 0.0
+var base_crit_multiplier : float = 1.5
+var base_evasion_chance : float = 0.0
+var base_splash_radius : float = 0.0
+var base_attack_num : float = 1.0
+var base_pierce_count : float = 0.0
+var base_bounce_times : float = 0.0
+var base_cooldown_scale : float = 1.0
+@export var immune_tags : Array[StringName] = []
+@export var synergy_tags : Array[StringName] = []
 
 var move_speed : float :
 	set(value):
 		move_speed = value
-		_anim_speed = move_speed * anim_speed_factor / 5
-
-		if _ap and self is Enemy and get("current_state") == Enemy.EnemyState.WALKING:
-			_ap.speed_scale = _anim_speed
+		if _anim_controller != null:
+			_anim_controller.refresh_locomotion()
 
 
 var turn_speed : float
-var attack_speed : float
+var attack_rate : float = 1.0
+## Compatibility view: attack interval in seconds (1.0 / attack_rate).
+var attack_speed : float :
+	get:
+		return 1.0 / maxf(attack_rate, 0.001)
+	set(value):
+		if value > 0.0:
+			var rate := 1.0 / value
+			base_attack_rate = rate
+			attack_rate = rate
 var attack_range : float
-var attack_num : int
+var attack_num : int = 1
 var attack_value: float	# 
+var damage_dealt_mult : float = 1.0
+var damage_taken_mult : float = 1.0
+var shell_damage_mult : float = 1.0
+var crit_chance : float = 0.0
+var crit_multiplier : float = 1.5
+var evasion_chance : float = 0.0
+var splash_radius : float = 0.0
+var pierce_count : int = 0
+var cooldown_scale : float = 1.0
 # @export var critical_hit_factor: float = 1.0	# 致命一击
 @export var bounce_times: int = 0	# 弹射次数
 @export var bounce_distance: int = 20	# 弹射距离
@@ -173,7 +243,12 @@ var _mesh_standing: MeshInstance3D
 @export var player_owner_idx: int
 
 # player group => 0 & 1
-@export var player_group: int
+@export var player_group: int:
+	set(value):
+		if player_group == value:
+			return
+		player_group = value
+		hud_state_changed.emit(self)
 
 
 
@@ -195,15 +270,20 @@ var _at: AnimationTree
 @export var anim_release = Constants.ANIM_RELEASE
 
 
-var _anim_speed: float	# 动画播放速率
 @export var anim_speed_factor: float = 1.0:
 	set(value):
 		anim_speed_factor = value
-		_anim_speed = move_speed * anim_speed_factor / 5
+		if _anim_controller != null:
+			_anim_controller.refresh_locomotion()
 
-		if _ap and self is Enemy and get("current_state") == Enemy.EnemyState.WALKING:
-			_ap.speed_scale = _anim_speed
-
+@export var walk_ref_speed: float = 0.0
+@export var run_ref_speed: float = 0.0
+@export var run_switch_speed: float = 0.0
+@export var min_loco_speed_scale: float = 0.15
+@export var max_loco_speed_scale: float = 0.0
+@export var locomotion_blend_time: float = 0.15
+@export var locomotion_scale_compensate: bool = true
+@export var max_attack_anim_speed_scale: float = 0.0
 
 @export var anim_ack_point = 0.03	# 攻击动画回复点
 @export var anim_ack_normalized := -1.0
@@ -212,7 +292,25 @@ var _anim_speed: float	# 动画播放速率
 # Component - 组件系统预定义
 @export_group("System Component")
 @export_flags("LEVEL", "VFX", "ITEM", "DAMAGABLE", "BARRAGE") var component_systems = 0
-@export var level_component: LevelComp
+@export var level_component: LevelComp:
+	set(value):
+		if level_component == value:
+			return
+		if is_instance_valid(level_component) and level_component.level_changed.is_connected(_on_level_component_changed):
+			level_component.level_changed.disconnect(_on_level_component_changed)
+		level_component = value
+		if is_instance_valid(level_component) and not level_component.level_changed.is_connected(_on_level_component_changed):
+			level_component.level_changed.connect(_on_level_component_changed)
+		_on_level_component_changed(get_unit_level())
+
+
+func _on_level_component_changed(new_level: int) -> void:
+	level_changed.emit(self, new_level)
+	hud_state_changed.emit(self)
+
+
+func get_unit_level() -> int:
+	return level_component.level if is_instance_valid(level_component) else 1
 
 
 # AUDIO
@@ -255,6 +353,21 @@ var buff_map: Dictionary = {}
 var _transformed_aabb: AABB		# 当前对象全局空间 AABB 包围盒
 var _height: float				# 当前对象高度
 var _selection_local_aabb: AABB = AABB()	# 当前对象本地空间 3D 选框包围盒
+var use_layered_defense := false
+var armor_shell_remaining: float:
+	get: return runtime.armor_shell_remaining
+	set(value):
+		var prev := runtime.armor_shell_remaining
+		runtime.armor_shell_remaining = maxf(0.0, value)
+		if not is_equal_approx(prev, runtime.armor_shell_remaining):
+			hud_state_changed.emit(self)
+var shield_remaining: float:
+	get: return runtime.shield_remaining
+	set(value):
+		var prev := runtime.shield_remaining
+		runtime.shield_remaining = maxf(0.0, value)
+		if not is_equal_approx(prev, runtime.shield_remaining):
+			hud_state_changed.emit(self)
 var _last_fatal_damage_ctx: DamageCtx = null	# 致死伤害上下文 (用于物理血迹定向与动量判定)
 
 
@@ -320,7 +433,8 @@ func _ready() -> void:
 	
 	# hide select circle
 	var select_circle = CommonUtil.get_first_node_by_node_name(self, Constants.FadedCircle3D_CLZ)
-	select_circle.hide()
+	if select_circle:
+		select_circle.hide()
 	
 	# attack area fixed
 	var attacking_scope = CommonUtil.get_first_node_by_node_name(self, "AttackingScope")
@@ -340,9 +454,11 @@ func _ready() -> void:
 	# system component load（skill）
 	skill_map = SystemUtil.skill_system.initialize_skills(self, skill_metas)
 
-	# level_up
-	if CommonUtil.is_flag_set(BaseUnitResource.COMPONENT_SYSTEM.LEVEL, component_systems):
-		pass
+	# level_up：自动装配场景中预设的 LevelComp 节点（即便未在检查器手动绑定）
+	if not is_instance_valid(level_component):
+		var resolved_lvl := CommonUtil.get_first_node_by_node_name(self, "LevelComp") as LevelComp
+		if is_instance_valid(resolved_lvl):
+			level_component = resolved_lvl
 
 	# signal register
 	logical_death.connect(_on_logic_dead, CONNECT_ONE_SHOT)
@@ -362,6 +478,7 @@ func _ready() -> void:
 	# animation init
 	_ap = get_node_or_null(animation_player_path) as AnimationPlayer if not animation_player_path.is_empty() else CommonUtil.get_first_node_by_node_type(self, Constants.AnimationPlayer_CLZ)
 	_at = get_node_or_null(animation_tree_path) as AnimationTree if not animation_tree_path.is_empty() else CommonUtil.get_first_node_by_node_type(self, Constants.AnimationTree_CLZ)
+	get_animation_controller().bind_unit(self, _ap, _at)
 
 	# 魔法值设置
 	mana = max_mana
@@ -383,8 +500,31 @@ func clazz_init():
 	# bean property copy
 	if clazz != null:
 		CommonUtil.bean_properties_copy(clazz, self)
+		health = max_health
+		mana = max_mana
+		base_move_speed = move_speed
+		base_attack_value = attack_value
+		base_attack_rate = attack_rate
+		base_attack_range = attack_range
+		base_max_health = max_health
+		base_max_mana = max_mana
+		base_damage_dealt_mult = damage_dealt_mult
+		base_damage_taken_mult = damage_taken_mult
+		base_shell_damage_mult = shell_damage_mult
+		base_crit_chance = crit_chance
+		base_crit_multiplier = crit_multiplier
+		base_evasion_chance = evasion_chance
+		base_splash_radius = splash_radius
+		base_attack_num = float(attack_num)
+		base_pierce_count = float(pierce_count)
+		base_bounce_times = float(bounce_times)
+		base_cooldown_scale = cooldown_scale
 
 	
+func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
+	pass
+
+
 func is_alive() -> bool:
 	return _is_logic_alive
 
@@ -419,27 +559,20 @@ func death_effect():
 	add_user_signal(signal_name, [{"name": "unit", "type": TYPE_OBJECT}])
 	var signal_physic_dead = Signal(self, signal_name)
 	signal_physic_dead.connect(_on_physic_dead, CONNECT_ONE_SHOT)
-	
-	# logic animation player
+
+	var ctrl := get_animation_controller()
 	var ap: AnimationPlayer = _ap
-	if is_instance_valid(_at): _at.active = false
-	if ap != null and ap.has_animation(anim_death):
-		ap.speed_scale = 1.0
-		ap.play(anim_death)
-		ap.animation_finished.connect(_on_animation_player_animation_finished.bind(self, signal_physic_dead), CONNECT_ONE_SHOT)
-	else:	
+	var death_clip: StringName = StringName(anim_death) if anim_death != null else &""
+	if ap != null and death_clip != &"" and ap.has_animation(death_clip):
+		ctrl.acquire_action(&"death", {
+			"anim_name": death_clip,
+			"auto_release_on_finish": false,
+			"on_finished": func(_h: Dictionary) -> void:
+				signal_physic_dead.emit(self),
+		})
+	else:
+		ctrl.acquire_action(&"death", {"auto_release_on_finish": false})
 		signal_physic_dead.emit(self)
-
-
-func _on_animation_player_animation_finished(anim_name: String, unit:BaseUnit, signal_physic_dead:Signal) -> void:
-	signal_physic_dead.emit(unit)
-	pass # Replace with function body.
-	
-#func _on_animation_finished(anim_name: String, target_animation: String):
-	## 判断是否是指定的动画播放完毕
-	#if anim_name == target_animation:
-		#print("Animation finished: ", anim_name)
-		#signal_physic_dead.emit(self)  # 发射自定义信号
 
 
 # 物理死亡
@@ -476,8 +609,15 @@ func is_logic_dead() -> bool:
 # 单位升级
 func _on_unit_level_up(id: int, unit: BaseUnit, level: int) -> void:
 	if self.get_instance_id() == id:
-		# 升级后攻击力=前一级攻击力×(1+成长率+随机波动)
-		attack_value = attack_value *  (1 + unit_growth_factor + randf_range(0, SOS.main.player_controller.lucky_factor))  
+		# 升级后基础攻击力=前一级基础攻击力×(1+成长率+随机波动)，再由 AttributeService 重算有效值
+		var growth_mult := 1.0 + unit_growth_factor + randf_range(0, SOS.main.player_controller.lucky_factor)
+		if base_attack_value <= 0.0 and attack_value > 0.0:
+			base_attack_value = attack_value
+		base_attack_value = base_attack_value * growth_mult
+		if SystemUtil.buff_system != null and SystemUtil.buff_system.attribute_service != null:
+			SystemUtil.buff_system.attribute_service.recalculate(self, &"attack_value")
+		else:
+			attack_value = base_attack_value
 
 
 
@@ -496,8 +636,8 @@ func action_damage(damage_ctx: DamageCtx) -> DamageCtx:
 
 # 技能伤害
 func take_skill_damage(damage_ctx: DamageCtx) -> bool:
-	# Preserve the existing skill bypass policy through the common entry point.
-	return receive_damage(damage_ctx, false, false)
+	# Skill damage passes through the damage modifier pipeline (defense absorption, etc.)
+	return receive_damage(damage_ctx, true, true)
 
 
 # damage unit
@@ -505,61 +645,40 @@ func take_damage(damage_ctx: DamageCtx) -> bool:
 	return receive_damage(damage_ctx, true, true)
 
 func receive_damage(damage_ctx: DamageCtx, source_modifiers := true, target_modifiers := true) -> bool:
-	if not is_alive() or damage_ctx == null: return false
-	if source_modifiers and is_instance_valid(damage_ctx.source):
-		damage_ctx = damage_ctx.source.action_damage(damage_ctx)
-
-	# 受击音效
-	CommonUtil.play_audio(damage_ctx.target, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
-
-	# TODO 伤害前置处理（暴击、闪避等），附加到某一次攻击当中
-	if target_modifiers and not take_damage_callback_list.is_empty():
-		for callback in take_damage_callback_list.duplicate():
-			if not callback.is_valid(): continue
-			damage_ctx = callback.call(damage_ctx)
-
-	if damage_ctx.damage_type == DamageCtx.DamageType.MISS:
-
-		# 显示漂浮文字
-		SystemUtil.floating_text_system.spawn(
-			Vector3(self.global_position.x, self._height, self.global_position.z),
-			'miss',
-			Color.RED,
-			damage_ctx.damage_type
-		)
-
-		return false
+	return _resolve_damage(damage_ctx, source_modifiers, target_modifiers)
 
 
-	return _damage(damage_ctx)
-
-
-
-# 伤害单位
+# Compatibility entry point for callers that already applied modifiers.
 func _damage(damage_ctx: DamageCtx) -> bool:
-	if not _is_logic_alive: return false
-	var value = damage_ctx.damage
+	return _resolve_damage(damage_ctx, false, false)
 
-	if value <= 0:
-		return _is_logic_alive
 
-	health -= value
+func _resolve_damage(damage_ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> bool:
+	if damage_ctx == null:
+		return false
+	damage_ctx.target = self
+	var result := preload("res://System/damage_system/damage_resolver.gd").resolve(damage_ctx, source_modifiers, target_modifiers)
+	return result.target_alive and not result.missed
+
+
+func play_damage_contact_audio() -> void:
+	if is_inside_tree() and is_instance_valid(SOS.main):
+		CommonUtil.play_audio(self, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
+
+
+func notify_damage_resolved(damage_ctx: DamageCtx, value: float) -> void:
+	var floating_text = SystemUtil.floating_text_system
+	var position: Vector3 = get("global_position") if "global_position" in self else Vector3.ZERO
+	if damage_ctx.damage_type == DamageCtx.DamageType.MISS:
+		if floating_text:
+			floating_text.spawn(Vector3(position.x, _height, position.z), "miss", Color.RED, damage_ctx.damage_type)
+		return
+	if value <= 0.0:
+		return
 	SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
-
-	# 显示漂浮文字
-	SystemUtil.floating_text_system.spawn(
-		Vector3(self.global_position.x, self._height, self.global_position.z),
-		str(int(value)),
-		Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK ,
-		damage_ctx.damage_type
-	)
-	
-	if health + value > 0 and health <= 0:
-		_last_fatal_damage_ctx = damage_ctx
-		do_logical_death()
-	
-	return _is_logic_alive
-
+	if floating_text:
+		var color := Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK
+		floating_text.spawn(Vector3(position.x, _height, position.z), str(int(value)), color, damage_ctx.damage_type)
 
 
 # 立即逻辑死亡
@@ -688,6 +807,8 @@ func refresh_selection_bounds() -> void:
 	if _height <= 0.0:
 		_height = 2.0
 	_transformed_aabb = _selection_local_aabb.grow(aabb_scale)
+	if _anim_controller != null:
+		_anim_controller.refresh_visual_scale()
 
 ## 获取用于精确选框拾取的世界空间 AABB
 func get_selection_aabb() -> AABB:

@@ -28,6 +28,6 @@ func _process(delta: float) -> void:
 	pass
 
 
-func take_damage() -> void:
+func take_damage(amount: int = 1) -> void:
 	if current_life > 0:
-		current_life -= 1
+		current_life -= maxi(0, amount)

@@ -1,0 +1,101 @@
+extends EffectDefinition
+
+
+func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
+	return _ScreamWaveRuntime.new()
+
+
+class _ScreamWaveRuntime extends EffectRuntime:
+	var _skill: Skill
+	var _source: BaseUnit
+	var _target_pos: Vector3
+	var _waves_left: int = 0
+	var _interval: float = 0.24
+	var _accum: float = 0.0
+
+	func _get_autoload(node_name: NodePath) -> Object:
+		var loop := Engine.get_main_loop()
+		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
+
+	func start(ctx: ExecutionContext) -> void:
+		_skill = ctx.source_snapshot.get("skill") as Skill
+		_source = ctx.get_source() as BaseUnit
+		_target_pos = ctx.target_pos
+		if not is_instance_valid(_skill) or not is_instance_valid(_source) or not _source.is_alive():
+			return
+		_waves_left = maxi(_skill.wave, maxi(1, _skill.level))
+		_interval = clampf(_skill.internal_time if _skill.internal_time > 0.0 else 0.24, 0.15, 0.5)
+		_spawn_wave()
+		_waves_left -= 1
+
+	func advance(delta: float) -> void:
+		if _waves_left <= 0 or disposed or not is_instance_valid(_source) or not _source.is_alive():
+			return
+		_accum += delta
+		while _accum >= _interval and _waves_left > 0:
+			_accum -= _interval
+			_spawn_wave()
+			_waves_left -= 1
+
+	func _spawn_wave() -> void:
+		if not is_instance_valid(_source) or not _source.is_alive() or not is_instance_valid(_skill):
+			return
+		var parent_node := _source.get_parent()
+		if not is_instance_valid(parent_node):
+			return
+		var sys_util := _get_autoload(^"SystemUtil")
+		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
+		if not is_instance_valid(vfx_sys):
+			return
+		var vfx: Node3D = vfx_sys.call(&"create_vfx", "scream_wave_dota2", VFXSystem.VFX_TYPE.RUNNING)
+		if vfx == null:
+			return
+		parent_node.add_child(vfx)
+		vfx.global_position = Vector3(_source.global_position.x, _source.global_position.y + 0.15, _source.global_position.z)
+		if "max_distance" in vfx and _skill.range > 4.0:
+			vfx.set(&"max_distance", clampf(_skill.range + 1.5, 10.0, 32.0))
+
+		var flat_target := Vector3(_target_pos.x, vfx.global_position.y, _target_pos.z)
+		if flat_target.distance_squared_to(vfx.global_position) > 0.001:
+			vfx.look_at(flat_target, Vector3.UP)
+			vfx.rotate_y(PI)
+		else:
+			vfx.global_rotation = Vector3(0.0, _source.global_rotation.y, 0.0)
+
+		var hit_ids: Dictionary = {}
+		var area: Area3D = vfx.find_child("Area3D") as Area3D
+		if is_instance_valid(area):
+			var skill_ref: WeakRef = weakref(_skill)
+			var src_ref: WeakRef = weakref(_source)
+			var on_hit := func(a: Area3D) -> void:
+				_on_area_hit(a, hit_ids, skill_ref, src_ref)
+			area.area_entered.connect(on_hit)
+			vfx.tree_exiting.connect(func() -> void:
+				if is_instance_valid(area) and area.area_entered.is_connected(on_hit):
+					area.area_entered.disconnect(on_hit)
+			, CONNECT_ONE_SHOT)
+
+	func _on_area_hit(area: Area3D, hit_ids: Dictionary, skill_ref: WeakRef, src_ref: WeakRef) -> void:
+		var target_unit = area.owner
+		var src := src_ref.get_ref() as BaseUnit
+		var sk := skill_ref.get_ref() as Skill
+		if not (target_unit is BaseUnit) or not target_unit.is_alive() or not is_instance_valid(sk):
+			return
+		if is_instance_valid(src) and target_unit.player_group == src.player_group:
+			return
+		var uid: int = target_unit.get_instance_id()
+		if hit_ids.has(uid):
+			return
+		hit_ids[uid] = true
+		var sys_util := _get_autoload(^"SystemUtil")
+		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
+		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
+		if is_instance_valid(dmg_sys):
+			dmg_sys.call(&"skill_damage", sk, src, target_unit)
+		if is_instance_valid(vfx_sys):
+			var impact: Node3D = vfx_sys.call(&"create_vfx", "scream_ball", VFXSystem.VFX_TYPE.DESTORY)
+			if impact == null:
+				impact = vfx_sys.call(&"create_vfx", "hit_sparks", null)
+			if is_instance_valid(impact) and is_instance_valid(target_unit.get_parent()):
+				target_unit.get_parent().add_child(impact)
+				impact.global_position = target_unit.global_position + Vector3.UP * maxf(0.8, target_unit._height * 0.5)

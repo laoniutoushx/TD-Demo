@@ -26,16 +26,23 @@ signal slot_right_clicked(s: BaseSlot)
 @onready var icon_texture: TextureRect = %IconTexture
 @onready var short_cut: Label = get_node_or_null("%ShortKey")
 @onready var level_key: Label = get_node_or_null("%LevelKey")
+@onready var talent_title_label: Label = get_node_or_null("%TalentTitleLabel")
 @onready var progress_bar: TextureProgressBar = %TextureProgressBar
 @onready var boarder_effect: AnimatedSprite2D = %BoardEffect
 
 var timer: Timer
 var cimer: CommonUtil.Cimer
+var _buff_snapshot_active: bool = false
+var _buff_remaining: float = 0.0
+var _buff_duration: float = 0.0
 
 static var action_bar: ActionBar
 
 static var slot_panel_container_unactive_theme: Theme = preload("res://Components/action_bar/slot_panel_container_unactive_theme.tres")
 static var _slot_material = preload("res://Components/action_bar/corner_boder_color.tres")
+static var _slot_normal_style: StyleBox = preload("res://UI/theme/styles/slot_normal.tres")
+static var _slot_active_style: StyleBox = preload("res://UI/theme/styles/slot_active.tres")
+static var _slot_empty_item_style: StyleBox = preload("res://UI/theme/styles/slot_empty_item.tres")
 # static var _slot_shader = preload("res://Components/action_bar/corner_boder_color.gdshader")
 
 # 槽位引用的实体对象
@@ -58,6 +65,7 @@ func _ready() -> void:
 	for child in find_children("*", "Control", true, false):
 		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(false)
+	add_theme_stylebox_override("panel", _get_normal_panel_style())
 	# set_process_input(false)
 	slot_material = _slot_material.duplicate(true)
 	progress_bar.value = 0.0
@@ -68,11 +76,17 @@ func _ready() -> void:
 
 	# Assuming slot is a Control node or subclass like Button, Label, etc.
 	# 设置 slot 轴心位置（防止缩放时，图标位置偏移）
-	self.pivot_offset = self.size / 2  # Set the pivot to the center of the node
-
+	_sync_slot_geometry()
+	resized.connect(_sync_slot_geometry)
 
 	slot_left_clicked.connect(_on_slot_left_clicked)
 	slot_right_clicked.connect(_on_slot_right_clicked)
+
+
+func _sync_slot_geometry() -> void:
+	self.pivot_offset = self.size * 0.5
+	if is_instance_valid(boarder_effect):
+		boarder_effect.position = self.size * 0.5
 
 
 	
@@ -178,6 +192,12 @@ func cancel_drop_preview() -> void:
 
 func _exit_tree() -> void:
 	cancel_drop_preview()
+	if is_instance_valid(reference) and reference is Skill:
+		var sk := reference as Skill
+		if sk.skill_disabled.is_connected(_on_skill_disabled):
+			sk.skill_disabled.disconnect(_on_skill_disabled)
+		if sk.skill_level_up.is_connected(_on_skill_level_up):
+			sk.skill_level_up.disconnect(_on_skill_level_up)
 
 # 注册 build_turret function 到 RayPicker
 func callable_drop_item(ray_cast_3d: RayCast3D) -> void:
@@ -210,12 +230,8 @@ func callable_drop_item(ray_cast_3d: RayCast3D) -> void:
 
 
 
-			# 删除装备信息（从背包中删除）
+			# 删除装备信息（从背包中删除，由 ItemSystem 统一发射移除事件）
 			SystemUtil.item_system.remove_item_from_inventory(reference)
-
-
-			# item bar 删除
-			SOS.main.level_controller._cur_scene.action_bar.item_bar_comp.drop_item(self)
 
 
 			# 切换玩家状态
@@ -262,9 +278,12 @@ func custome_init(ref: Variant, icon_path: String, type: SLOT_TYPE = SLOT_TYPE.D
 	
 
 	reset_level(level)
+	if is_instance_valid(talent_title_label) and is_instance_valid(ref) and ref.get("title") != null:
+		talent_title_label.text = str(ref.get("title"))
 
 	
 	slot_type = type
+	add_theme_stylebox_override("panel", _get_normal_panel_style())
 	is_active = active
 	
 	
@@ -276,20 +295,57 @@ func custome_init(ref: Variant, icon_path: String, type: SLOT_TYPE = SLOT_TYPE.D
 		
 		
 func do(active):
-	if active:
-		icon_texture.material.set_shader_parameter("modulate_color", Color.WHITE)
+	is_active = bool(active)
+	if icon_texture and icon_texture.material:
+		icon_texture.material.set_shader_parameter("modulate_color", Color.WHITE if is_active else Color.DIM_GRAY)
 		icon_texture.material.set_shader_parameter("show_border", false)
-		self.theme = null
-	else:
-		icon_texture.material.set_shader_parameter("modulate_color", Color.DIM_GRAY)
-		icon_texture.material.set_shader_parameter("show_border", false)
-		self.theme = null # slot_panel_container_unactive_theme
+	self.theme = null
 
 
 # 重新设置等级
 func reset_level(level: int) -> void:
 	if is_instance_valid(level_key) and level > -1:
 		level_key.text = "LV " + str(level)
+
+
+func set_buff_snapshot(snapshot: Dictionary, is_friendly: bool) -> void:
+	custome_init(null, str(snapshot.get("icon_path", "")), SLOT_TYPE.BUFF, is_friendly)
+	update_buff_snapshot(snapshot)
+
+
+func update_buff_snapshot(snapshot: Dictionary) -> void:
+	var title_str := str(snapshot.get("title", ""))
+	var desc_str := str(snapshot.get("desc", ""))
+	tooltip_text = title_str if desc_str == "" else "%s\n%s" % [title_str, desc_str]
+
+	var stacks := int(snapshot.get("stacks", 1))
+	if is_instance_valid(level_key):
+		if stacks > 1:
+			level_key.text = "x%d" % stacks
+			level_key.visible = true
+		else:
+			level_key.text = ""
+			level_key.visible = false
+
+	var is_timed := bool(snapshot.get("is_timed", false))
+	var dur := float(snapshot.get("duration", 0.0))
+	var rem := float(snapshot.get("remaining", 0.0))
+	if is_timed and dur > 0.0:
+		_buff_snapshot_active = true
+		_buff_duration = dur
+		_buff_remaining = clampf(rem, 0.0, dur)
+		progress_bar.max_value = dur
+		progress_bar.value = _buff_remaining
+		progress_bar.visible = true
+		set_process(true)
+	else:
+		_buff_snapshot_active = false
+		_buff_duration = 0.0
+		_buff_remaining = 0.0
+		progress_bar.value = 0.0
+		progress_bar.visible = false
+		set_process(false)
+	add_theme_stylebox_override("panel", _get_normal_panel_style())
 
 
 
@@ -304,38 +360,48 @@ func extend_cooldown(cooldown: float) -> void:
 
 
 func _on_mouse_entered() -> void:
-	# set_process_input(true)
-	# print("mouse hover")
 	is_mouse_hover = true
+	var hover_style = preload("res://UI/theme/styles/slot_buff_active.tres") if slot_type == SLOT_TYPE.BUFF else _slot_active_style
+	add_theme_stylebox_override("panel", hover_style)
 
-	if icon_texture and icon_texture.material:
-		icon_texture.material.set_shader_parameter("show_border", true)
+	if icon_texture:
+		icon_texture.modulate = Color(1.08, 1.07, 1.02, 1.0)
+		if icon_texture.material:
+			icon_texture.material.set_shader_parameter("show_border", false)
 	
 
 	# 显示 slot_indicator 
 	if is_instance_valid(reference) and reference is Skill:
-		SOS.main.skill_slot_indicator.show_toggle(self)
+		SOS.main.skill_slot_indicator.show_for_slot(self)
 	elif is_instance_valid(reference) and reference is BaseUnit:
-		SOS.main.unit_slot_indicator.show_toggle(self)
+		SOS.main.unit_slot_indicator.show_for_slot(self)
 	elif is_instance_valid(reference) and reference is Item:
-		SOS.main.item_slot_indicator.show_toggle(self)
+		SOS.main.item_slot_indicator.show_for_slot(self)
 	
+
+
+func _get_normal_panel_style() -> StyleBox:
+	if slot_type == SLOT_TYPE.BUFF:
+		return preload("res://UI/theme/styles/slot_buff.tres")
+	return _slot_normal_style
 
 
 func _on_mouse_exited() -> void:
-	# print("mouse out")
 	is_mouse_hover = false
-	
-	if icon_texture  and icon_texture.material:
-		icon_texture.material.set_shader_parameter("show_border", false)
+	add_theme_stylebox_override("panel", _get_normal_panel_style())
+
+	if icon_texture:
+		icon_texture.modulate = Color.WHITE
+		if icon_texture.material:
+			icon_texture.material.set_shader_parameter("show_border", false)
 
 	# 关闭 slot_indicator 
-	if is_instance_valid(reference) and  reference is Skill:
-		SOS.main.skill_slot_indicator.show_toggle(self)
+	if is_instance_valid(reference) and reference is Skill:
+		SOS.main.skill_slot_indicator.hide_for_slot(self)
 	elif is_instance_valid(reference) and reference is BaseUnit:
-		SOS.main.unit_slot_indicator.show_toggle(self)
+		SOS.main.unit_slot_indicator.hide_for_slot(self)
 	elif is_instance_valid(reference) and reference is Item:
-		SOS.main.item_slot_indicator.show_toggle(self)
+		SOS.main.item_slot_indicator.hide_for_slot(self)
 
 	# set_process_input(false)
 
@@ -350,6 +416,10 @@ func _process(delta: float) -> void:
 	if cimer and is_instance_valid(cimer):
 		progress_bar.value = cimer.time_left
 
+	if _buff_snapshot_active and _buff_duration > 0.0:
+		_buff_remaining = maxf(0.0, _buff_remaining - delta)
+		progress_bar.value = _buff_remaining
+
 
 # 监听技能是否禁用
 func _on_skill_disabled(skill_context: SkillContext, disabled: bool):
@@ -358,4 +428,11 @@ func _on_skill_disabled(skill_context: SkillContext, disabled: bool):
 	if _skill.get_instance_id() == reference.get_instance_id():
 		# print("skill %s - %s disabled %s" % [_skill.name, _skill.title, disabled])
 		call_deferred("do", !disabled)
+
+
+func _on_skill_level_up(sk: Skill, new_level: int) -> void:
+	if not is_instance_valid(sk) or sk != reference:
+		return
+	reset_level(new_level)
+	tooltip_text = "%s\n%s\n冷却 %.1fs · 魔法 %.0f" % [str(sk.title), str(sk.desc), maxf(sk.cooldown, 0.0), maxf(sk.mana_cost, 0.0)]
 

@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_pvr86"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_kbksv"]
 [ext_resource type="Resource" uid="uid://di2qm42hi5ln0" path="res://System/buff_system/resources/miss_buff.tres" id="3_pvr86"]
-[ext_resource type="Script" uid="uid://crjf5guwcl5e1" path="res://System/skill_system/resources/effect/missing.gd" id="4_pvr86"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/missing_ability.tres" id="4_ab"]
 
 [resource]
 script = ExtResource("1_pvr86")
@@ -43,6 +43,6 @@ effect_type = 8
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("4_pvr86")
 skill_level_config = Array[ExtResource("1_pvr86")]([])
 skill_buff_config = Array[ExtResource("2_kbksv")]([ExtResource("3_pvr86")])
+ability_definition = ExtResource("4_ab")

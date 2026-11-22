@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_6e70r"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_722v6"]
-[ext_resource type="Script" uid="uid://duwy5mxwmeacd" path="res://System/skill_system/resources/damage/thunderclap.gd" id="2_tekrb"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunderclap_ability.tres" id="2_ab"]
 
 [resource]
 script = ExtResource("1_6e70r")
@@ -40,6 +40,6 @@ effect_type = 1
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("2_tekrb")
 skill_level_config = Array[ExtResource("1_6e70r")]([])
 skill_buff_config = Array[ExtResource("2_722v6")]([])
+ability_definition = ExtResource("2_ab")

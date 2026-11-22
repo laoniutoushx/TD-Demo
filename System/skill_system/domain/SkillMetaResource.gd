@@ -90,6 +90,10 @@ class_name SkillMetaResource extends Resource
 # 技能触发几率（概率控制器）
 @export var probability: float = 0.25
 
+# 技能伤害修饰器规则
+@export var can_crit: bool = false
+@export var can_miss: bool = false
+
 # 技能禁用检查（魔法、健康值、金钱、木材）
 enum SKILL_DISABLE_CHECK{
 	MANA,	
@@ -164,8 +168,6 @@ enum SKILL_EFFECT_TYPE{
 
 # 其他配置
 @export_group("Skill Other Steup")
-# Skill Script Template( ClassDB )
-@export var skill_script: Script
 
 # skill level config
 # Resource keeps existing serialized entries without retaining this script through its own type.
@@ -173,3 +175,7 @@ enum SKILL_EFFECT_TYPE{
 
 # skill buff config
 @export var skill_buff_config: Array[BuffResource] = []
+
+# 声明式战斗效果定义（走 CombatTicker 执行器）
+@export var ability_definition: AbilityDefinition
+@export var modifier_bundle: ModifierBundle

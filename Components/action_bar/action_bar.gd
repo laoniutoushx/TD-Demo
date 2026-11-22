@@ -11,6 +11,19 @@ class_name ActionBar extends Control
 @onready var progress_util_bar: ProgressUtilBar = %ProgressUtilBar
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
 @export var slot: PackedScene
 @export var item_slot: PackedScene
 @export var item_slot_empty: PackedScene
@@ -42,7 +55,7 @@ func _ready() -> void:
 	#canvas_layer.visible = false
 	SignalBus.player_selected_units.connect(_on_player_select_units)
 	SignalBus.unit_logic_death.connect(_on_unit_logic_death)
-	
+
 	selection_bar_comp = SelectionBarComponent.new(self)
 	item_bar_comp = ItemBarComponent.new(self)
 	skill_bar_comp = SkillBarComponent.new(self)
@@ -60,15 +73,15 @@ func _ready() -> void:
 
 
 func ui_toggle():
-	layer.visible = !layer.visible	
-	
+	layer.visible = !layer.visible
+
 
 func register_active(cale: Callable):
 	active_callback_list.append(cale)
 
 func deregister_active(cale: Callable):
 	active_callback_list.erase(cale)
-	
+
 func register_active_exec(is_active: bool):
 	for active_cale in active_callback_list:
 		active_cale.call(is_active)
@@ -79,23 +92,23 @@ func show_toggle() -> void:
 	layer.visible = !layer.visible
 
 func display() -> void:
-	layer.visible = true	
+	layer.visible = true
 	register_active_exec(true)
 
 func hidden() -> void:
-	layer.visible = false	
+	layer.visible = false
 	register_active_exec(false)
 
 
-# REGION building bar 
+# REGION building bar
 
 
 
-# REGION building bar 
+# REGION building bar
 
 
 
-# REGION selection bar 
+# REGION selection bar
 func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_selected_player_status: PlayerController.PLAYER_STATUS) -> void:
 	if on_selected_player_status == PlayerController.PLAYER_STATUS.DEFAULT:
 		if unit_map.size() == 0:
@@ -123,7 +136,9 @@ func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 			open_buff_bar(unit_map)
 			# progress bar
 			progress_util_bar.close()
-		
+			# single-unit summary (hidden on multi-select)
+
+
 
 func _on_unit_logic_death(id:int, unit :BaseUnit):
 	selection_bar_comp.remove_element(unit)
@@ -138,7 +153,7 @@ func open_selection_bar(unit_map: Dictionary):
 	selection_bar_comp.clear()
 	# selection bar init
 	selection_bar_comp.add_elements(unit_map.values(), selection_bar_comp.add_element_hook)
-	
+
 func open_skill_bar(unit_map: Dictionary):
 	skill_bar_comp.clear()
 	# skill bar init
@@ -152,7 +167,7 @@ func open_player_bar(unit_map: Dictionary):
 func open_item_bar(unit_map: Dictionary):
 	item_bar_comp.clear()
 	# item bar init
-	item_bar_comp.setup_for_unit(unit_map)	
+	item_bar_comp.setup_for_unit(unit_map)
 
 func open_buff_bar(unit_map: Dictionary):
 	buff_bar_comp.clear()
@@ -165,12 +180,12 @@ func close_skill_bar():
 	skill_bar_comp.clear()
 
 func close_item_bar():
-	item_bar_comp.clear()	
+	item_bar_comp.clear()
 
 func close_buff_bar():
-	buff_bar_comp.clear()		
+	buff_bar_comp.clear()
 
-# REGION selection bar 
+# REGION selection bar
 
 class BaseBarComponent extends Node:
 	var _action_bar: ActionBar
@@ -189,7 +204,7 @@ class BaseBarComponent extends Node:
 	var _slots: Array = []
 	var _slot_num = 0
 	var _slot_fill_num = 0
-	
+
 	func _init(action_bar: ActionBar):
 		_action_bar = action_bar
 		_skill_bar = _action_bar.skill_bar
@@ -197,26 +212,26 @@ class BaseBarComponent extends Node:
 		_player_bar = _action_bar.player_bar
 		_selection_bar = _action_bar.selection_bar
 		_buff_bar = _action_bar.buff_bar
-	
+
 		_slot_ps = action_bar.slot
 		_icon_res_container = ActionBar.icon_res_container
 
 
 
-	
+
 	func _ready() -> void:
 		pass
 
-		
+
 	func add_element(id: String, _bar: Variant, hook: Callable = func(ab: ActionBar, bs: BaseSlot): pass, slot_scene: PackedScene = _action_bar.slot):
 		# 只保留类型为 BaseUnit 且是 玩家所属单位
 		var slot_instance = slot_scene.instantiate()
 		if slot_instance is BaseSlot:
-			slot_instance.name = id 
+			slot_instance.name = id
 			slot_instance.icon_res_container = _icon_res_container
 			slot_instance.action_bar = _action_bar
 			_action_bar.register_active(slot_instance.active_callback)
-			
+
 			# 添加 element 时的钩子函数
 			if hook != null:
 				hook.call(_action_bar, slot_instance)
@@ -227,7 +242,7 @@ class BaseBarComponent extends Node:
 		_slots.append(slot_instance)
 
 		return slot_instance
-		
+
 	func remove_element(ele: Variant):
 		pass
 
@@ -242,26 +257,27 @@ class SelectionBarComponent extends BaseBarComponent:
 		CommonUtil.load_resources_to_container_from_directory("res://Asserts/Images/icon/enemy/", ActionBar.icon_res_container)
 		CommonUtil.load_resources_to_container_from_directory("res://Asserts/Images/icon/player/", ActionBar.icon_res_container)
 
-	
+
 	func add_elements(elements: Array, hook: Callable):
-		
+
 		for element: BaseUnit in elements:
 			if element.is_alive() and is_instance_valid(element) and _slot_num < 16 * 2:
 				var select_slot_instance: BaseSlot = super.add_element(str(element.get_instance_id()), _selection_bar, add_element_hook)
-				
+
 				if element != null and is_instance_valid(element) and select_slot_instance != null and is_instance_valid(select_slot_instance):
 					print("%s, element player group: %s, player gouup: %s" % [element.clz_name, str(element.player_group), str(SOS.main.player_controller.get_player_group_idx())])
 					print("element icon path: %s" % [element.icon_path])
 					select_slot_instance.custome_init(
 						element,
 						element.icon_path,
-						BaseSlot.SLOT_TYPE.SELECT, 
+						BaseSlot.SLOT_TYPE.SELECT,
 						element.player_group == SOS.main.player_controller.get_player_group_idx()
 					)
+					select_slot_instance.get_node("IconClip").custom_minimum_size = Vector2(36, 36)
 					_slot_num += 1
 
-					
-		
+
+
 	func remove_element(ele: Variant):
 		ele = (ele as BaseUnit)
 		if _selection_bar.has_node(str(ele.get_instance_id())):
@@ -277,9 +293,9 @@ class SelectionBarComponent extends BaseBarComponent:
 			# 不是空槽位
 			if _s.reference:
 				_slot_fill_num -= 1
-			
-			
-			
+
+
+
 	func clear():
 		_slots = []
 		for child: BaseSlot in _selection_bar.get_children():
@@ -289,34 +305,131 @@ class SelectionBarComponent extends BaseBarComponent:
 
 		_slot_num = 0
 		_slot_fill_num = 0
-	
-	
+
+
 	func add_element_hook(ab: ActionBar, bs: BaseSlot):
 		bs.slot_clicked.connect(slot_item_clicked)
-		
-		
+
+
 	func slot_item_clicked(slot: BaseSlot):
 		print("slot print %s" % [slot.name])
-	
 
-	
 
-# BUFF BAR	
+
+
+# BUFF BAR
 class BuffBarComponent extends BaseBarComponent:
+	var _service_slots: Dictionary = {} # group_key (StringName) -> BaseSlot
 
 
 	func _ready() -> void:
 		super._ready()
 
-		# 监听 buff enter 事件
+		# 监听旧版 buff enter 事件（兼容未迁移 Buff）
 		SignalBus.buff_enter.connect(_on_buff_enter)
 		SignalBus.buff_exit.connect(_on_buff_exit)
 		SignalBus.buff_cooldown_extend.connect(_on_buff_cooldown_extend)
 
+		# 响应式监听新版 BuffService 生命周期事件
+		var svc := _get_buff_service()
+		if svc != null:
+			if not svc.buff_applied.is_connected(_on_service_buff_applied):
+				svc.buff_applied.connect(_on_service_buff_applied)
+			if not svc.buff_updated.is_connected(_on_service_buff_updated):
+				svc.buff_updated.connect(_on_service_buff_updated)
+			if not svc.buff_removed.is_connected(_on_service_buff_removed):
+				svc.buff_removed.connect(_on_service_buff_removed)
+
+
+	func _get_buff_service() -> BuffService:
+		if SystemUtil.buff_system != null:
+			return SystemUtil.buff_system.buff_service
+		return null
+
+
+	func _is_active_target(target: Object) -> bool:
+		return is_instance_valid(_action_bar.active_unit) and is_instance_valid(target) and target.get_instance_id() == _action_bar.active_unit.get_instance_id()
+
+
+	func _is_friendly_unit(unit: Object) -> bool:
+		if not is_instance_valid(unit) or not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.player_controller):
+			return true
+		var pg: Variant = unit.get(&"player_group")
+		return pg != null and int(pg) == SOS.main.player_controller.get_player_group_idx()
+
+
+	func _on_service_buff_applied(target: Object, _buff_id: StringName, group_key: StringName) -> void:
+		if not _is_active_target(target):
+			return
+		var svc := _get_buff_service()
+		if svc == null:
+			return
+		var snap := svc.get_group_snapshot(target, group_key)
+		if snap.is_empty():
+			return
+		if _service_slots.has(group_key) and is_instance_valid(_service_slots[group_key]):
+			(_service_slots[group_key] as BaseSlot).update_buff_snapshot(snap)
+			return
+		_add_service_buff_slot(target, snap)
+
+
+	func _on_service_buff_updated(target: Object, _buff_id: StringName, group_key: StringName) -> void:
+		if not _is_active_target(target):
+			return
+		var svc := _get_buff_service()
+		if svc == null:
+			return
+		var snap := svc.get_group_snapshot(target, group_key)
+		if snap.is_empty():
+			return
+		if _service_slots.has(group_key) and is_instance_valid(_service_slots[group_key]):
+			(_service_slots[group_key] as BaseSlot).update_buff_snapshot(snap)
+		else:
+			_add_service_buff_slot(target, snap)
+
+
+	func _on_service_buff_removed(target: Object, _buff_id: StringName, group_key: StringName) -> void:
+		if not _is_active_target(target):
+			return
+		if _service_slots.has(group_key):
+			var slot_node: BaseSlot = _service_slots[group_key]
+			_service_slots.erase(group_key)
+			if is_instance_valid(slot_node):
+				_action_bar.deregister_active(slot_node.active_callback)
+				_slots.erase(slot_node)
+				_slot_num = maxi(0, _slot_num - 1)
+				slot_node.queue_free()
+
+
+	func _is_covered_by_service_slot(buff: Buff) -> bool:
+		if not is_instance_valid(buff):
+			return false
+		var code_sn := StringName(buff.code)
+		if _service_slots.has(code_sn):
+			return true
+		for slot_node in _service_slots.values():
+			if is_instance_valid(slot_node) and slot_node.get_meta(&"buff_id", &"") == code_sn:
+				return true
+		return false
+
+
+	func _add_service_buff_slot(unit: Object, snapshot: Dictionary) -> void:
+		if _slot_num >= 20:
+			return
+		var gkey: StringName = snapshot.get("group_key", &"")
+		var slot_instance: BaseSlot = super.add_element("svc_" + String(gkey), _buff_bar, add_element_hook, _action_bar.buff_slot)
+		if is_instance_valid(slot_instance):
+			slot_instance.set_meta(&"buff_id", snapshot.get("buff_id", &""))
+			slot_instance.set_buff_snapshot(snapshot, _is_friendly_unit(unit))
+			_service_slots[gkey] = slot_instance
+			_slot_num += 1
+
 
 	func _on_buff_enter(buff: Buff, _ref: Variant):
-		# 确认时当前激活单位，添加 buff 图标
+		# 确认时当前激活单位，添加 buff 图标（若已由 BuffService 展示则跳过，避免重复）
 		if _action_bar.active_unit and _ref.get_instance_id() == _action_bar.active_unit.get_instance_id():
+			if _is_covered_by_service_slot(buff):
+				return
 			add_elements([buff], func(): pass)
 
 
@@ -340,24 +453,30 @@ class BuffBarComponent extends BaseBarComponent:
 	# 装配 skill 时，需要检查 skill 状态，当 skill 处于 release 状态时，需要处理 progress_bar  等信息
 	func setup_for_unit(unit_map: Dictionary):
 		var unit: BaseUnit = unit_map.values()[0]
+		var svc := _get_buff_service()
+		if svc != null:
+			for snap in svc.get_active_buff_snapshots(unit):
+				_add_service_buff_slot(unit, snap)
 		var buff_map: Dictionary = unit.buff_map
 		if buff_map != null and buff_map.keys().size() > 0:
 			for code in buff_map.keys():
 				if _slot_num <= 5:
 					var buff: Buff = buff_map[code]
+					if _is_covered_by_service_slot(buff):
+						continue
 					var _slot = _create_buff_slot(buff)
 					buff.slot = _slot
-					# _bind_mapping_key(_slot, _slot_num)		
+					# _bind_mapping_key(_slot, _slot_num)
 
 
-	func _create_buff_slot(buff: Buff) -> BaseSlot:	
+	func _create_buff_slot(buff: Buff) -> BaseSlot:
 		# 注意这里传递的 instance_id , 绑定了 slot id，删除时通过该 id 寻找节点树
 		var slot_instance: BaseSlot = super.add_element(str(buff.get_instance_id()), _buff_bar, func(a1, a2): pass, _action_bar.buff_slot)
-		
+
 		slot_instance.custome_init(
 			buff,
 			buff.icon_path,
-			BaseSlot.SLOT_TYPE.BUFF, 
+			BaseSlot.SLOT_TYPE.BUFF,
 			buff.unit.player_group == SOS.main.player_controller.get_player_group_idx()
 		)
 
@@ -369,7 +488,7 @@ class BuffBarComponent extends BaseBarComponent:
 		if buff.cooldown > 0:
 			slot_instance.cimer = buff.cool_down_timer
 			# slot_instance.timer.timeout.connect(_on_slot_timer_timeout.bind(slot_instance))
-			slot_instance.progress_bar.max_value = buff.cool_down_timer.wait_time	
+			slot_instance.progress_bar.max_value = buff.cool_down_timer.wait_time
 
 			if buff.current_state == Buff.BUFF_STATE.Cool_Down:
 				slot_instance.progress_bar.value = buff.cool_down_timer.time_left
@@ -379,22 +498,22 @@ class BuffBarComponent extends BaseBarComponent:
 		_slot_num += 1
 		if slot_instance.reference:
 			_slot_fill_num += 1
-		return slot_instance					
+		return slot_instance
 
 
 	func add_elements(elements: Array, hook: Callable):
-		
+
 		for element: Buff in elements:
 			if is_instance_valid(element) and _slot_num < 20:
 				var buff_slot_instance: BaseSlot = super.add_element(str(element.get_instance_id()), _buff_bar, add_element_hook, _action_bar.buff_slot)
-				
+
 				if element != null and is_instance_valid(element) and buff_slot_instance != null and is_instance_valid(buff_slot_instance):
-					print(" buff title : %s" % [element.title])					
+					print(" buff title : %s" % [element.title])
 					print("element icon path: %s" % [element.icon_path])
 					buff_slot_instance.custome_init(
 						element,
 						element.icon_path,
-						BaseSlot.SLOT_TYPE.BUFF, 
+						BaseSlot.SLOT_TYPE.BUFF,
 						element.unit.player_group == SOS.main.player_controller.get_player_group_idx()
 					)
 
@@ -416,8 +535,8 @@ class BuffBarComponent extends BaseBarComponent:
 					_slot_num += 1
 					if buff_slot_instance.reference:
 						_slot_fill_num += 1
-					
-		
+
+
 	func remove_element(ele: Variant):
 		ele = (ele as Buff)
 		var _ele_slot = ele.slot
@@ -437,24 +556,25 @@ class BuffBarComponent extends BaseBarComponent:
 				_slot_num -= 1
 
 				_ele_slot.queue_free()
-				
-			
-			
-			
+
+
+
+
 	func clear():
+		_service_slots.clear()
 		_slots = []
 		for child: BaseSlot in _buff_bar.get_children():
 			_action_bar.deregister_active(child.active_callback)
 			child.queue_free()
 		_slot_num = 0
 		_slot_fill_num = 0
-	
-	
+
+
 	func add_element_hook(ab: ActionBar, bs: BaseSlot):
 		bs.slot_clicked.connect(slot_buff_clicked)
-		
+
 
 
 	func slot_buff_clicked(slot: BaseSlot):
 		print("slot print %s" % [slot.name])
-	
+

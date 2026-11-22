@@ -114,9 +114,6 @@ var code: String
 
 # 其他配置
 @export_group("Skill Other Steup")
-# Skill Script Template( ClassDB )
-@export var skill_script: Script
-var skill_script_instance: Variant
 
 
 
@@ -436,12 +433,30 @@ func _skill_target_unit_cond_matched(target_node: Variant) -> bool:
 
 
 
+func _can_release_by_control() -> bool:
+    var caster = skill_context.source if skill_context != null and is_instance_valid(skill_context.source) else unit
+    if not is_instance_valid(caster):
+        return false
+    if caster.has_method(&"is_alive") and not caster.is_alive():
+        return false
+    var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+    if ctrl_svc == null:
+        return true
+    if skill_meta_res != null and skill_meta_res.ability_definition != null:
+        for cap in skill_meta_res.ability_definition.interrupt_controls:
+            if not ctrl_svc.is_allowed(caster, cap):
+                return false
+        return true
+    return ctrl_svc.is_allowed(caster, &"CanCast")
+
+
 # Handles everything related to changing states
 # You could also move each state's setup into a separate function if you had a lot to do.
 func change_state(new_state: SKILL_STATE) -> void:
 
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
+        if not _can_release_by_control(): return
         skill_context.cost_paid = false
         if not SOS.main.player_controller.commit_skill_cost(skill_context): return
         skill_context.release_id += 1
@@ -471,9 +486,7 @@ func change_state(new_state: SKILL_STATE) -> void:
             var tween = create_tween()
             tween.tween_property(slot, "scale", Vector2(1.0, 1.0), 0.1)
 
-        var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-        if range_comp:
-            range_comp.set_radius(unit.attack_range)
+        _update_range_indicator(false)
 
         # 恢复 cursor 移动
         SOS.main.player_controller.not_limit_move()
@@ -504,9 +517,7 @@ func change_state(new_state: SKILL_STATE) -> void:
                 tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
-            var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-            if range_comp:
-                range_comp.set_radius(release_distance)
+            _update_range_indicator(true)
 
             # 开启范围技能地面指示框（Decal）
             var aoe_radius = damage_range if damage_range > 0.0 else range
@@ -529,9 +540,7 @@ func change_state(new_state: SKILL_STATE) -> void:
                 tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
-            var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-            if range_comp:
-                range_comp.set_radius(release_distance)
+            _update_range_indicator(true)
 
             # 单位全局技能状态处理
             unit.current_global_skill_state = 1
@@ -613,6 +622,8 @@ func change_state(new_state: SKILL_STATE) -> void:
         SKILL_STATE.Cool_Down:
 
             # 开始倒计时
+            var cd_scale := unit.cooldown_scale if is_instance_valid(unit) else 1.0
+            cool_down_timer.wait_time = maxf(cooldown * cd_scale, 0.001)
             cool_down_timer.start()
 
             # 槽
@@ -638,6 +649,18 @@ func change_state(new_state: SKILL_STATE) -> void:
 
         SKILL_STATE.Disabled:
             CommonUtil.debug_log(["skill [%s] is Disabled" % code])
+
+func _update_range_indicator(active: bool) -> void:
+    if not is_instance_valid(unit):
+        return
+    var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
+    if not range_comp:
+        return
+    if active:
+        range_comp.set_skill_range(release_distance)
+    else:
+        range_comp.clear_skill_range()
+
 
 func _exit_tree() -> void:
     if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):

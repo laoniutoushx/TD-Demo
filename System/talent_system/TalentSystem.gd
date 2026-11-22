@@ -29,19 +29,19 @@ func initialize_talent(talent_code: String) -> Talent:
 		return null
 	var talent: Talent = _initialize_talent(talent_meta_res)
 
-	# 初始化 buff
-	SystemUtil.buff_system.init_buff_for_unit_by_res(SOS.main.level_controller._cur_scene.gdbot, talent.talent_res, talent)
-
-
 	if talent != null:
-		
-
 		# add to unit tree
 		talent.name = talent.code
 
 		# 固定单位（source unit）
 		talent.unit = SOS.main.level_controller._cur_scene.gdbot
-		talent.add_child(talent.talent_script_instance)
+		if talent_meta_res.modifier_bundle != null and is_instance_valid(SOS.main):
+			var level := SOS.main.level_controller._cur_scene as Level
+			if is_instance_valid(level) and level.combat_context != null:
+				var scope: CombatTypes.LeaseScope = level.combat_context.apply_bundle(
+					talent_meta_res.modifier_bundle, talent.unit, "talent:%s" % talent.id
+				)
+				talent.tree_exiting.connect(func() -> void: scope.release_all(), CONNECT_ONE_SHOT)
 
 
 
@@ -58,8 +58,6 @@ func _initialize_talent(talent_meta_res: TalentResource, idx: int = 0) -> Talent
 
 		CommonUtil.bean_properties_copy(talent_meta_res, talent)
 
-		# 手动赋值 skill_script
-		talent.talent_script = talent_meta_res.talent_script
 		talent.talent_res = talent_meta_res
 		if talent.code == null:
 			printerr("ERROR: talent code not define")
@@ -67,12 +65,8 @@ func _initialize_talent(talent_meta_res: TalentResource, idx: int = 0) -> Talent
 		# skill id
 		talent.id = UUID.v4()
 
-		# 实例化技能脚本
-		# assert(skill.skill_script != null, "skill script not define")
-		if talent.talent_script != null:
-			talent.talent_script_instance = talent.talent_script.new()
-		else:
-			printerr("ERROR: talent script not define")
+		if talent_meta_res.ability_definition == null and talent_meta_res.modifier_bundle == null:
+			printerr("ERROR: talent ability_definition/modifier_bundle not define")
 
 		return talent
 	
@@ -96,38 +90,15 @@ func release(talent_context: TalentContext) -> void:
 	var generation = SOS.main.level_controller.session_id
 	var source_unit: BaseUnit = talent_context.source
 	var target_unit: BaseUnit = talent_context.target
-
-	if source_unit is Gdbot:
-
-		source_unit.jump()
-		await CommonUtil.await_timer(0.1)
-		if not SystemUtil.skill_system._session_valid(generation, source_unit):
-			return
-		source_unit.fall()
-		await CommonUtil.await_timer(0.1)
-		if not SystemUtil.skill_system._session_valid(generation, source_unit):
-			return
-		source_unit.idle()
-
-
-	var ap: AnimationPlayer = CommonUtil.get_first_node_by_node_type(source_unit, Constants.AnimationPlayer_CLZ)
-	var anim_release_code: String = source_unit.anim_release
-
-	if ap != null and ap.has_animation(anim_release_code):
-		ap.play(anim_release_code)
-
-	await CommonUtil.await_timer(talent_context.talent.start_time)
-	if is_instance_valid(talent) and SystemUtil.skill_system._session_valid(generation, source_unit):
-		
-		# 显示技能释放漂浮文字
-		SystemUtil.floating_text_system.spawn(
-			Vector3(source_unit.global_position.x, source_unit._height, source_unit.global_position.z),
-			talent.title,
-			Color.GREEN_YELLOW
+	if is_instance_valid(talent) and talent.talent_res != null and talent.talent_res.ability_definition != null and is_instance_valid(SystemUtil.skill_system):
+		SystemUtil.skill_system.release_ability(
+			talent.talent_res.ability_definition,
+			generation,
+			source_unit,
+			target_unit,
+			talent_context.target_position
 		)
-
-		talent.talent_script_instance.action(talent_context)
-		await CommonUtil.await_timer(talent_context.talent.end_time)
+		return
 
 func reset_session() -> void:
 	pass

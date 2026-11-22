@@ -56,8 +56,12 @@ func run() -> void:
 			tower.position = level.turret_manager.cell_to_world(cell)
 			building_skill.skill_context.building = tower
 			building_skill.skill_context.callback = tower.change_state.bind(1)
-			await building_skill.skill_script_instance.action(building_skill.skill_context)
-			assert(tower.current_state == 1)
+			main_scene.skill_system.release(building_skill.skill_context)
+			var wait_steps := 0
+			while is_instance_valid(tower) and tower.current_state == 0 and wait_steps < 180:
+				await physics_frame
+				wait_steps += 1
+			assert(tower.current_state != 0)
 		var enemy_name: String = level.wave_manager.wave_resources[0].enemy_spawner_resource[0].enemy_res_name
 		var enemy_resource = load("res://Unit/enemy/resources/"+enemy_name+".tres")
 		for i in 12:

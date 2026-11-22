@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="ModifierBundle" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="1_mb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="2_tr"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_resource_effect.gd" id="4_mr"]
+
+[sub_resource type="Resource" id="Resource_mr"]
+script = ExtResource("4_mr")
+feathers_delta = 200
+
+[sub_resource type="Resource" id="Resource_rule"]
+script = ExtResource("2_tr")
+rule_id = &"greedy_wave_income"
+event_name = &"on_wave_start"
+scope = 2
+ignore_secondary_events = false
+effects = Array[ExtResource("3_ed")]([SubResource("Resource_mr")])
+
+[resource]
+script = ExtResource("1_mb")
+bundle_id = &"greedy_talent"
+trigger_rules = Array[ExtResource("2_tr")]([SubResource("Resource_rule")])

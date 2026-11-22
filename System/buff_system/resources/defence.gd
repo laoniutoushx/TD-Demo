@@ -1,40 +1,49 @@
 extends Buff
 
+var _vfx: Node3D
 
-var _vfx
 
 func _ready() -> void:
-    super._ready()
-    _vfx = SystemUtil.vfx_system.create_vfx("force_field", VFXSystem.VFX_TYPE.RUNNING)
-    if is_instance_valid(unit):
-        unit.unit_take_damage_regist.emit(_on_take_damge_logic)
-        if is_instance_valid(_vfx):
-            add_child(_vfx)
-            _vfx.position.y = unit._height / 2
+	super._ready()
+	_set_shield()
+	if is_instance_valid(SystemUtil.vfx_system):
+		_vfx = SystemUtil.vfx_system.create_vfx("force_field", VFXSystem.VFX_TYPE.RUNNING)
+		if is_instance_valid(_vfx):
+			add_child(_vfx)
+			_vfx.position.y = unit._height / 2
 
-# 空接口， buff 自己实现内部逻辑
+
+func _set_shield() -> void:
+	if is_instance_valid(unit):
+		var id := get_instance_id()
+		unit.runtime.temporary_shields[id] = maxf(value, 0.0)
+		unit.runtime.shield_expiry[id] = _on_shield_depleted
+
+
 func refresh() -> void:
-    super.refresh()
+	super.refresh()
+	if reference_instance:
+		value = reference_instance.value
+	_set_shield()
 
-    if reference_instance:
-        value = reference_instance.value
 
+func _on_shield_depleted() -> void:
+	if not is_instance_valid(unit) or unit.runtime.temporary_shields.has(get_instance_id()):
+		return
+	CommonUtil.play_audio(unit, "魔法击中-YS070510_爱给网_aigei_com", 0.7)
+	if is_instance_valid(SystemUtil.damage_system):
+		SystemUtil.damage_system._vfx_projectile_destory(unit)
+	SystemUtil.buff_system.remove(self, unit)
 
 
 func _exit_tree() -> void:
-    if is_instance_valid(unit):
-        unit.unit_take_damage_unregist.emit(_on_take_damge_logic)
-
-# 防御值逻辑（回调注入）
-func _on_take_damge_logic(damage_ctx: DamageCtx) -> DamageCtx:
-    value = value - damage_ctx.damage
-
-    if value <= 0:
-        damage_ctx.damage = abs(value)
-
-        SystemUtil.buff_system.remove(self, unit)
-        return damage_ctx
-
-    # 伤害值小于 防御值（不处理）
-    damage_ctx.damage = 0
-    return damage_ctx
+	if is_instance_valid(unit):
+		var id := get_instance_id()
+		unit.runtime.temporary_shields.erase(id)
+		unit.runtime.shield_expiry.erase(id)
+	if is_instance_valid(_vfx):
+		if is_instance_valid(SystemUtil.vfx_system):
+			SystemUtil.vfx_system.recycle_vfx(_vfx)
+		else:
+			_vfx.queue_free()
+		_vfx = null

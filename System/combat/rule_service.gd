@@ -1,0 +1,213 @@
+class_name RuleService
+extends RefCounted
+
+signal rule_triggered(rule_id: StringName, payload: CombatEventPayload)
+
+var _next_lease_id: int = 1
+var _generations: Dictionary = {}      # lease_id -> generation
+var _entries: Dictionary = {}          # lease_id -> Dictionary
+var _by_event: Dictionary = {}         # event_name -> Array[int]
+var _wave_counts: Dictionary = {}      # counter_key -> int (persists across equipment re-mount)
+var _hit_counts: Dictionary = {}       # counter_key -> int
+var _cooldowns: Dictionary = {}        # counter_key -> float
+var _custom_actions: Dictionary = {}   # lease_id -> Callable (optional test/script hook)
+
+
+func register_rule(
+	definition: TriggerRuleDefinition,
+	owner: Object = null,
+	instance_key: String = "",
+	custom_action: Callable = Callable()
+) -> CombatTypes.Lease:
+	if definition == null or definition.event_name == &"":
+		return CombatTypes.Lease.invalid(&"rule")
+	var lid: int = _next_lease_id
+	_next_lease_id += 1
+	var gen: int = int(_generations.get(lid, 0)) + 1
+	_generations[lid] = gen
+
+	var owner_id: int = owner.get_instance_id() if is_instance_valid(owner) else 0
+	var resolved_key: String = instance_key
+	if resolved_key.is_empty():
+		resolved_key = "%s:%d:%d" % [String(definition.rule_id), owner_id, lid]
+
+	_entries[lid] = {
+		"definition": definition,
+		"owner_ref": weakref(owner) if is_instance_valid(owner) else null,
+		"owner_id": owner_id,
+		"counter_key": resolved_key,
+		"generation": gen,
+	}
+	if custom_action.is_valid():
+		_custom_actions[lid] = custom_action
+	if not _by_event.has(definition.event_name):
+		_by_event[definition.event_name] = []
+	_by_event[definition.event_name].append(lid)
+	return CombatTypes.Lease.create(lid, gen, &"rule")
+
+
+func release(lease: CombatTypes.Lease) -> void:
+	if lease == null or not lease.is_valid():
+		return
+	if not _entries.has(lease.id):
+		lease.invalidate()
+		return
+	var entry: Dictionary = _entries[lease.id]
+	if int(entry.get("generation", -1)) != lease.generation:
+		lease.invalidate()
+		return
+	var def: TriggerRuleDefinition = entry["definition"]
+	_entries.erase(lease.id)
+	_custom_actions.erase(lease.id)
+	if _by_event.has(def.event_name):
+		_by_event[def.event_name].erase(lease.id)
+		if (_by_event[def.event_name] as Array).is_empty():
+			_by_event.erase(def.event_name)
+	lease.invalidate()
+
+
+func advance(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	for key in _cooldowns.keys():
+		var remaining: float = float(_cooldowns[key]) - delta
+		if remaining <= 0.0:
+			_cooldowns.erase(key)
+		else:
+			_cooldowns[key] = remaining
+
+
+func reset_wave_counters() -> void:
+	_wave_counts.clear()
+
+
+func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
+	if payload == null or not _by_event.has(payload.event_name):
+		return 0
+	var is_secondary: bool = bool(payload.meta.get("is_secondary", false))
+	if payload.damage_ctx != null and payload.damage_ctx.is_secondary:
+		is_secondary = true
+
+	var enqueued: int = 0
+	var lids: Array = (_by_event[payload.event_name] as Array).duplicate()
+	var dead_lids: Array[int] = []
+	for raw_lid in lids:
+		var lid: int = int(raw_lid)
+		if not _entries.has(lid):
+			continue
+		var entry: Dictionary = _entries[lid]
+		var def: TriggerRuleDefinition = entry["definition"]
+		if def.ignore_secondary_events and is_secondary:
+			continue
+
+		var owner: Object = null
+		if entry["owner_ref"] is WeakRef:
+			owner = (entry["owner_ref"] as WeakRef).get_ref()
+			if not is_instance_valid(owner):
+				dead_lids.append(lid)
+				continue
+
+		if not _matches_scope(def, owner, payload):
+			continue
+		if not _evaluate_conditions(def, payload, owner):
+			continue
+
+		var ckey: String = String(entry["counter_key"])
+		if def.cooldown > 0.0 and float(_cooldowns.get(ckey, 0.0)) > 0.0:
+			continue
+		if def.max_triggers_per_wave > 0 and int(_wave_counts.get(ckey, 0)) >= def.max_triggers_per_wave:
+			continue
+		if def.every_n_events > 0:
+			var next_hit: int = int(_hit_counts.get(ckey, 0)) + 1
+			_hit_counts[ckey] = next_hit
+			if next_hit % def.every_n_events != 0:
+				continue
+
+		var root_id: String = payload.root_id if not payload.root_id.is_empty() else "%s:%d" % [String(payload.event_name), lid]
+		var subscription: StringName = def.merge_group if def.merge_group != &"" else (def.rule_id if def.rule_id != &"" else StringName("rule_%d" % lid))
+		var next_depth: int = payload.depth + 1
+
+		var action := Callable(self, &"_execute_entry").bind(lid, ckey, def, owner, payload)
+		if trigger_queue != null:
+			if trigger_queue.enqueue(root_id, subscription, next_depth, action):
+				enqueued += 1
+		else:
+			action.call()
+			enqueued += 1
+
+	for dead_lid in dead_lids:
+		if _entries.has(dead_lid):
+			var dead_entry: Dictionary = _entries[dead_lid]
+			release(CombatTypes.Lease.create(dead_lid, int(dead_entry["generation"]), &"rule"))
+	return enqueued
+
+
+func _matches_scope(def: TriggerRuleDefinition, owner: Object, payload: CombatEventPayload) -> bool:
+	match def.scope:
+		TriggerRuleDefinition.RuleScope.GLOBAL:
+			return true
+		TriggerRuleDefinition.RuleScope.UNIT:
+			if not is_instance_valid(owner):
+				return false
+			return payload.source == owner or payload.target == owner
+		TriggerRuleDefinition.RuleScope.TOWER_TYPE:
+			if def.tower_type_filter == &"":
+				return is_instance_valid(payload.source)
+			if not is_instance_valid(payload.source):
+				return false
+			var clazz: Variant = payload.source.get(&"clazz")
+			if clazz == null:
+				return false
+			return StringName(str(clazz.get(&"clz_name"))) == def.tower_type_filter
+	return false
+
+
+func _evaluate_conditions(def: TriggerRuleDefinition, payload: CombatEventPayload, owner: Object) -> bool:
+	for cond in def.conditions:
+		if cond != null and not cond.evaluate(payload, owner):
+			return false
+	return true
+
+
+func _execute_entry(lid: int, ckey: String, def: TriggerRuleDefinition, owner: Object, payload: CombatEventPayload) -> void:
+	if not _entries.has(lid):
+		return
+	if def.scope == TriggerRuleDefinition.RuleScope.UNIT and not is_instance_valid(owner):
+		return
+	# Several events can enqueue before the first one consumes its allowance.
+	if def.cooldown > 0.0 and float(_cooldowns.get(ckey, 0.0)) > 0.0:
+		return
+	if def.max_triggers_per_wave > 0 and int(_wave_counts.get(ckey, 0)) >= def.max_triggers_per_wave:
+		return
+	if def.cooldown > 0.0:
+		_cooldowns[ckey] = def.cooldown
+	if def.max_triggers_per_wave > 0:
+		_wave_counts[ckey] = int(_wave_counts.get(ckey, 0)) + 1
+
+	var exec_source: Object = owner if is_instance_valid(owner) else payload.source
+	var exec_target: Object = payload.target
+	if not def.effects.is_empty():
+		var exec_ctx := ExecutionContext.create_for_cast(0, 0, exec_source, exec_target)
+		exec_ctx.source_snapshot["event_payload"] = payload
+		for eff in def.effects:
+			if eff is EffectDefinition:
+				var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
+				if rt != null:
+					rt.start(exec_ctx)
+					rt.dispose()
+
+	if _custom_actions.has(lid):
+		var cb: Callable = _custom_actions[lid]
+		if cb.is_valid():
+			cb.call(payload)
+
+	rule_triggered.emit(def.rule_id, payload)
+
+
+func clear() -> void:
+	_entries.clear()
+	_by_event.clear()
+	_wave_counts.clear()
+	_hit_counts.clear()
+	_cooldowns.clear()
+	_custom_actions.clear()

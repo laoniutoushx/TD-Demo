@@ -24,6 +24,9 @@ signal wave_cleared(index: int)
 var generated_waves: Dictionary = {}
 var cleared_waves: Dictionary = {}
 var generation := 0
+var manual_waves := false
+var ready_for_wave := false
+signal preparation_started(next_wave: int)
 
 func cancel_spawning() -> void:
 	is_game_over = true
@@ -35,6 +38,9 @@ func cancel_spawning() -> void:
 		cur_wave_spawner.spawning_finished.emit()
 
 func register_enemy(enemy: Enemy, index: int) -> void:
+	var level := get_parent() as Level
+	if level != null and level.combat_context != null:
+		level.combat_context.register_unit(enemy)
 	var id := enemy.get_instance_id()
 	live_enemies[id] = index
 	wave_live_counts[index] = wave_live_counts.get(index, 0) + 1
@@ -53,7 +59,16 @@ func _check_clear() -> void:
 	for index in generated_waves:
 		if wave_live_counts.get(index, 0) == 0 and not cleared_waves.has(index):
 			cleared_waves[index] = true
+			if manual_waves:
+				var player := SOS.main.player_controller
+				player.set_money(self, player.money + 45)
+			var level := get_parent() as Level
+			if level != null and level.combat_context != null:
+				level.combat_context.emit_combat_event(&"on_wave_clear", CombatEventPayload.create(&"on_wave_clear", "", null, null, 0, {"wave_index": index}))
 			wave_cleared.emit(index)
+			if manual_waves and index < wave_resources.size():
+				ready_for_wave = true
+				preparation_started.emit(index + 1)
 	if all_spawning_finished and live_enemies.is_empty():
 		var base = get_tree().get_first_node_in_group("base")
 		if is_instance_valid(base) and base.current_life > 0:
@@ -96,8 +111,40 @@ func _ready() -> void:
 	SignalBus.game_over.connect(self._on_game_over)
 	
 	wave_resources = get_tree().get_meta(Constants.WAVE_RESOURCE) as Array[WaveResource]
-	wave_start()
+	manual_waves = SOS.main.level_controller.prototype_active
+	if manual_waves:
+		cur_wave_index = 0
+		ready_for_wave = not wave_resources.is_empty()
+	else:
+		wave_start()
 	pass # Replace with function body.
+
+
+func start_next_wave() -> bool:
+	if not manual_waves or not ready_for_wave or is_game_over:
+		return false
+	var current_level := get_parent() as Level
+	if current_level != null and is_instance_valid(current_level.draft_overlay) and current_level.draft_overlay.visible:
+		return false
+	ready_for_wave = false
+	cur_wave_index += 1
+	var index := cur_wave_index
+	var resource := wave_resources[index - 1]
+	var spawner := _wave_spawner_initial(resource)
+	var current_generation := generation
+	var level := get_parent() as Level
+	if level != null and level.combat_context != null:
+		level.combat_context.on_wave_start(index)
+	SignalBus.wave_start.emit(index - 1, resource, wave_resources)
+	_wave_spawner_start(spawner)
+	if not spawner.finished:
+		await spawner.spawning_finished
+	if not is_inside_tree() or is_game_over or current_generation != generation:
+		return false
+	generated_waves[index] = true
+	all_spawning_finished = index == wave_resources.size()
+	_check_clear()
+	return true
 
 
 func wave_start():
@@ -111,6 +158,9 @@ func wave_start():
 
 			cur_wave_index = idx + 1
 
+			var level := get_parent() as Level
+			if level != null and level.combat_context != null:
+				level.combat_context.on_wave_start(cur_wave_index)
 			SignalBus.wave_start.emit(idx, wave_resource, wave_resources)
 			CommonUtil.debug_log(["wave start: ", idx, wave_resource.level_code])
 

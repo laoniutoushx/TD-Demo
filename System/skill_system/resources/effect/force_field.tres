@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_0jhkb"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_oobxg"]
 [ext_resource type="Resource" uid="uid://dk0cymr07pskk" path="res://System/buff_system/resources/defence.tres" id="3_anba0"]
-[ext_resource type="Script" uid="uid://vddi18w1ygwl" path="res://System/skill_system/resources/effect/force_field.gd" id="5_s5uaj"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/force_field_ability.tres" id="5_ab"]
 
 [resource]
 script = ExtResource("1_0jhkb")
@@ -43,6 +43,6 @@ effect_type = 8
 building_level_up_time = -1.0
 wood_cost = -1.0
 money_cost = -1.0
-skill_script = ExtResource("5_s5uaj")
 skill_level_config = Array[ExtResource("1_0jhkb")]([])
 skill_buff_config = Array[ExtResource("2_oobxg")]([ExtResource("3_anba0")])
+ability_definition = ExtResource("5_ab")

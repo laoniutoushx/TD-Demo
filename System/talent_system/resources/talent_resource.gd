@@ -142,9 +142,9 @@ enum TALENT_EFFECT_TYPE{
 
 # 其他配置
 @export_group("Talent Other Steup")
-# Talent Script Template( 用于 动态 处理 Talent 逻辑 )
-@export var talent_script: Script
 
 # talent buff config
 @export var talent_buff_config: Array[BuffResource] = []
+@export var ability_definition: AbilityDefinition = null
+@export var modifier_bundle: ModifierBundle = null
 

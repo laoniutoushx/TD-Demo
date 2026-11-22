@@ -23,6 +23,10 @@ func _ready() -> void:
 	_on_wood_changed(null, SOS.main.player_controller.wood)
 
 
+	if is_instance_valid(%WavePanel):
+		%WavePanel.resized.connect(reset_wave_tip_pivot_offset_center)
+		%WavePanel.modulate.a = 0.0
+		%WavePanel.visible = false
 	reset_wave_tip_pivot_offset_center()
 
 	
@@ -59,6 +63,10 @@ func _on_wave_start(wave_index: int, wave_resource: WaveResource, wave_resources
 	# wave_tip.text = "第 " + str(wave_index + 1) + " 波怪物正在赶来！"
 
 	# 播放动效
+	if is_instance_valid(%WavePanel):
+		%WavePanel.visible = true
+		%WavePanel.modulate.a = 1.0
+	%AnimationPlayer.stop()
 	%AnimationPlayer.play("wave_tip")
 
 

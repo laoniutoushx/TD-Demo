@@ -6,10 +6,11 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_l051c"]
 [ext_resource type="Resource" uid="uid://bs6w3mufvu6f1" path="res://System/skill_system/resources/damage/ice_strom.tres" id="5_s7gaa"]
 [ext_resource type="Resource" uid="uid://dpnj33orc37b" path="res://System/skill_system/resources/damage/thunder_chain.tres" id="6_ghd3t"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/forked_lightning.tres" id="11_fork"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="7_l051c"]
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="8_unpxs"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="9_n5lnq"]
-[ext_resource type="Script" uid="uid://iturnmfrfl23" path="res://System/skill_system/resources/effect/recovery.gd" id="10_puhur"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="10_ab"]
 
 [sub_resource type="Resource" id="Resource_wqbbn"]
 script = ExtResource("9_n5lnq")
@@ -49,8 +50,8 @@ value = 2.0
 release_type = 2
 target_type = 46
 effect_type = 24
-skill_script = ExtResource("10_puhur")
 skill_buff_config = Array[ExtResource("7_l051c")]([SubResource("Resource_4i4s6"), SubResource("Resource_7c8df")])
+ability_definition = ExtResource("10_ab")
 
 [resource]
 script = ExtResource("3_m1vtd")
@@ -81,4 +82,4 @@ anim_walk = null
 anim_idle = null
 anim_death = "death"
 anim_release = null
-skill_metas = Array[ExtResource("4_l051c")]([ExtResource("5_s7gaa"), ExtResource("6_ghd3t"), SubResource("Resource_v4q60")])
+skill_metas = Array[ExtResource("4_l051c")]([ExtResource("5_s7gaa"), ExtResource("6_ghd3t"), ExtResource("11_fork"), SubResource("Resource_v4q60")])

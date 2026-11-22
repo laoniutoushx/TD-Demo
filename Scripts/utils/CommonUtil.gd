@@ -1,5 +1,7 @@
 class_name CommonUtil extends RefCounted
 
+static var _sfx_throttle: Dictionary = {}
+
 # ===============================
 # 场景树相关方法
 # ===============================
@@ -711,7 +713,10 @@ class Cimer extends Node:
 		self.callback = callback
 
 	## 启动计时器
-	func start() -> void:
+	func start(_new_time: float = -1.0) -> void:
+		if _new_time > 0:
+			wait_time = _new_time
+			time_left = _new_time
 		set_process(true)
 
 	## 停止计时器
@@ -765,6 +770,11 @@ static func debug_log(values: Array) -> void:
 
 static func play_audio(place: Variant, audio_name: String, volume_db: float = 0.0):
 	if not is_instance_valid(place) or SOS.main.config.sound_volume <= 0.0: return
+	var now := Time.get_ticks_msec()
+	var last_time: int = _sfx_throttle.get(audio_name, 0)
+	if now - last_time < 35:
+		return
+	_sfx_throttle[audio_name] = now
 	var sound_effect = get_resource(audio_name)
 	if not sound_effect is AudioStream: return
 	var group := "sfx_" + str(audio_name.hash())
@@ -880,33 +890,9 @@ static func number_to_chinese(num: int) -> String:
 
 
 ### 动画速度计算
-# 方案1：使用 AnimationPlayer.play() 的 custom_speed 参数
-static func play_attack_animation_with_reset_v1(anim_player: AnimationPlayer, anim_name: String, attack_speed: float) -> void:
-	var anim: Animation = anim_player.get_animation(anim_name)
-
-	if not anim:
-		return
-	
-	# 计算攻击间隔时间（秒/次）
-	var attack_interval = 1.0 / attack_speed
-	var animation_duration = anim.length
-	
-	# 判断是否需要加速动画
-	var playback_speed: float
-	if attack_interval >= animation_duration:
-		playback_speed = 1.0
-	else:
-		playback_speed = animation_duration / attack_interval
-	
-	# 重置逻辑
-	if anim_player.is_playing() && anim_player.current_animation == anim_name:
-		anim_player.seek(0, true)
-	else:
-		anim_player.stop()
-	
-	# 重要：确保 speed_scale 为 1.0，然后使用 play 的 custom_speed 参数
-	anim_player.speed_scale = 1.0
-	anim_player.play(anim_name, -1, playback_speed)  # 第二个参数是 custom_blend，第三个是 custom_speed
+# 方案1：统一以 attack_interval（秒/次）对齐动画周期，同步写入 speed_scale 供前摇计算
+static func play_attack_animation_with_reset_v1(anim_player: AnimationPlayer, anim_name: String, attack_interval: float, max_speed_scale: float = 0.0) -> void:
+	PresentationPort.play_attack_synced(anim_player, StringName(anim_name), attack_interval, max_speed_scale)
 # Templates are Nodes kept outside the scene tree until applied; their owner
 # must release them explicitly. Applied instances are owned by their target.
 static func release_detached_nodes(nodes: Dictionary) -> void:

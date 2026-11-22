@@ -1,0 +1,11 @@
+[gd_resource type="StyleBoxTexture" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://UI/theme/textures/slate_surface_v7.png" id="1_slate"]
+
+[resource]
+texture = ExtResource("1_slate")
+content_margin_left = 13.0
+content_margin_top = 13.0
+content_margin_right = 13.0
+content_margin_bottom = 13.0
+modulate_color = Color(0.70, 0.74, 0.66, 1)

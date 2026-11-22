@@ -1,5 +1,6 @@
-[gd_scene load_steps=7 format=3 uid="uid://rjlc25jw3bsc"]
+[gd_scene load_steps=8 format=3 uid="uid://rjlc25jw3bsc"]
 
+[ext_resource type="Script" path="res://VFX/funnel_tornado/funnel_tornado_classic.gd" id="1_classic"]
 [ext_resource type="Texture2D" uid="uid://x5sgfshxo4xh" path="res://Asserts/textures/vfx/蜀门特效_tlogin007_爱给网_aigei_com.png" id="3_5swh3"]
 [ext_resource type="AudioStream" uid="uid://bjra508h0s5t8" path="res://Asserts/waves/skill/怪物攻击技能音效boss_skill18_爱给网_aigei_com.mp3" id="4_5swh3"]
 
@@ -36,6 +37,7 @@ size = 1.5
 curve = SubResource("Curve_bnrvo")
 
 [node name="FunnelTornado" type="Node3D"]
+script = ExtResource("1_classic")
 
 [node name="GPUParticles3D" type="GPUParticles3D" parent="."]
 amount = 35
@@ -48,7 +50,9 @@ trail_lifetime = 0.5
 process_material = SubResource("ParticleProcessMaterial_534o8")
 draw_pass_1 = SubResource("RibbonTrailMesh_5swh3")
 
-[node name="AudioStreamPlayer3D" type="AudioStreamPlayer3D" parent="."]
+[node name="WindAudio" type="AudioStreamPlayer3D" parent="."]
 stream = ExtResource("4_5swh3")
-volume_db = 30.0
+volume_db = -12.0
+unit_size = 8.0
+max_distance = 48.0
 autoplay = true

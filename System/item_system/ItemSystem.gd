@@ -1,12 +1,78 @@
 class_name ItemSystem extends Node3D
 
 
+const TerrainSampler = preload("res://render_v10/terrain.gd")
+
 var _chest: PackedScene = preload("res://System/item_system/resources/treasure_chest.tscn")
 
 func _ready() -> void:
 	SystemUtil.item_system = self
 	# 在系统启动时，初始化所有 item template resource，将起保存在 container 当中
 	CommonUtil.load_resources_to_container_from_directory("res://System/item_system/resources/", ItemManager.container())
+
+
+func _sample_ground_y(pos: Vector3) -> float:
+	if pos.y != 0.0:
+		return pos.y
+	return TerrainSampler.sample_ground_height(pos.x, pos.z)
+
+
+func _compute_ejection_position(chest_pos: Vector3, blocker_center: Vector3, clearance_radius: float, seed_idx: int = 0) -> Vector3:
+	var offset := chest_pos - blocker_center
+	offset.y = 0.0
+	if offset.length_squared() < 0.04:
+		var angle := float(seed_idx) * 1.15 + 0.65
+		offset = Vector3(cos(angle), 0.0, sin(angle))
+	var target := blocker_center + offset.normalized() * clearance_radius
+	target.y = _sample_ground_y(target)
+	return target
+
+
+## 当建造防御塔压住地面宝箱时，将范围内的宝箱自动挤出至建筑占地外缘
+func eject_chests_from_footprint(center: Vector3, clearance_radius: float = 2.8, tree: SceneTree = null) -> void:
+	var active_tree := tree if tree != null else get_tree()
+	if active_tree == null:
+		return
+	var chests := active_tree.get_nodes_in_group("treasure_chests")
+	var inner_radius_sq := (clearance_radius * 0.85) * (clearance_radius * 0.85)
+	var idx := 0
+	for node in chests:
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if not (node is Node3D):
+			continue
+		var chest := node as Node3D
+		var delta := chest.global_position - center
+		delta.y = 0.0
+		if delta.length_squared() < inner_radius_sq:
+			var target := _compute_ejection_position(chest.global_position, center, clearance_radius, idx)
+			if chest.has_method("eject_to"):
+				chest.call("eject_to", target)
+			else:
+				chest.global_position = target
+			idx += 1
+
+
+## 掉落装备时若落在已有防御塔占地内部，自动偏移到建筑外缘避免模型掩埋
+func resolve_drop_position(origin: Vector3, tree: SceneTree = null) -> Vector3:
+	var active_tree := tree if tree != null else get_tree()
+	if active_tree == null:
+		return origin
+	var resolved := origin
+	var idx := 0
+	for node in active_tree.get_nodes_in_group("selectable_units"):
+		if not is_instance_valid(node) or not (node is Turret) or not (node is Node3D):
+			continue
+		var turret := node as Turret
+		if not turret.is_alive() or not turret.is_inside_tree():
+			continue
+		var turret_pos: Vector3 = (node as Node3D).global_position
+		var delta: Vector3 = resolved - turret_pos
+		delta.y = 0.0
+		if delta.length_squared() < 2.2 * 2.2:
+			resolved = _compute_ejection_position(resolved, turret_pos, 2.75, idx)
+			idx += 1
+	return resolved
 
 
 # drop_item 
@@ -21,7 +87,7 @@ func drop_item(unit: BaseUnit) -> void:
 				var chest_model: Node3D = drop_item.scene.instantiate()
 				chest_model.steup(drop_item)
 				SOS.main.item_system.add_child(chest_model)
-				chest_model.global_position = unit.global_position
+				chest_model.global_position = resolve_drop_position(unit.global_position, get_tree())
 
 
 # generate chest
@@ -48,6 +114,7 @@ func remove_item_from_inventory(reference: Item):
 		if unit.item_map.has(reference.code):
 			remove_effects(reference, unit)
 			unit.item_map.erase(reference.code)
+			SignalBus.unit_item_removed.emit(unit, reference)
 
 			# res 中也清除
 			# unit.item_metas.erase(reference.item_res)
@@ -71,8 +138,7 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 		var item: Item = _initialize_item(source_unit, item_metas[idx], idx)
 
 		if item != null:
-			# 初始化 buff
-			SystemUtil.buff_system.init_buff_for_unit_by_res(source_unit, item.item_res, item)
+			_apply_bundle_effects(item, source_unit)
 
 			item.unit = source_unit
 			item_map[item.code] = item
@@ -80,9 +146,33 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 			# add to unit tree
 			item.name = item.code
 			source_unit.add_child(item)
-			item.add_child(item.item_script_instance)
+			if is_instance_valid(item.item_script_instance):
+				item.add_child(item.item_script_instance)
 
 	return item_map
+
+
+func grant_item(source: BaseUnit, item_res: ItemResource) -> Item:
+	if not is_instance_valid(source) or item_res == null:
+		return null
+	var new_item: Item = _initialize_item(source, item_res, source.item_map.size())
+	if new_item == null:
+		return null
+	if new_item.code == null or new_item.code == "":
+		new_item.code = new_item.id
+	var key := new_item.code
+	if source.item_map.has(key):
+		key = "%s_%s" % [new_item.code, new_item.id.substr(0, 6)]
+		new_item.code = key
+	_apply_bundle_effects(new_item, source)
+	new_item.unit = source
+	source.item_map[key] = new_item
+	new_item.name = key
+	source.add_child(new_item)
+	if is_instance_valid(new_item.item_script_instance):
+		new_item.add_child(new_item.item_script_instance)
+	SignalBus.unit_item_added.emit(source, new_item)
+	return new_item
 	
  # 实例化
 func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: int = 0) -> Item:
@@ -94,7 +184,6 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		var item: Item = Item.new()
 		item.unit = source_unit
 		CommonUtil.bean_properties_copy(item_meta_res, item)
-		# 手动赋值 skill_script
 		item.item_script = item_meta_res.item_script
 		item.item_res = item_meta_res
 		item.sort = idx
@@ -104,11 +193,9 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		# skill id
 		item.id = UUID.v4()
 
-		# 实例化技能脚本
-		# assert(skill.skill_script != null, "skill script not define")
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
-		else:
+		elif item_meta_res.modifier_bundle == null:
 			printerr("ERROR: item script not define")
 
 		# 初始化 item chest
@@ -147,8 +234,7 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 		printerr("ERROR: failed to initialize item for %s" % drop_item.item_name)
 		return null
 
-	# 初始化 buff
-	SystemUtil.buff_system.init_buff_for_unit_by_res(source, item_res, new_item)
+	_apply_bundle_effects(new_item, source)
 
 	new_item.unit = source
 
@@ -159,10 +245,8 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 	source.add_child(new_item)
 	new_item.add_child(new_item.item_script_instance)
 
-	# action bar item bar 处理
-	# 获取一个空白的 item slot
-	var bar = SOS.main.level_controller._cur_scene.action_bar
-	if bar.active_unit == source: bar.item_bar_comp.pick_up(new_item)
+	# 响应式通知装备栏刷新
+	SignalBus.unit_item_added.emit(source, new_item)
 
 
 	# 删除掉宝箱
@@ -174,8 +258,23 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 
 
 
+func _apply_bundle_effects(item: Item, unit: BaseUnit) -> void:
+	if not is_instance_valid(item) or item.item_res == null or item.item_res.modifier_bundle == null or not is_instance_valid(unit):
+		return
+	if item._bundle_scope != null:
+		item._bundle_scope.release_all()
+		item._bundle_scope = null
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
+		var level := SOS.main.level_controller._cur_scene as Level
+		if is_instance_valid(level) and level.combat_context != null:
+			item._bundle_scope = level.combat_context.apply_bundle(item.item_res.modifier_bundle, unit, "item:%s" % item.id)
+
+
 # Inner Class
 func remove_effects(item: Item, unit: BaseUnit) -> void:
+	if is_instance_valid(item) and item._bundle_scope != null:
+		item._bundle_scope.release_all()
+		item._bundle_scope = null
 	for buff in unit.buff_map.values().duplicate():
 		if is_instance_valid(buff) and buff.reference_instance == item:
 			# Equipment removal must not leave aura reference counts behind.
@@ -188,21 +287,14 @@ func transfer_all(source: BaseUnit, destination: BaseUnit) -> void:
 		if destination.item_map.has(item.code):
 			remove_item_from_inventory(destination.item_map[item.code])
 		source.item_map.erase(item.code)
+		SignalBus.unit_item_removed.emit(source, item)
 		CommonUtil.release_detached_nodes(item.buff_map)
 		item.unit = destination
 		item.slot = null
 		item.reparent(destination)
 		destination.item_map[item.code] = item
-		SystemUtil.buff_system.init_buff_for_unit_by_res(destination, item.item_res, item)
-	_refresh_inventory_ui.call_deferred(source.get_instance_id())
-	_refresh_inventory_ui.call_deferred(destination.get_instance_id())
-
-func _refresh_inventory_ui(id: int) -> void:
-	if not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active: return
-	var bar = SOS.main.level_controller._cur_scene.action_bar
-	if not is_instance_valid(bar.active_unit) or bar.active_unit.get_instance_id() != id: return
-	var unit: BaseUnit = bar.active_unit
-	SOS.main.player_controller.refresh_selection_units(PlayerController.PlayerSelect.unit_map(), unit.global_position, PlayerController.PLAYER_STATUS.DEFAULT)
+		_apply_bundle_effects(item, destination)
+		SignalBus.unit_item_added.emit(destination, item)
 
 # control item data
 class ItemManager:

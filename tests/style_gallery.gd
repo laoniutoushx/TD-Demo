@@ -82,9 +82,11 @@ func run() -> void:
 	level.get_node("RTSController").edge_scroll_enabled = false
 	var fox = main_scene.unit_system.create_unit(load("res://Unit/turret/resources/Fox_Mega.tres"), 0)
 	level.turret_manager.add_child(fox)
+	var gdbot = load("res://Unit/player/gdbot/gdbot_skin.tscn").instantiate()
+	level.add_child(gdbot)
 	await process_frame
 	# Freeze real gameplay only after initialization/material binding completes.
-	var face = level.gdbot.get_node("SubViewport/GDbotFace")
+	var face = gdbot.get_node("SubViewport/GDbotFace")
 	face._set_blinking(false)
 	face.get_node("BlinkTimer").stop()
 	face.get_node("ClosedTimer").stop()
@@ -95,12 +97,12 @@ func run() -> void:
 	face._set_eyes("open")
 	main_scene.process_mode = Node.PROCESS_MODE_DISABLED
 	for control in main_scene.find_children("*", "Control", true, false):
-		if not level.gdbot.is_ancestor_of(control): control.hide()
+		if not gdbot.is_ancestor_of(control): control.hide()
 	for layer in main_scene.find_children("*", "CanvasLayer", true, false):
 		layer.hide()
 	studio = Node3D.new()
 	root.add_child(studio)
-	var bot := add_reference(level.gdbot, "gdbot", -1.5, "Idle")
+	var bot := add_reference(gdbot, "gdbot", -1.5, "Idle")
 	var fox_stand := add_reference(fox, "fox_mega", 1.5, "Idle")
 	main_scene.hide()
 	var env := WorldEnvironment.new()
@@ -140,7 +142,7 @@ func run() -> void:
 	file.store_string(JSON.stringify(report, "\t"))
 	file.close()
 	# Return player to level before normal session teardown.
-	level.gdbot.reparent(level)
+	gdbot.reparent(level)
 	fox.reparent(level.turret_manager)
 	studio.queue_free()
 	main_scene.process_mode = Node.PROCESS_MODE_INHERIT

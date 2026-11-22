@@ -97,9 +97,6 @@ signal talent_cast_end(talent_context: TalentContext)	# 技能施法结束事件
 
 
 @export_group("Talent Other Steup")
-# Talent Script Template( 用于 动态 处理 Talent 逻辑 )
-@export var talent_script: Script
-var talent_script_instance: Variant
 
 
 
@@ -265,9 +262,7 @@ func change_state(new_state: TALENT_STATE) -> void:
         var tween = create_tween()
         tween.tween_property(slot, "scale", Vector2(1.0, 1.0), 0.1)
 
-        var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-        if range_comp:
-            range_comp.set_radius(unit.attack_range)
+        _update_range_indicator(false)
 
         # 恢复 cursor 移动
         SOS.main.player_controller.not_limit_move()
@@ -299,9 +294,7 @@ func change_state(new_state: TALENT_STATE) -> void:
             tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
-            var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-            if range_comp:
-                range_comp.set_radius(release_distance)
+            _update_range_indicator(true)
 
             # 若目标类型包含地面，则开启范围指示框
             if CommonUtil.is_flag_set(TalentResource.TALENT_TARGET_TYPE.FLOOR, target_type):
@@ -325,9 +318,7 @@ func change_state(new_state: TALENT_STATE) -> void:
             tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
-            var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-            if range_comp:
-                range_comp.set_radius(release_distance)
+            _update_range_indicator(true)
 
             # 若目标类型包含地面，则开启范围指示框
             if CommonUtil.is_flag_set(TalentResource.TALENT_TARGET_TYPE.FLOOR, target_type):
@@ -413,6 +404,8 @@ func change_state(new_state: TALENT_STATE) -> void:
         TALENT_STATE.Cool_Down:
 
             # 开始倒计时
+            var cd_scale := unit.cooldown_scale if is_instance_valid(unit) else 1.0
+            cool_down_timer.wait_time = maxf(cooldown * cd_scale, 0.001)
             cool_down_timer.start()
 
             # 槽
@@ -459,6 +452,18 @@ func _talent_target_unit_cond_matched(target_node: Variant) -> bool:
     ]
 
     return conditions.any(func(x): return x)
+
+
+func _update_range_indicator(active: bool) -> void:
+    if not is_instance_valid(unit):
+        return
+    var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
+    if not range_comp:
+        return
+    if active:
+        range_comp.set_skill_range(release_distance)
+    else:
+        range_comp.clear_skill_range()
 
 
 func _exit_tree() -> void:

@@ -10,6 +10,19 @@ var walk_run_blending = 0.0 : set = _set_walk_run_blending
 
 
 func _ready() -> void:
+	if clazz == null and max_health <= 0.0:
+		var hero_res := load("res://Unit/player/resources/gdbot_skin.tres") as BaseUnitResource
+		if hero_res != null:
+			max_health = hero_res.max_health
+			base_max_health = hero_res.max_health
+			if move_speed <= 0.0:
+				move_speed = hero_res.move_speed
+				base_move_speed = hero_res.move_speed
+			if attack_speed <= 0.0:
+				attack_speed = hero_res.attack_speed
+				base_attack_speed = hero_res.attack_speed
+			if unit_growth_factor <= 0.0:
+				unit_growth_factor = hero_res.unit_growth_factor
 	for mesh in CommonUtil.get_all_mesh_instances(self):
 		for surface in mesh.mesh.get_surface_count():
 			var material = mesh.get_active_material(surface)
@@ -28,19 +41,19 @@ func _set_walk_run_blending(value : float):
 
 ## Sets the model to a neutral, action-free state.
 func idle():
-	_main_state_machine.travel("Idle")
+	get_animation_controller().set_locomotion_intent(0.0, move_speed, false, true, &"")
 
 ## Sets the model to a walking or running animation or forward movement.
 func walk():
-	_main_state_machine.travel("Walk")
+	get_animation_controller().set_locomotion_intent(move_speed, move_speed, true, true, &"")
 
 ## Sets the model to an upward-leaping animation, simulating a jump.
 func jump():
-	_main_state_machine.travel("Jump")
+	get_animation_controller().set_locomotion_intent(move_speed, move_speed, true, true, &"jump")
 
 ## Sets the model to a downward animation, imitating a fall.
 func fall():
-	_main_state_machine.travel("Fall")
+	get_animation_controller().set_locomotion_intent(move_speed, move_speed, true, true, &"fall")
 
 ## Changes the model's facial expression based on the provided input string values. Possible expressions include "default" (for default blinking), "happy" (for a joyful expression), "dizzy" (for spiraling eyes), and "sleepy" (for a drowsy countenance).
 ##[br][b]Note:[/b] To add new expressions, you can edit gdbot_face.tscn, which is a 2D scene utilized by a viewport node to display on Gdbot's face.

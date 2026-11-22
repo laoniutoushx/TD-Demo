@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="2"]
+
+[sub_resource type="Resource" id="Damage"]
+script = ExtResource("2")
+damage_multiplier = 0.0
+flat_bonus = 5.0
+apply_source_modifiers = false
+
+[resource]
+script = ExtResource("1")
+buff_id = &"prototype_burn"
+title = "灼烧"
+duration = 3.0
+period = 1.0
+expire_before_periodic_tick = true
+stacking = 2
+max_stacks = 3
+periodic_effects = Array[Resource]([SubResource("Damage")])

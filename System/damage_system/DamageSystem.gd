@@ -1,12 +1,20 @@
 extends Node3D
 class_name DamageSystem
 
+const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
+
 var _tick := 0.0
 var attack_serial := 0
 
 func attack_delay(source: BaseUnit) -> float:
+	var speed_scale := 1.0
+	var ctrl: Variant = source.get_animation_controller() if source.has_method(&"get_animation_controller") else null
+	if ctrl != null and ctrl.get_active_semantic() == &"attack":
+		speed_scale = ctrl.get_active_speed_scale()
+	elif is_instance_valid(source._ap):
+		speed_scale = source._ap.speed_scale
 	if source.anim_ack_normalized >= 0 and is_instance_valid(source._ap) and source._ap.has_animation(source.anim_attack):
-		return source._ap.get_animation(source.anim_attack).length * source.anim_ack_normalized / maxf(source._ap.speed_scale, 0.001)
+		return source._ap.get_animation(source.anim_attack).length * source.anim_ack_normalized / maxf(speed_scale, 0.001)
 	return maxf(0.0, source.anim_ack_point)
 
 func _ready() -> void:
@@ -24,9 +32,17 @@ func action(source: BaseUnit, target: BaseUnit):
 	if not is_instance_valid(source) or not is_instance_valid(target) or not SystemUtil.skill_system._session_valid(generation, source):
 		return
 
+	if not source.is_alive() or (source is Turret and not (source as Turret).can_fire_at(target)):
+		return
+
 	var fire_pos_marks: Array = CommonUtil.get_fire_pos(source)
 
 	# 并发处理所有火力点 - 不等待完成
+	if not fire_pos_marks.is_empty():
+		source.runtime.attack_counter += 1
+		var level := SOS.main.level_controller._cur_scene as Level
+		if is_instance_valid(level) and level.combat_context != null:
+			level.combat_context.emit_combat_event(&"on_attack_fired", CombatEventPayload.create(&"on_attack_fired", attack_uid, source, target))
 	process_all_fire_positions_concurrent(source, target, fire_pos_marks, attack_uid)
 
 	# 火力点轮换
@@ -36,9 +52,12 @@ func action(source: BaseUnit, target: BaseUnit):
 # 并发处理所有火力点 - 核心方法
 func process_all_fire_positions_concurrent(source: BaseUnit, target: BaseUnit, fire_pos_marks: Array, attack_uid := "") -> void:
 	# 直接启动所有并发任务，不存储返回值
-	for fire_pos_mark: Marker3D in fire_pos_marks:
+	var multi_fire := fire_pos_marks.size() > 1
+	for index in fire_pos_marks.size():
+		var fire_pos_mark: Marker3D = fire_pos_marks[index]
+		var shot_uid := "%s#%d" % [attack_uid, index] if multi_fire else attack_uid
 		# 每个火力点独立启动，不等待
-		process_single_fire_position_async(source, target, fire_pos_mark, attack_uid)
+		process_single_fire_position_async(source, target, fire_pos_mark, shot_uid)
 
 	# 可选：如果需要等待所有任务完成，可以使用信号或计数器
 	# 这里不等待，实现真正的"发射后不管"并发
@@ -55,27 +74,35 @@ func process_single_fire_position_async(source: BaseUnit, original_target: BaseU
 
 	if fire_pos_mark and fire_pos_mark.ap and fire_pos_mark.fire_animation:
 		# fire_pos_mark.ap.play(fire_pos_mark.fire_animation)
-		CommonUtil.play_attack_animation_with_reset_v1(fire_pos_mark.ap, fire_pos_mark.fire_animation, source.attack_speed)
+		CommonUtil.play_attack_animation_with_reset_v1(fire_pos_mark.ap, fire_pos_mark.fire_animation, source.attack_speed, source.max_attack_anim_speed_scale)
 
-	# 弹幕系统处理
-	var bs = await (SystemUtil.barrage_system as BarrageSystem).action(source, fire_pos, current_target, fire_pos_mark, attack_uid)
-	if bs.is_empty() or not is_instance_valid(source) or not is_instance_valid(current_target):
+	var controller := SOS.main.level_controller
+	var session := controller.session_id
+	var tower := source.clazz as TurretResource
+	var on_hit := tower.on_primary_hit_buff if tower != null else null
+	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, &"primary")
+	if snapshot == null:
 		return
-
-	# 处理主目标伤害
-	await apply_damage_and_effects(source, current_target, attack_uid)
-	if not is_instance_valid(self) or not is_instance_valid(source) or not source.is_inside_tree():
+	var arrival = await SystemUtil.barrage_system.action(source, fire_pos, current_target, fire_pos_mark, attack_uid, true)
+	if arrival.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
 		return
+	_resolve_projectile_hit(snapshot, on_hit)
+	if is_instance_valid(source) and source.is_alive() and source.is_inside_tree() and is_instance_valid(fire_pos_mark):
+		await process_bounce_chain(source, current_target, arrival[0], arrival[1], fire_pos_mark, attack_uid)
 
-	# 更新目标信息
-	var dest_pos: Vector3 = bs[0]
-	var target_unit_id = bs[1]
-	current_target = bs[2]
 
-	# 处理弹跳逻辑
-	await process_bounce_chain(source, current_target, dest_pos, target_unit_id, fire_pos_mark, attack_uid)
-	if not is_instance_valid(self) or not is_instance_valid(source) or not source.is_inside_tree():
-		return
+func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName) -> DamageCtx:
+	var snapshot := DamageCtx.new(source, target, source.attack_value)
+	snapshot.attack_uid = attack_uid
+	snapshot.hit_role = role
+	snapshot.is_secondary = role != &"primary"
+	snapshot.damage_dealt_mult = source.damage_dealt_mult
+	var tower := source.clazz as TurretResource
+	snapshot.shell_multiplier = source.shell_damage_mult
+	if tower != null and is_equal_approx(snapshot.shell_multiplier, 1.0):
+		snapshot.shell_multiplier = tower.shell_damage_multiplier
+	preload("res://System/damage_system/damage_resolver.gd").roll_source_critical(snapshot)
+	return source.action_damage(snapshot)
 
 
 # 处理弹跳链
@@ -98,41 +125,49 @@ func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: 
 		# 计算新的发射位置
 		var new_fire_pos = Vector3(current_target.global_position.x, current_target._height / 2, current_target.global_position.z)
 
-		# 弹幕系统处理弹跳
-		var bounce_result = await (SystemUtil.barrage_system as BarrageSystem).action(source, new_fire_pos, next_target, fire_pos_mark, attack_uid)
-
-		if bounce_result.is_empty():
+		var controller := SOS.main.level_controller
+		var session := controller.session_id
+		var snapshot := _create_attack_snapshot(source, next_target, attack_uid, &"bounce")
+		if snapshot == null:
 			return
-		# 更新目标
-		current_target = next_target
-
-		# 处理弹跳目标的伤害和效果
-		await apply_damage_and_effects(source, current_target, attack_uid, &"bounce")
-		if not is_instance_valid(self) or not is_instance_valid(source) or not source.is_inside_tree():
+		var bounce_result = await SystemUtil.barrage_system.action(source, new_fire_pos, next_target, fire_pos_mark, attack_uid, true)
+		if bounce_result.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
+			return
+		_resolve_projectile_hit(snapshot, null)
+		if not is_instance_valid(source) or not source.is_alive() or not source.is_inside_tree() or not is_instance_valid(fire_pos_mark):
 			return
 
-		# 更新位置和目标信息
 		current_dest_pos = bounce_result[0]
 		current_target_unit_id = bounce_result[1]
 		current_target = bounce_result[2]
 
 
-# 应用伤害和效果
-func apply_damage_and_effects(source: BaseUnit, target: BaseUnit, attack_uid := "", role: StringName = &"primary") -> void:
-	if not is_instance_valid(source) or not is_instance_valid(target) or not target is BaseUnit or not (target as BaseUnit).is_alive():
+func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
+	var source := context.source
+	var target := context.target
+	var source_active := is_instance_valid(source) and source.is_alive()
+	if not is_instance_valid(target) or not target.is_alive():
 		return
-
-	# 造成伤害
-	var context := DamageCtxPool.get_ctx(source, target, source.attack_value)
-	context.attack_uid = attack_uid
-	context.hit_role = role
-	target.take_damage(context)
-
-	# 受击动画
-	_under_attack_anim(target)
-
-	# 销毁特效
-	_vfx_projectile_destory(target)
+	var result := DamageResolverScript.resolve(context, false)
+	var level := SOS.main.level_controller._cur_scene as Level
+	if context.hit_role == &"primary" and source_active and not result.missed and is_instance_valid(level) and level.combat_context != null:
+		var hit_payload := CombatEventPayload.create(&"on_primary_hit", context.attack_uid, source if source_active else null, target)
+		hit_payload.damage_ctx = context
+		hit_payload.damage_result = result
+		level.combat_context.emit_combat_event(&"on_primary_hit", hit_payload)
+	if result.target_alive and not result.missed and source_active and on_hit != null:
+		if is_instance_valid(level) and level.combat_context != null:
+			var source_ref: WeakRef = weakref(source)
+			var target_ref: WeakRef = weakref(target)
+			level.combat_context.triggers.enqueue(context.attack_uid, on_hit.buff_id, 1, func() -> void:
+				var owner = source_ref.get_ref()
+				var victim = target_ref.get_ref()
+				if is_instance_valid(owner) and owner.is_alive() and is_instance_valid(victim) and victim.is_alive():
+					SystemUtil.buff_system.buff_service.acquire(on_hit, owner, victim)
+			)
+	if is_instance_valid(target):
+		_under_attack_anim(target)
+		_vfx_projectile_destory(target)
 
 
 # 受击动画处理
@@ -144,6 +179,8 @@ func _under_attack_anim(target: BaseUnit):
 	if mesh_standing == null:
 		return
 
+	if mesh_standing.visible:
+		return
 	mesh_standing.visible = true
 	# 延迟隐藏
 	CommonUtil.delay_execution(0.1, target,
@@ -153,22 +190,20 @@ func _under_attack_anim(target: BaseUnit):
 	)
 
 
-# 弹丸销毁特效
+# 弹丸销毁与击中火花特效
 func _vfx_projectile_destory(target: BaseUnit):
 	if not is_instance_valid(target) or not target is BaseUnit:
 		return
-
-	var mesh_standing = (target as BaseUnit).get_mesh_standing()
-	if mesh_standing == null:
-		return
-
-	mesh_standing.visible = true
-	# 延迟隐藏
-	CommonUtil.delay_execution(0.1, target,
-		func():
-			if mesh_standing and is_instance_valid(mesh_standing):
-				mesh_standing.visible = false
-	)
+	if is_instance_valid(SystemUtil.vfx_system):
+		var sparks = SystemUtil.vfx_system.create_vfx("hit_sparks", null)
+		if sparks:
+			var parent = target.get_parent() if target.get_parent() else target
+			parent.add_child(sparks)
+			var target_pos = target.global_position if "global_position" in target else Vector3.ZERO
+			var height = target._height if "_height" in target else 1.0
+			sparks.global_position = target_pos + Vector3.UP * (height * 0.5)
+			if sparks.has_method("play"):
+				sparks.play()
 
 
 # 范围内单位查找
@@ -180,15 +215,6 @@ func get_units_in_range_physics_3d(center_position: Vector3, range_distance: flo
 	return null
 
 
-# 动画处理
-func animation_action(source: BaseUnit, target: BaseUnit):
-	var ap: AnimationPlayer = CommonUtil.get_first_node_by_node_type(source, Constants.AnimationPlayer_CLZ)
-	if ap != null:
-		if ap.is_playing():
-			ap.stop()
-		ap.play(source.anim_attack)
-
-
 func _process(delta: float) -> void:
 	_tick += delta
 
@@ -196,7 +222,15 @@ func _process(delta: float) -> void:
 # 技能伤害
 func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 	if is_instance_valid(source) and is_instance_valid(target) and target.is_alive():
-		return target.take_skill_damage(DamageCtxPool.get_ctx(source, target, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL))
+		var ctx := DamageCtxPool.get_ctx(source, target, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+		ctx.skill = skill
+		if skill is Skill and skill.skill_meta_res:
+			ctx.can_crit = skill.skill_meta_res.can_crit
+			ctx.can_miss = skill.skill_meta_res.can_miss
+		elif skill is SkillMetaResource:
+			ctx.can_crit = skill.can_crit
+			ctx.can_miss = skill.can_miss
+		return target.take_skill_damage(ctx)
 	return true
 
 
@@ -218,11 +252,21 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		visited[id] = true
 		if unit.player_group == source.player_group or not CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type):
 			continue
+		var dx: float = absf(unit.global_position.x - target_position.x)
+		var dz: float = absf(unit.global_position.z - target_position.z)
+		var coarse_bound: float = affect_range + 3.0
+		if dx > coarse_bound or dz > coarse_bound:
+			continue
 		var half_size = unit._transformed_aabb.size * 0.5
 		var offset = (unit.global_position - target_position).abs()
 		var edge_distance = Vector2(maxf(offset.x - half_size.x, 0.0), maxf(offset.z - half_size.z, 0.0))
 		if edge_distance.length_squared() <= affect_range * affect_range:
-			unit.take_skill_damage(DamageCtxPool.get_ctx(source, unit, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL))
+			var ctx := DamageCtxPool.get_ctx(source, unit, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+			ctx.skill = skill
+			if skill.skill_meta_res:
+				ctx.can_crit = skill.skill_meta_res.can_crit
+				ctx.can_miss = skill.skill_meta_res.can_miss
+			unit.take_skill_damage(ctx)
 			affected.append(unit)
 	return affected
 
@@ -240,8 +284,17 @@ class DamageCtxPool extends RefCounted:
 		context.damage = _damage
 		context.damage_type = _damage_type
 		context.damage_source_type = _damage_source
+		context.shell_multiplier = 1.0
+		context.damage_dealt_mult = 1.0
 		context.attack_uid = ""
+		context.proc_depth = 0
+		context.parent_event_id = 0
 		context.hit_role = &"primary"
+		context.can_crit = false
+		context.can_miss = false
+		context.is_secondary = false
+		context.from_ult = false
+		context.skill = null
 		return context
 
 	static func return_ctx(ctx: DamageCtx) -> void:

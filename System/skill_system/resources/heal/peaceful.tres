@@ -5,7 +5,7 @@
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="3_fpiyx"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="4_yefi6"]
 [ext_resource type="PackedScene" uid="uid://dajal4turu0eh" path="res://VFX/peaceful/vfx_healing_running.tscn" id="5_aewfd"]
-[ext_resource type="Script" uid="uid://mftwl3f5remt" path="res://System/skill_system/resources/heal/peaceful.gd" id="5_fpiyx"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/heal/peaceful_ability.tres" id="5_ab"]
 [ext_resource type="Script" uid="uid://cdm3t683ip5rp" path="res://System/vfx_system/vfx.gd" id="6_2npo3"]
 
 [sub_resource type="Resource" id="Resource_wqbbn"]
@@ -81,6 +81,6 @@ effect_type = 10
 building_level_up_time = -1.0
 wood_cost = 10.0
 money_cost = 10.0
-skill_script = ExtResource("5_fpiyx")
 skill_level_config = Array[ExtResource("1_802sa")]([])
 skill_buff_config = Array[ExtResource("2_bufb0")]([SubResource("Resource_aewfd")])
+ability_definition = ExtResource("5_ab")

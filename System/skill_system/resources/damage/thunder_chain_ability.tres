@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/thunder_chain_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"thunder_chain.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 1.5
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"thunder_chain"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

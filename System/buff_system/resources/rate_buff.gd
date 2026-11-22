@@ -1,59 +1,44 @@
 extends Buff
 
-var timer: Timer
+const ModifyUnitPool = preload("res://System/combat/effects/modify_unit_pool_effect.gd")
+
+var _effect := ModifyUnitPool.new()
+var _service: BuffService
+var _lease: CombatTypes.Lease
+
 
 func _ready() -> void:
 	super._ready()
-
-	unit.logical_death.connect(_on_unit_logic_death)
-	
-	# Create and configure a timer to execute a task every second
-	timer = Timer.new()
+	_service = SystemUtil.buff_system.buff_service
+	_sync_effect()
+	var definition := BuffDefinition.new()
+	definition.buff_id = &"legacy_recovery"
+	definition.lifetime_mode = CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+	definition.stacking = CombatTypes.StackingPolicy.INDEPENDENT
+	definition.period = 1.0
 	if reference_instance is Skill and reference_instance.internal_time > 0.0:
-		timer.wait_time = reference_instance.internal_time  # 1 second
-	else:
-		timer.wait_time = 1.0  # Default to 1 second if not a
-
-	timer.autostart = true
-	timer.one_shot = false
-	add_child(timer)
-
-	timer.timeout.connect(_on_timer_timeout)
+		definition.period = reference_instance.internal_time
+	definition.periodic_effects.append(_effect)
+	_lease = _service.acquire(definition, self, unit)
+	unit.logical_death.connect(_on_unit_logic_death, CONNECT_ONE_SHOT)
 
 
 func refresh() -> void:
 	super.refresh()
+	_sync_effect()
 
 
-# Called when the timer times out
-func _on_timer_timeout() -> void:
-	# Get the owning unit and call the rate buff tick function
-	_on_rate_buff_ticked(unit)
-
-# Monitor unit death events
-func _on_unit_logic_death(dead_unit: BaseUnit) -> void:
-	if dead_unit == unit:
-		queue_free()
-
-func _on_rate_buff_ticked(unit: BaseUnit):
-	var prop_val = unit.get(prop)
-
-	if value_unit == BuffResource.VALUE_UNIT.PERCENT:
-		if prop == 'health_recove_rate_factor':
-			var health = unit.health + unit.health * value / 100 * _value_dir
-			unit.health = min(health, unit.max_health)
-		else:
-			var mana = unit.mana + unit.mana * value / 100 * _value_dir
-			unit.mana = min(mana, unit.max_mana)
+func _sync_effect() -> void:
+	_effect.mana_pool = prop != "health_recove_rate_factor"
+	_effect.percent_of_current = value_unit == BuffResource.VALUE_UNIT.PERCENT
+	_effect.amount = value * _value_dir
 
 
-	elif value_unit == BuffResource.VALUE_UNIT.VALUE:
-		if prop == 'health_recove_rate_factor':
-			var health = unit.health + value * _value_dir
-			unit.health = min(health, unit.max_health) 
-		else:
-			var mana = unit.mana + value * _value_dir
-			unit.mana = min(mana, unit.max_mana)
+func _exit_tree() -> void:
+	super._exit_tree()
+	if _service != null and _lease != null:
+		_service.release(_lease)
 
 
-
+func _on_unit_logic_death(_dead_unit: BaseUnit) -> void:
+	queue_free()

@@ -1,0 +1,101 @@
+[gd_resource type="Resource" script_class="LevelResource" format=3]
+
+[ext_resource type="Script" path="res://Levels/level_resource.gd" id="1"]
+[ext_resource type="PackedScene" path="res://Levels/level_1/Level1.tscn" id="2"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="3"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="4"]
+
+[sub_resource type="Resource" id="Spawn_1_1"]
+script = ExtResource("4")
+enemy_res_name = "prototype_ash_cluster"
+spawn_start_delay = 0.0
+spawn_interval = 0.7
+enemy_amount = 6
+
+[sub_resource type="Resource" id="Wave_1"]
+script = ExtResource("3")
+level_code = "prototype"
+enemy_spawner_resource = Array[ExtResource("4")]([SubResource("Spawn_1_1")])
+
+[sub_resource type="Resource" id="Spawn_2_1"]
+script = ExtResource("4")
+enemy_res_name = "prototype_floating_facets"
+spawn_start_delay = 0.0
+spawn_interval = 0.7
+enemy_amount = 8
+
+[sub_resource type="Resource" id="Wave_2"]
+script = ExtResource("3")
+level_code = "prototype"
+enemy_spawner_resource = Array[ExtResource("4")]([SubResource("Spawn_2_1")])
+
+[sub_resource type="Resource" id="Spawn_3_1"]
+script = ExtResource("4")
+enemy_res_name = "prototype_shell_guard"
+spawn_start_delay = 0.0
+spawn_interval = 0.7
+enemy_amount = 5
+
+[sub_resource type="Resource" id="Spawn_3_2"]
+script = ExtResource("4")
+enemy_res_name = "prototype_ash_cluster"
+spawn_start_delay = 1.0
+spawn_interval = 0.7
+enemy_amount = 6
+
+[sub_resource type="Resource" id="Wave_3"]
+script = ExtResource("3")
+level_code = "prototype"
+enemy_spawner_resource = Array[ExtResource("4")]([SubResource("Spawn_3_1"), SubResource("Spawn_3_2")])
+
+[sub_resource type="Resource" id="Spawn_4_1"]
+script = ExtResource("4")
+enemy_res_name = "prototype_cinder_obelisk"
+spawn_start_delay = 0.0
+spawn_interval = 0.7
+enemy_amount = 3
+
+[sub_resource type="Resource" id="Spawn_4_2"]
+script = ExtResource("4")
+enemy_res_name = "prototype_floating_facets"
+spawn_start_delay = 1.0
+spawn_interval = 0.7
+enemy_amount = 7
+
+[sub_resource type="Resource" id="Spawn_4_3"]
+script = ExtResource("4")
+enemy_res_name = "prototype_shell_guard"
+spawn_start_delay = 2.0
+spawn_interval = 0.7
+enemy_amount = 4
+
+[sub_resource type="Resource" id="Wave_4"]
+script = ExtResource("3")
+level_code = "prototype"
+enemy_spawner_resource = Array[ExtResource("4")]([SubResource("Spawn_4_1"), SubResource("Spawn_4_2"), SubResource("Spawn_4_3")])
+
+[sub_resource type="Resource" id="Spawn_5_1"]
+script = ExtResource("4")
+enemy_res_name = "prototype_rock_chief"
+spawn_start_delay = 0.0
+spawn_interval = 0.7
+enemy_amount = 1
+
+[sub_resource type="Resource" id="Spawn_5_2"]
+script = ExtResource("4")
+enemy_res_name = "prototype_ash_cluster"
+spawn_start_delay = 1.0
+spawn_interval = 0.7
+enemy_amount = 10
+
+[sub_resource type="Resource" id="Wave_5"]
+script = ExtResource("3")
+level_code = "prototype"
+enemy_spawner_resource = Array[ExtResource("4")]([SubResource("Spawn_5_1"), SubResource("Spawn_5_2")])
+
+[resource]
+script = ExtResource("1")
+code = "prototype"
+name = "五波战斗原型"
+scene = ExtResource("2")
+waves = Array[ExtResource("3")]([SubResource("Wave_1"), SubResource("Wave_2"), SubResource("Wave_3"), SubResource("Wave_4"), SubResource("Wave_5")])

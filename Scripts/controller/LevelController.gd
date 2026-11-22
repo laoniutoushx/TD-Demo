@@ -17,6 +17,7 @@ var _battle_finished := false
 var result: Dictionary = {}
 var session_id := 0
 var battle_active := false
+var prototype_active := false
 
 func _ready() -> void:
 	SignalBus.next_level.connect(next_level)
@@ -31,28 +32,42 @@ func level_res_load() -> void:
 	for resource in level_tres_arr:
 		level_tres_map[resource.code] = resource
 
-func next_level(code: String) -> Node:
+func start_prototype() -> Node:
+	return next_level("level1", true)
+
+
+func next_level(code: String, prototype := false) -> Node:
 	if code == "setting":
 		return open_settings()
 	if _transitioning or not level_tres_map.has(code):
 		return null
-	if is_instance_valid(_cur_scene) and level_map.get(code) == _cur_scene:
+	if is_instance_valid(_cur_scene) and level_map.get(code) == _cur_scene and (code != "level1" or prototype_active == prototype):
 		return _cur_scene
 	_transitioning = true
 	if code == "level1":
+		prototype_active = prototype
 		session_id += 1
 		battle_active = true
 		_battle_finished = false
 		result.clear()
+		if is_instance_valid(get_parent().player_controller):
+			get_parent().player_controller.queue_free()
 		var player = load(PLAYER_PATH).instantiate()
 		get_parent().set_player_controller(player)
 		get_parent().add_child(player)
-		get_tree().set_meta(Constants.WAVE_RESOURCE, level_tres_map[code].waves)
+		if prototype_active:
+			player.set_money(self, 140)
+		var config: LevelResource = level_tres_map[code]
+		if prototype_active:
+			config = load("res://Levels/level_1/Prototype.tres") as LevelResource
+		get_tree().set_meta(Constants.WAVE_RESOURCE, config.waves)
 	_pre_scene = _cur_scene
 	var scene = level_tres_map[code].scene.instantiate()
 	_cur_scene = scene
 	level_map[code] = scene
 	if code == "level1":
+		if prototype_active:
+			scene.get_node("Base").life = 30
 		get_parent().add_child(scene)
 	else:
 		add_child(scene)
@@ -112,6 +127,7 @@ func return_to_menu(next_code: String = "index") -> void:
 	_transitioning = true
 	_cancel_pointer_gesture("scene_change")
 	battle_active = false
+	prototype_active = false
 	session_id += 1
 	SignalBus.game_over.emit()
 	if is_instance_valid(_settings):
@@ -149,3 +165,4 @@ func _cancel_pointer_gesture(reason: String) -> void:
 	var player = get_parent().player_controller
 	if is_instance_valid(player) and is_instance_valid(player.selection_box):
 		player.selection_box.cancel_selection(reason)
+
