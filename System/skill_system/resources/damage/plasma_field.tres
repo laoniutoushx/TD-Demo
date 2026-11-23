@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" load_steps=4 format=3]
+
+[ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
+[ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_buff"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/plasma_field_ability.tres" id="3_ab"]
+
+[resource]
+script = ExtResource("1_meta")
+code = "plasma_field"
+title = "等离子场"
+desc = "释放一道高速扩散并收缩的等离子电环，对沿途敌人造成随距离递增的雷电伤害并短暂减速，扩散与收缩阶段各可命中一次。"
+icon_path = "force_field"
+level = 1
+level_up_gap = 1
+max_level = 3
+level_limit = -1
+init_release = false
+auto_release = false
+cooldown = 10.0
+mana_cost = 15.0
+damage_range = 13.0
+match_range = 15.0
+range = 13.0
+release_distance = 13.0
+stock = 1
+value = 240.0
+value_ext = {}
+run_distance = 13.0
+epoch = 1
+init_num = 1
+cast_duration = -1.0
+internal_time = -1.0
+start_time = 0.05
+end_time = 0.05
+wave = 1
+projection_speed = 1.0
+probability = 1.0
+disable_check = 1
+release_type = 2
+target_type = 10
+effect_type = 1
+building_level_up_time = -1.0
+wood_cost = -1.0
+money_cost = -1.0
+skill_level_config = Array[ExtResource("1_meta")]([])
+skill_buff_config = Array[ExtResource("2_buff")]([])
+ability_definition = ExtResource("3_ab")

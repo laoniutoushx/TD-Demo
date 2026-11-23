@@ -44,8 +44,8 @@ func next_level(code: String, prototype := false) -> Node:
 	if is_instance_valid(_cur_scene) and level_map.get(code) == _cur_scene and (code != "level1" or prototype_active == prototype):
 		return _cur_scene
 	_transitioning = true
-	if code == "level1":
-		prototype_active = prototype
+	if code in ["level1", "test_arena"]:
+		prototype_active = prototype if code == "level1" else false
 		session_id += 1
 		battle_active = true
 		_battle_finished = false
@@ -55,18 +55,21 @@ func next_level(code: String, prototype := false) -> Node:
 		var player = load(PLAYER_PATH).instantiate()
 		get_parent().set_player_controller(player)
 		get_parent().add_child(player)
-		if prototype_active:
+		if code == "test_arena":
+			player.set_money(self, 99999)
+			player.set_wood(self, 99999)
+		elif prototype_active:
 			player.set_money(self, 140)
 		var config: LevelResource = level_tres_map[code]
-		if prototype_active:
+		if code == "level1" and prototype_active:
 			config = load("res://Levels/level_1/Prototype.tres") as LevelResource
 		get_tree().set_meta(Constants.WAVE_RESOURCE, config.waves)
 	_pre_scene = _cur_scene
 	var scene = level_tres_map[code].scene.instantiate()
 	_cur_scene = scene
 	level_map[code] = scene
-	if code == "level1":
-		if prototype_active:
+	if code in ["level1", "test_arena"]:
+		if code == "level1" and prototype_active:
 			scene.get_node("Base").life = 30
 		get_parent().add_child(scene)
 	else:

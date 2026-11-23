@@ -1,0 +1,167 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://VFX/war_stomp/vfx_war_stomp_running.gd" id="1_ws"]
+[ext_resource type="Shader" path="res://VFX/war_stomp/vfx_war_stomp_ground.gdshader" id="2_gnd"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="3_dust"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/spark_01.png" id="4_spark"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_gnd"]
+render_priority = 2
+shader = ExtResource("2_gnd")
+shader_parameter/gold_core = Color(2.15, 1.48, 0.42, 1)
+shader_parameter/amber_mid = Color(1.65, 0.72, 0.14, 1)
+shader_parameter/earth_ember = Color(0.85, 0.32, 0.06, 0.9)
+shader_parameter/stage_mode = 0.0
+shader_parameter/wave_progress = 0.0
+shader_parameter/crack_cool = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_gnd"]
+material = SubResource("ShaderMaterial_gnd")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="Curve" id="Curve_a"]
+_data = [Vector2(0, 0), 0.0, 4.0, 0, 0, Vector2(0.18, 1), 0.0, 0.0, 0, 0, Vector2(0.75, 0.7), -0.8, -0.8, 0, 0, Vector2(1, 0), -2.5, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_a"]
+curve = SubResource("Curve_a")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_rocks"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.35
+emission_ring_radius = 6.2
+emission_ring_inner_radius = 0.8
+direction = Vector3(0, 1, 0)
+spread = 42.0
+initial_velocity_min = 4.5
+initial_velocity_max = 9.5
+angular_velocity_min = -240.0
+angular_velocity_max = 240.0
+gravity = Vector3(0, -18, 0)
+scale_min = 0.25
+scale_max = 0.72
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rock"]
+albedo_color = Color(0.32, 0.26, 0.2, 1)
+roughness = 0.92
+
+[sub_resource type="BoxMesh" id="BoxMesh_rock"]
+material = SubResource("StandardMaterial3D_rock")
+size = Vector3(0.55, 0.42, 0.48)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_dust"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.6
+emission_ring_radius = 7.2
+emission_ring_inner_radius = 1.0
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, 1, 0)
+spread = 65.0
+initial_velocity_min = 1.6
+initial_velocity_max = 4.2
+gravity = Vector3(0, -0.8, 0)
+scale_min = 1.6
+scale_max = 3.2
+alpha_curve = SubResource("CurveTexture_a")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dust"]
+transparency = 1
+shading_mode = 1
+roughness = 1.0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.56, 0.46, 0.34, 0.48)
+albedo_texture = ExtResource("3_dust")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_dust"]
+material = SubResource("StandardMaterial3D_dust")
+size = Vector2(2.2, 2.2)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_sparks"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.4
+emission_ring_radius = 5.5
+emission_ring_inner_radius = 0.5
+direction = Vector3(0, 1, 0)
+spread = 65.0
+initial_velocity_min = 3.5
+initial_velocity_max = 8.5
+gravity = Vector3(0, -12, 0)
+scale_min = 0.16
+scale_max = 0.42
+alpha_curve = SubResource("CurveTexture_a")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sparks"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(2.1, 1.35, 0.35, 0.95)
+albedo_texture = ExtResource("4_spark")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_sparks"]
+material = SubResource("StandardMaterial3D_sparks")
+size = Vector2(0.32, 0.32)
+
+[node name="WarStomp" type="Node3D"]
+script = ExtResource("1_ws")
+
+[node name="StompGroundMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(18, 0, 0, 0, 1, 0, 0, 0, 18, 0, 0.16, 0)
+visible = false
+mesh = SubResource("QuadMesh_gnd")
+
+[node name="RockDebris" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
+emitting = false
+amount = 42
+lifetime = 0.95
+one_shot = true
+explosiveness = 0.94
+visibility_aabb = AABB(-10, -2, -10, 20, 10, 20)
+process_material = SubResource("ParticleProcessMaterial_rocks")
+draw_pass_1 = SubResource("BoxMesh_rock")
+
+[node name="DustCloud" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+emitting = false
+amount = 48
+lifetime = 1.1
+one_shot = true
+explosiveness = 0.88
+visibility_aabb = AABB(-10, -2, -10, 20, 8, 20)
+process_material = SubResource("ParticleProcessMaterial_dust")
+draw_pass_1 = SubResource("QuadMesh_dust")
+
+[node name="GoldenSparks" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+emitting = false
+amount = 45
+lifetime = 0.62
+one_shot = true
+explosiveness = 0.92
+visibility_aabb = AABB(-10, -2, -10, 20, 10, 20)
+process_material = SubResource("ParticleProcessMaterial_sparks")
+draw_pass_1 = SubResource("QuadMesh_sparks")
+
+[node name="StompLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)
+light_color = Color(1, 0.68, 0.25, 1)
+light_energy = 0.0
+omni_range = 16.0
+omni_attenuation = 1.3

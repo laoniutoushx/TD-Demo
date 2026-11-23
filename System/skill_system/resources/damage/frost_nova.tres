@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" load_steps=4 format=3]
+
+[ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
+[ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_buff"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/frost_nova_ability.tres" id="3_ab"]
+
+[resource]
+script = ExtResource("1_meta")
+code = "frost_nova"
+title = "霜冻新星"
+desc = "在目标点聚集寒能后引爆冰晶突刺与环形冰波，对中心目标造成高额爆发并冻结，对周围敌人造成范围冰霜伤害与减速。"
+icon_path = "ice_storm"
+level = 1
+level_up_gap = 1
+max_level = 3
+level_limit = -1
+init_release = false
+auto_release = false
+cooldown = 8.0
+mana_cost = 20.0
+damage_range = 7.5
+match_range = 20.0
+range = 7.5
+release_distance = 18.0
+stock = 1
+value = 260.0
+value_ext = {}
+run_distance = 10.0
+epoch = 1
+init_num = 1
+cast_duration = -1.0
+internal_time = -1.0
+start_time = 0.05
+end_time = 0.05
+wave = 1
+projection_speed = 1.0
+probability = 1.0
+disable_check = 1
+release_type = 1
+target_type = 35
+effect_type = 1
+building_level_up_time = -1.0
+wood_cost = -1.0
+money_cost = -1.0
+skill_level_config = Array[ExtResource("1_meta")]([])
+skill_buff_config = Array[ExtResource("2_buff")]([])
+ability_definition = ExtResource("3_ab")

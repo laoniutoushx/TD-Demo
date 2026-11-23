@@ -13,10 +13,115 @@ enum VFX_TYPE {
 var vfx_res_map: Dictionary = {}
 var _pool: Dictionary = {}
 var session_active: bool = true
+var _session_generation: int = 1
+var _vfx_generations: Dictionary = {}  # instance_id -> int
 
 func _ready() -> void:
 	SystemUtil.vfx_system = self
 	CommonUtil.load_resources_to_container_from_directory("res://VFX", vfx_res_map)
+	if DisplayServer.get_name() != "headless":
+		call_deferred("_warmup_vfx_shaders")
+
+
+func play_electro_shock(target: Node3D, duration: float = 0.4) -> void:
+	if not is_instance_valid(target):
+		return
+	if target.has_meta(&"_electro_shock_vfx"):
+		var existing: Variant = target.get_meta(&"_electro_shock_vfx")
+		if existing is Node3D and is_instance_valid(existing) and existing.has_method(&"apply_to_unit"):
+			existing.call(&"apply_to_unit", target, duration)
+			return
+	var shock := create_vfx("electro_shock", VFX_TYPE.RUNNING)
+	if not is_instance_valid(shock):
+		return
+	target.add_child(shock)
+	target.set_meta(&"_electro_shock_vfx", shock)
+	if shock.has_method(&"apply_to_unit"):
+		shock.call(&"apply_to_unit", target, duration)
+
+
+func _warmup_vfx_shaders() -> void:
+	if not is_inside_tree():
+		return
+	# Wait until a 3D camera is active so the warmup nodes are guaranteed inside the camera frustum
+	var cam: Camera3D = null
+	for _attempt in range(15):
+		if not is_inside_tree():
+			return
+		cam = get_viewport().get_camera_3d() if get_viewport() != null else null
+		if is_instance_valid(cam):
+			break
+		await get_tree().create_timer(0.15).timeout
+	if not is_inside_tree():
+		return
+	# Pre-compile Vulkan/D3D12 pipelines for heavy custom-shader & GPUParticles3D VFX
+	# during startup/level entry so the very first skill cast has zero shader-compilation hitch.
+	var warmup_specs := [
+		["plasma_field", VFX_TYPE.RUNNING],
+		["storm_cloud", VFX_TYPE.RUNNING],
+		["storm_impact", VFX_TYPE.RUNNING],
+		["sky_lightning", VFX_TYPE.RUNNING],
+		["electro_shock", VFX_TYPE.RUNNING],
+		["chain_lightning", VFX_TYPE.RUNNING],
+		["frost_nova", VFX_TYPE.RUNNING],
+		["classic_aura", VFX_TYPE.RUNNING],
+		["berserk_strength", VFX_TYPE.RUNNING],
+		["magnus_shockwave", VFX_TYPE.RUNNING],
+		["war_stomp", VFX_TYPE.RUNNING],
+		["stun_stars", VFX_TYPE.RUNNING],
+		["starfall", VFX_TYPE.RUNNING],
+		["moon_starfall_channel", VFX_TYPE.RUNNING],
+		["moon_starfall_strike", VFX_TYPE.RUNNING],
+		["hit_sparks", null],
+	]
+	var warmup_root := Node3D.new()
+	warmup_root.name = "_VFXShaderWarmup"
+	add_child(warmup_root)
+	if is_instance_valid(cam):
+		warmup_root.global_position = cam.global_position - cam.global_transform.basis.z * 8.0
+	else:
+		warmup_root.global_position = Vector3(0.0, 2.0, 0.0)
+	warmup_root.scale = Vector3(0.001, 0.001, 0.001)
+
+	# Warm up unit body overlay shaders on tiny dummy meshes to avoid first-hit stutter
+	for overlay_path in [
+		"res://VFX/lightning_arc/vfx_electro_shock_overlay.gdshader",
+		"res://VFX/berserk_strength/vfx_berserk_overlay.gdshader",
+		"res://VFX/moon_starfall/vfx_moon_hit_flash.gdshader",
+	]:
+		var overlay_shader: Shader = load(overlay_path)
+		if overlay_shader != null:
+			var dummy := MeshInstance3D.new()
+			dummy.mesh = BoxMesh.new()
+			var sm := ShaderMaterial.new()
+			sm.shader = overlay_shader
+			dummy.material_overlay = sm
+			warmup_root.add_child(dummy)
+
+	var spawned: Array[Node3D] = []
+	for spec in warmup_specs:
+		var inst := create_vfx(str(spec[0]), spec[1])
+		if not is_instance_valid(inst):
+			continue
+		warmup_root.add_child(inst)
+		for light in inst.find_children("*", "Light3D", true, false):
+			if light is Light3D:
+				(light as Light3D).light_energy = 0.0
+		if inst.has_method(&"play"):
+			inst.call(&"play")
+		for p in inst.find_children("*", "GPUParticles3D", true, false):
+			if p is GPUParticles3D:
+				(p as GPUParticles3D).emitting = true
+		spawned.append(inst)
+
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	for inst in spawned:
+		if is_instance_valid(inst):
+			recycle_vfx(inst)
+	if is_instance_valid(warmup_root):
+		warmup_root.queue_free()
 
 func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
 	session_active = true
@@ -53,7 +158,34 @@ func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
 	var inst: Node3D = vfx_scene.instantiate()
 	if inst:
 		inst.set_meta(&"vfx_key", path)
+		_bump_vfx_generation(inst)
 	return inst
+
+
+func _bump_vfx_generation(vfx_node: Node3D) -> int:
+	var id := vfx_node.get_instance_id()
+	var next_gen := int(_vfx_generations.get(id, 0)) + 1
+	_vfx_generations[id] = next_gen
+	return next_gen
+
+
+func schedule_recycle(vfx_node: Node3D, delay: float) -> void:
+	if not is_instance_valid(vfx_node):
+		return
+	var loop := Engine.get_main_loop()
+	if not (loop is SceneTree):
+		return
+	var expected_sess: int = _session_generation
+	var node_id: int = vfx_node.get_instance_id()
+	var expected_gen: int = int(_vfx_generations.get(node_id, 0))
+	var n_ref: WeakRef = weakref(vfx_node)
+	(loop as SceneTree).create_timer(maxf(0.01, delay)).timeout.connect(func() -> void:
+		if not session_active or _session_generation != expected_sess:
+			return
+		var n: Node3D = n_ref.get_ref() as Node3D
+		if is_instance_valid(n) and int(_vfx_generations.get(node_id, -1)) == expected_gen:
+			recycle_vfx(n)
+	)
 
 func recycle_vfx(vfx_node: Node3D) -> void:
 	if not is_instance_valid(vfx_node) or vfx_node.is_queued_for_deletion():
@@ -82,6 +214,7 @@ func recycle_vfx(vfx_node: Node3D) -> void:
 	vfx_node.queue_free()
 
 func _prepare_vfx_for_reuse(inst: Node3D) -> void:
+	_bump_vfx_generation(inst)
 	inst.visible = true
 	inst.transform = Transform3D.IDENTITY
 	inst.set_process(true)
@@ -107,6 +240,8 @@ func _prepare_vfx_for_reuse(inst: Node3D) -> void:
 
 func reset_session() -> void:
 	session_active = false
+	_session_generation += 1
+	_vfx_generations.clear()
 	for key in _pool:
 		var list: Array = _pool[key]
 		for node in list:

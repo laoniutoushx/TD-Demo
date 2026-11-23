@@ -1,0 +1,146 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://VFX/starfall/vfx_starfall_running.gd" id="1_sf"]
+[ext_resource type="Shader" path="res://VFX/starfall/vfx_starfall_moon_circle.gdshader" id="2_mc"]
+[ext_resource type="Shader" path="res://VFX/starfall/vfx_starfall_nebula.gdshader" id="3_neb"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/star_07.png" id="4_star"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_caster_moon"]
+render_priority = 2
+shader = ExtResource("2_mc")
+shader_parameter/silver_core = Color(1.75, 2.05, 2.65, 1)
+shader_parameter/moon_blue = Color(0.32, 0.78, 2.25, 1)
+shader_parameter/lavender_violet = Color(0.68, 0.36, 2.15, 0.9)
+shader_parameter/mode = 0.0
+shader_parameter/progress = 0.5
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_caster_moon"]
+material = SubResource("ShaderMaterial_caster_moon")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_target_ring"]
+render_priority = 1
+shader = ExtResource("2_mc")
+shader_parameter/silver_core = Color(1.75, 2.05, 2.65, 1)
+shader_parameter/moon_blue = Color(0.32, 0.78, 2.25, 1)
+shader_parameter/lavender_violet = Color(0.68, 0.36, 2.15, 0.9)
+shader_parameter/mode = 1.0
+shader_parameter/progress = 0.5
+shader_parameter/opacity = 0.85
+
+[sub_resource type="QuadMesh" id="QuadMesh_target_ring"]
+material = SubResource("ShaderMaterial_target_ring")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_impact_shock"]
+render_priority = 2
+shader = ExtResource("2_mc")
+shader_parameter/silver_core = Color(1.75, 2.05, 2.65, 1)
+shader_parameter/moon_blue = Color(0.32, 0.78, 2.25, 1)
+shader_parameter/lavender_violet = Color(0.68, 0.36, 2.15, 0.9)
+shader_parameter/mode = 2.0
+shader_parameter/progress = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_impact_shock"]
+material = SubResource("ShaderMaterial_impact_shock")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_nebula"]
+render_priority = 1
+shader = ExtResource("3_neb")
+shader_parameter/silver_core = Color(1.85, 2.15, 2.75, 1)
+shader_parameter/nebula_blue = Color(0.28, 0.72, 2.35, 1)
+shader_parameter/nebula_violet = Color(0.72, 0.32, 2.25, 0.9)
+shader_parameter/intensity = 1.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_nebula"]
+material = SubResource("ShaderMaterial_nebula")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="Curve" id="Curve_a"]
+_data = [Vector2(0, 0), 0.0, 3.0, 0, 0, Vector2(0.25, 1), 0.0, 0.0, 0, 0, Vector2(0.75, 0.75), -0.5, -0.5, 0, 0, Vector2(1, 0), -2.5, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_a"]
+curve = SubResource("Curve_a")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_dust"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 6.0
+emission_ring_radius = 8.5
+emission_ring_inner_radius = 0.2
+direction = Vector3(0, -1, 0)
+spread = 65.0
+initial_velocity_min = 0.6
+initial_velocity_max = 2.2
+gravity = Vector3(0, -0.6, 0)
+scale_min = 0.16
+scale_max = 0.48
+alpha_curve = SubResource("CurveTexture_a")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dust"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1.35, 1.55, 2.65, 0.92)
+albedo_texture = ExtResource("4_star")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_dust"]
+material = SubResource("StandardMaterial3D_dust")
+size = Vector2(0.42, 0.42)
+
+[node name="Starfall" type="Node3D"]
+script = ExtResource("1_sf")
+
+[node name="CasterMoonCircle" type="MeshInstance3D" parent="."]
+visible = false
+mesh = SubResource("QuadMesh_caster_moon")
+
+[node name="TargetZoneRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(18, 0, 0, 0, 1, 0, 0, 0, 18, 0, 0.14, 0)
+visible = false
+mesh = SubResource("QuadMesh_target_ring")
+
+[node name="ImpactShockRing" type="MeshInstance3D" parent="."]
+transform = Transform3D(18, 0, 0, 0, 1, 0, 0, 0, 18, 0, 0.18, 0)
+visible = false
+mesh = SubResource("QuadMesh_impact_shock")
+
+[node name="SkyNebulaVortex" type="MeshInstance3D" parent="."]
+transform = Transform3D(12, 0, 0, 0, 1, 0, 0, 0, 12, 0, 13.5, 0)
+visible = false
+mesh = SubResource("QuadMesh_nebula")
+
+[node name="SkyStarsRoot" type="Node3D" parent="."]
+
+[node name="MeteorBeamsRoot" type="Node3D" parent="."]
+
+[node name="StardustParticles" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0)
+emitting = false
+amount = 90
+lifetime = 1.6
+visibility_aabb = AABB(-12, -4, -12, 24, 16, 24)
+process_material = SubResource("ParticleProcessMaterial_dust")
+draw_pass_1 = SubResource("QuadMesh_dust")
+
+[node name="StarLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.0, 0)
+light_color = Color(0.68, 0.78, 1, 1)
+light_energy = 0.0
+omni_range = 18.0
+omni_attenuation = 1.25

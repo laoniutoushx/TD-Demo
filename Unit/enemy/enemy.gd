@@ -92,6 +92,9 @@ func _on_locomotion_updated(actual_speed: float, desired_speed: float, is_moving
 func _on_path_reached_end(_ratio: float) -> void:
 	if is_finish or not is_alive():
 		return
+	if has_meta(&"loop_path") and bool(get_meta(&"loop_path")):
+		progress = 0.0
+		return
 	is_finish = true
 	var controller := SOS.main.level_controller
 	var level := controller._cur_scene as Level

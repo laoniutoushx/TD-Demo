@@ -1,0 +1,224 @@
+[gd_scene load_steps=23 format=3]
+
+[ext_resource type="Script" path="res://VFX/frost_nova/vfx_frost_nova_running.gd" id="1_fn"]
+[ext_resource type="Shader" path="res://VFX/frost_nova/vfx_frost_rune.gdshader" id="2_rune"]
+[ext_resource type="Shader" path="res://VFX/frost_nova/vfx_frost_wave.gdshader" id="3_wave"]
+[ext_resource type="Shader" path="res://VFX/lightning_arc/vfx_lightning_flare.gdshader" id="4_flare"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/star_07.png" id="5_snow"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/spark_01.png" id="6_shard"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="7_mist"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_orb"]
+render_priority = 3
+shader = ExtResource("4_flare")
+shader_parameter/core_color = Color(1.6, 2.2, 2.8, 1)
+shader_parameter/glow_color = Color(0.24, 0.82, 2.2, 1)
+shader_parameter/emission_energy = 1.15
+shader_parameter/intensity = 0.0
+shader_parameter/clock = 0.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_orb"]
+material = SubResource("ShaderMaterial_orb")
+size = Vector2(1.4, 1.4)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rune"]
+render_priority = 2
+shader = ExtResource("2_rune")
+shader_parameter/core_color = Color(1.45, 2.15, 2.85, 1)
+shader_parameter/ice_color = Color(0.24, 0.88, 2.25, 1)
+shader_parameter/deep_color = Color(0.1, 0.35, 1.35, 0.85)
+shader_parameter/progress = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_rune"]
+material = SubResource("ShaderMaterial_rune")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_wave"]
+render_priority = 2
+shader = ExtResource("3_wave")
+shader_parameter/snow_core_color = Color(1.05, 1.52, 2.02, 1)
+shader_parameter/ice_blue_color = Color(0.16, 0.58, 1.55, 1)
+shader_parameter/deep_frost_color = Color(0.05, 0.22, 0.92, 0.8)
+shader_parameter/wave_progress = 0.0
+shader_parameter/frost_persist = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_wave"]
+material = SubResource("ShaderMaterial_wave")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="Curve" id="Curve_a"]
+_data = [Vector2(0, 0), 0.0, 3.0, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(0.75, 0.8), -0.5, -0.5, 0, 0, Vector2(1, 0), -2.8, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_a"]
+curve = SubResource("Curve_a")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_snow"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 2.6
+emission_ring_radius = 7.2
+emission_ring_inner_radius = 0.2
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, -0.35, 0)
+spread = 180.0
+initial_velocity_min = 0.6
+initial_velocity_max = 2.2
+angular_velocity_min = -90.0
+angular_velocity_max = 90.0
+gravity = Vector3(0, -1.2, 0)
+scale_min = 0.22
+scale_max = 0.58
+alpha_curve = SubResource("CurveTexture_a")
+turbulence_enabled = true
+turbulence_noise_strength = 0.8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_snow"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.95, 1.55, 2.35, 0.92)
+albedo_texture = ExtResource("5_snow")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_snow"]
+material = SubResource("StandardMaterial3D_snow")
+size = Vector2(0.45, 0.45)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_shards"]
+direction = Vector3(0, 1, 0)
+spread = 78.0
+initial_velocity_min = 4.5
+initial_velocity_max = 11.5
+gravity = Vector3(0, -14, 0)
+scale_min = 0.18
+scale_max = 0.52
+alpha_curve = SubResource("CurveTexture_a")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_shards"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.85, 1.5, 2.4, 0.95)
+albedo_texture = ExtResource("6_shard")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_shards"]
+material = SubResource("StandardMaterial3D_shards")
+size = Vector2(0.38, 0.38)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mist"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.65
+emission_ring_radius = 6.5
+emission_ring_inner_radius = 0.2
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, 0.2, 0)
+spread = 180.0
+initial_velocity_min = 0.3
+initial_velocity_max = 1.1
+gravity = Vector3(0, 0.15, 0)
+scale_min = 1.6
+scale_max = 3.2
+alpha_curve = SubResource("CurveTexture_a")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mist"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.38, 0.72, 1.05, 0.26)
+albedo_texture = ExtResource("7_mist")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_mist"]
+material = SubResource("StandardMaterial3D_mist")
+size = Vector2(1.8, 1.8)
+
+[node name="FrostNova" type="Node3D"]
+script = ExtResource("1_fn")
+
+[node name="CasterIceOrb" type="MeshInstance3D" parent="."]
+visible = false
+mesh = SubResource("QuadMesh_orb")
+
+[node name="CasterFrostRune" type="MeshInstance3D" parent="."]
+visible = false
+mesh = SubResource("QuadMesh_rune")
+
+[node name="TargetFrostMarker" type="MeshInstance3D" parent="."]
+transform = Transform3D(3.4, 0, 0, 0, 1, 0, 0, 0, 3.4, 0, 0.14, 0)
+visible = false
+mesh = SubResource("QuadMesh_rune")
+
+[node name="NovaWaveMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(16, 0, 0, 0, 1, 0, 0, 0, 16, 0, 0.16, 0)
+visible = false
+mesh = SubResource("QuadMesh_wave")
+
+[node name="NovaCenterFlash" type="MeshInstance3D" parent="."]
+transform = Transform3D(3.5, 0, 0, 0, 3.5, 0, 0, 0, 3.5, 0, 1.35, 0)
+visible = false
+mesh = SubResource("QuadMesh_orb")
+
+[node name="CenterIceSpikes" type="Node3D" parent="."]
+visible = false
+
+[node name="RingIceSpikes" type="Node3D" parent="."]
+visible = false
+
+[node name="Snowflakes" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+emitting = false
+amount = 75
+lifetime = 1.4
+visibility_aabb = AABB(-10, -2, -10, 20, 8, 20)
+process_material = SubResource("ParticleProcessMaterial_snow")
+draw_pass_1 = SubResource("QuadMesh_snow")
+
+[node name="IceShards" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+emitting = false
+amount = 52
+lifetime = 0.65
+one_shot = true
+explosiveness = 0.92
+visibility_aabb = AABB(-10, -2, -10, 20, 10, 20)
+process_material = SubResource("ParticleProcessMaterial_shards")
+draw_pass_1 = SubResource("QuadMesh_shards")
+
+[node name="FrostMist" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+emitting = false
+amount = 32
+lifetime = 1.6
+visibility_aabb = AABB(-10, -2, -10, 20, 6, 20)
+process_material = SubResource("ParticleProcessMaterial_mist")
+draw_pass_1 = SubResource("QuadMesh_mist")
+
+[node name="FrostLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)
+light_color = Color(0.45, 0.85, 1, 1)
+light_energy = 0.0
+omni_range = 15.0
+omni_attenuation = 1.35

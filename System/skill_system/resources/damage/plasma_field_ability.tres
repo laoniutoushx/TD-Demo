@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/plasma_field_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="7_am"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"plasma_field.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_slow_mod"]
+script = ExtResource("7_am")
+attribute = &"move_speed"
+op = 2
+value = 0.75
+
+[sub_resource type="Resource" id="Resource_slow_buff"]
+script = ExtResource("6_bd")
+buff_id = &"plasma_field_slow"
+group_id = &"move_slow"
+title = "等离子减速"
+icon_path = "thunder_chain"
+lifetime_mode = 0
+duration = 1.5
+stacking = 3
+modifiers = Array[ExtResource("7_am")]([SubResource("Resource_slow_mod")])
+tags = Array[StringName]([&"slow"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+max_radius = 13.0
+min_radius = 0.6
+expand_duration = 0.85
+contract_duration = 0.85
+ring_thickness = 1.8
+min_damage = 80.0
+max_damage = 240.0
+impact_buff = SubResource("Resource_slow_buff")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 1.85
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"plasma_field"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

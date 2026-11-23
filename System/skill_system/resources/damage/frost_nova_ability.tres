@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/frost_nova_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="7_mod"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"frost_nova.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_slow_mod"]
+script = ExtResource("7_mod")
+attribute = &"move_speed"
+op = 1
+value = -0.4
+
+[sub_resource type="Resource" id="Resource_slow_buff"]
+script = ExtResource("6_bd")
+buff_id = &"frost_nova_slow"
+group_id = &"move_slow"
+title = "霜冻减速"
+lifetime_mode = 0
+duration = 3.0
+stacking = 3
+modifiers = Array[ExtResource("7_mod")]([SubResource("Resource_slow_mod")])
+tags = Array[StringName]([&"slow", &"ice"])
+
+[sub_resource type="Resource" id="Resource_freeze_buff"]
+script = ExtResource("6_bd")
+buff_id = &"frost_nova_freeze"
+group_id = &"stun"
+title = "极寒冰封"
+lifetime_mode = 0
+duration = 1.1
+stacking = 1
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+tags = Array[StringName]([&"control", &"ice"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+gather_duration = 0.6
+total_duration = 3.0
+radius = 7.5
+primary_damage = 260.0
+aoe_damage = 150.0
+impact_buff = SubResource("Resource_slow_buff")
+primary_freeze_buff = SubResource("Resource_freeze_buff")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"active"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 3.1
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"frost_nova"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"active"

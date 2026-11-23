@@ -1,0 +1,89 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" uid="uid://di7jhxb20hgok" path="res://System/item_system/domain/item_resource.gd" id="1_item"]
+[ext_resource type="PackedScene" uid="uid://cru16mbhnwx85" path="res://Unit/turret/scenes/turret.tscn" id="2_model"]
+[ext_resource type="Script" uid="uid://cwoilst65vmq6" path="res://Unit/enemy/EnemyResource.gd" id="3_unit"]
+[ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skill"]
+[ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="5_buff"]
+[ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="6_rate"]
+[ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="7_prop"]
+[ext_resource type="Resource" uid="uid://car80fwkedo05" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="8_rec_ab"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/plasma_field.tres" id="9_plasma"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/eye_of_the_storm.tres" id="10_eye"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/zeus_lightning_bolt.tres" id="11_bolt"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thundergods_wrath.tres" id="12_wrath"]
+
+[sub_resource type="Resource" id="Resource_prop"]
+script = ExtResource("7_prop")
+
+[sub_resource type="Resource" id="Resource_hp_rate"]
+script = ExtResource("5_buff")
+code = "health_rate_buff"
+prop = "health_recove_rate_factor"
+property_selector = SubResource("Resource_prop")
+type = 35
+title = "速率"
+desc = "修改目标指定属性速率值"
+value = 1.0
+value_unit = 1
+buff_script = ExtResource("6_rate")
+
+[sub_resource type="Resource" id="Resource_mp_rate"]
+script = ExtResource("5_buff")
+code = "mana_rate_buff"
+prop = "mana_recove_rate_factor"
+property_selector = SubResource("Resource_prop")
+type = 35
+title = "速率"
+desc = "修改目标指定属性速率值"
+value = 1.0
+value_unit = 1
+buff_script = ExtResource("6_rate")
+
+[sub_resource type="Resource" id="Resource_recovery"]
+script = ExtResource("4_skill")
+code = "recovery"
+title = "恢复速率"
+desc = "每秒恢复目标 {0} 点生命值和 {1} 点魔法"
+icon_path = "recovery"
+init_release = true
+value = 2.0
+release_type = 2
+target_type = 46
+effect_type = 24
+skill_buff_config = Array[ExtResource("5_buff")]([SubResource("Resource_hp_rate"), SubResource("Resource_mp_rate")])
+ability_definition = ExtResource("8_rec_ab")
+
+[resource]
+script = ExtResource("3_unit")
+clz_name = "thunder_test_tower"
+model_path = ExtResource("2_model")
+title = "雷电测试塔"
+desc = "专用于测试电魂与宙斯 4 个雷电技能的测试塔（等离子场、风暴之眼、雷击、雷神之怒）。"
+icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
+element_phase = 31
+unit_move_type = 1
+unit_cate = 1
+armor_type = 2
+mana_cost = 0.0
+wood_cost = 0.0
+money_cost = 0.0
+max_health = 2000.0
+max_mana = 3000.0
+move_speed = 5.0
+turn_speed = 10.0
+attack_speed = 0.8
+attack_range = 25.0
+attack_value = 50.0
+unit_growth_factor = 0.01
+projectile_speed = 260.0
+health_recove_rate_factor = 1.0
+mana_recove_rate_factor = 1.0
+anim_attack = null
+anim_run = "Armature|Jump"
+anim_walk = null
+anim_idle = null
+anim_death = "death"
+anim_release = null
+item_metas = Array[ExtResource("1_item")]([])
+skill_metas = Array[ExtResource("4_skill")]([ExtResource("9_plasma"), ExtResource("10_eye"), ExtResource("11_bolt"), ExtResource("12_wrath"), SubResource("Resource_recovery")])

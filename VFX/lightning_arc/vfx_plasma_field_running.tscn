@@ -1,0 +1,198 @@
+[gd_scene load_steps=25 format=3]
+
+[ext_resource type="Script" path="res://VFX/lightning_arc/vfx_plasma_field_running.gd" id="1_pf"]
+[ext_resource type="Shader" path="res://VFX/lightning_arc/vfx_plasma_field.gdshader" id="2_sh"]
+[ext_resource type="Script" path="res://VFX/lightning_arc/plasma_ring_ribbon.gd" id="3_rib"]
+[ext_resource type="Shader" path="res://VFX/lightning_arc/vfx_plasma_rune.gdshader" id="4_rune"]
+[ext_resource type="Shader" path="res://VFX/lightning_arc/vfx_lightning_flare.gdshader" id="5_flare"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/spark_01.png" id="6_spark"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="7_smoke"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_core"]
+render_priority = 4
+shader = ExtResource("5_flare")
+shader_parameter/core_color = Color(1.8, 2.5, 3.6, 1)
+shader_parameter/glow_color = Color(0.28, 0.65, 2.2, 1)
+shader_parameter/emission_energy = 1.25
+shader_parameter/intensity = 0.0
+shader_parameter/clock = 0.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_core"]
+material = SubResource("ShaderMaterial_core")
+size = Vector2(1.4, 1.4)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_rune"]
+render_priority = 2
+shader = ExtResource("4_rune")
+shader_parameter/core_color = Color(1.35, 1.95, 2.75, 1)
+shader_parameter/blue_color = Color(0.24, 0.68, 2.05, 1)
+shader_parameter/violet_color = Color(0.58, 0.22, 1.85, 0.85)
+shader_parameter/progress = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_rune"]
+material = SubResource("ShaderMaterial_rune")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_membrane"]
+render_priority = 2
+shader = ExtResource("2_sh")
+shader_parameter/core_color = Color(1.05, 1.65, 2.65, 1)
+shader_parameter/blue_color = Color(0.2, 0.56, 1.95, 1)
+shader_parameter/violet_color = Color(0.56, 0.2, 1.85, 0.88)
+shader_parameter/ring_width = 0.036
+shader_parameter/apex_boost = 0.0
+shader_parameter/trail_strength = 0.65
+shader_parameter/violet_shift = 0.15
+shader_parameter/dissolve = 0.0
+shader_parameter/opacity = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_membrane"]
+material = SubResource("ShaderMaterial_membrane")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_afterglow"]
+render_priority = 1
+shader = ExtResource("2_sh")
+shader_parameter/core_color = Color(0.65, 0.9, 1.9, 1)
+shader_parameter/blue_color = Color(0.26, 0.4, 1.75, 1)
+shader_parameter/violet_color = Color(0.58, 0.2, 1.85, 0.85)
+shader_parameter/ring_width = 0.044
+shader_parameter/apex_boost = 0.2
+shader_parameter/trail_strength = 0.45
+shader_parameter/violet_shift = 0.85
+shader_parameter/dissolve = 0.14
+shader_parameter/opacity = 0.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_afterglow"]
+material = SubResource("ShaderMaterial_afterglow")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="Curve" id="Curve_alpha"]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(0.65, 0.82), -0.5, -0.5, 0, 0, Vector2(1, 0), -2.8, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_alpha"]
+curve = SubResource("Curve_alpha")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_sparks"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.85
+emission_ring_radius = 1.0
+emission_ring_inner_radius = 0.45
+direction = Vector3(0, 1, 0)
+spread = 82.0
+initial_velocity_min = 2.6
+initial_velocity_max = 6.5
+gravity = Vector3(0, -8.0, 0)
+scale_min = 0.14
+scale_max = 0.42
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 1.35
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sparks"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1.4, 2.0, 4.8, 0.96)
+albedo_texture = ExtResource("6_spark")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_sparks"]
+material = SubResource("StandardMaterial3D_sparks")
+size = Vector2(0.32, 0.32)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mist"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.65
+emission_ring_radius = 1.0
+emission_ring_inner_radius = 0.35
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, 1, 0)
+spread = 55.0
+initial_velocity_min = 0.35
+initial_velocity_max = 1.2
+gravity = Vector3(0, 0.45, 0)
+scale_min = 0.95
+scale_max = 1.85
+alpha_curve = SubResource("CurveTexture_alpha")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mist"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.52, 0.24, 1.65, 0.26)
+albedo_texture = ExtResource("7_smoke")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_mist"]
+material = SubResource("StandardMaterial3D_mist")
+size = Vector2(1.35, 1.35)
+
+[node name="PlasmaField" type="Node3D"]
+script = ExtResource("1_pf")
+
+[node name="CasterCoreFlare" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, 0)
+visible = false
+mesh = SubResource("QuadMesh_core")
+
+[node name="RuneChargeMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(4.5, 0, 0, 0, 1, 0, 0, 0, 4.5, 0, 0.16, 0)
+mesh = SubResource("QuadMesh_rune")
+
+[node name="PlasmaArcRing" type="Node3D" parent="."]
+script = ExtResource("3_rib")
+
+[node name="RingMembraneMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0)
+mesh = SubResource("QuadMesh_membrane")
+
+[node name="ApexAfterglowMesh" type="MeshInstance3D" parent="."]
+visible = false
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.18, 0)
+mesh = SubResource("QuadMesh_afterglow")
+
+[node name="ElectricSparks" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.52, 0)
+emitting = false
+amount = 110
+lifetime = 0.36
+fixed_fps = 60
+visibility_aabb = AABB(-18, -3, -18, 36, 8, 36)
+process_material = SubResource("ParticleProcessMaterial_sparks")
+draw_pass_1 = SubResource("QuadMesh_sparks")
+
+[node name="IonTrailMist" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.48, 0)
+emitting = false
+amount = 36
+lifetime = 0.68
+fixed_fps = 60
+visibility_aabb = AABB(-18, -3, -18, 36, 8, 36)
+process_material = SubResource("ParticleProcessMaterial_mist")
+draw_pass_1 = SubResource("QuadMesh_mist")
+
+[node name="PlasmaLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)
+light_color = Color(0.45, 0.62, 1, 1)
+light_energy = 3.2
+omni_range = 10.0
+omni_attenuation = 1.35

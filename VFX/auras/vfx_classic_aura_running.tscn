@@ -1,0 +1,84 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://VFX/auras/vfx_classic_aura_running.gd" id="1_au"]
+[ext_resource type="Shader" path="res://VFX/auras/vfx_aura_ring.gdshader" id="2_sh"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/star_04.png" id="3_star"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ring"]
+render_priority = 1
+shader = ExtResource("2_sh")
+shader_parameter/aura_style = 0
+shader_parameter/activate_t = 1.0
+shader_parameter/opacity = 0.96
+shader_parameter/is_ally_marker = 0.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_ring"]
+material = SubResource("ShaderMaterial_ring")
+size = Vector2(1, 1)
+orientation = 1
+
+[sub_resource type="Curve" id="Curve_a"]
+_data = [Vector2(0, 0), 0.0, 3.0, 0, 0, Vector2(0.25, 1), 0.0, 0.0, 0, 0, Vector2(0.75, 0.8), -0.5, -0.5, 0, 0, Vector2(1, 0), -2.8, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_a"]
+curve = SubResource("Curve_a")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_pts"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.6
+emission_ring_radius = 3.2
+emission_ring_inner_radius = 0.8
+direction = Vector3(0, 1, 0)
+spread = 35.0
+initial_velocity_min = 0.9
+initial_velocity_max = 2.2
+gravity = Vector3(0, 0.5, 0)
+scale_min = 0.18
+scale_max = 0.45
+alpha_curve = SubResource("CurveTexture_a")
+turbulence_enabled = true
+turbulence_noise_strength = 0.65
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pts"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.55, 1.85, 0.45, 0.92)
+albedo_texture = ExtResource("3_star")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_pts"]
+material = SubResource("StandardMaterial3D_pts")
+size = Vector2(0.38, 0.38)
+
+[node name="ClassicAura" type="Node3D"]
+script = ExtResource("1_au")
+
+[node name="AuraRingMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(8, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0.15, 0)
+mesh = SubResource("QuadMesh_ring")
+
+[node name="OrbitEmblems" type="Node3D" parent="."]
+
+[node name="AuraParticles" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+emitting = false
+amount = 34
+lifetime = 1.2
+visibility_aabb = AABB(-8, -2, -8, 16, 8, 16)
+process_material = SubResource("ParticleProcessMaterial_pts")
+draw_pass_1 = SubResource("QuadMesh_pts")
+
+[node name="AuraLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+light_color = Color(0.45, 1, 0.38, 1)
+light_energy = 2.4
+omni_range = 9.0
+omni_attenuation = 1.4

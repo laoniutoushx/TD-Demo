@@ -43,6 +43,7 @@
 [ext_resource type="PackedScene" uid="uid://bn6y16r1niwsj" path="res://Unit/turret/scenes/Fox_Mega.tscn" id="26_b4l4s"]
 
 [ext_resource type="Resource" path="res://System/skill_system/resources/building/build_tower_fox_battle_mage_base_v001.tres" id="90_fox_candidate"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/building/build_thunder_test_tower.tres" id="91_thunder_test"]
 
 [sub_resource type="Resource" id="Resource_3kxur"]
 script = ExtResource("4_u5x4p")
@@ -419,7 +420,7 @@ anim_run = "run"
 anim_death = "death"
 anim_release = "spell"
 item_metas = Array[ExtResource("2_jkmdk")]([ExtResource("3_cpnta")])
-skill_metas = Array[ExtResource("4_u5x4p")]([SubResource("Resource_3kxur"), SubResource("Resource_glnvh"), SubResource("Resource_cpnta"), SubResource("Resource_4g75c"), SubResource("Resource_usn6u"), SubResource("Resource_ghtsn"), SubResource("Resource_m0g8c"), ExtResource("90_fox_candidate")])
+skill_metas = Array[ExtResource("4_u5x4p")]([SubResource("Resource_3kxur"), SubResource("Resource_glnvh"), SubResource("Resource_cpnta"), SubResource("Resource_4g75c"), SubResource("Resource_usn6u"), SubResource("Resource_ghtsn"), SubResource("Resource_m0g8c"), ExtResource("90_fox_candidate"), ExtResource("91_thunder_test")])
 
 [node name="AttackingScope" parent="." index="6"]
 monitoring = false

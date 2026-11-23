@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" uid="uid://di7jhxb20hgok" path="res://System/item_system/domain/item_resource.gd" id="1_item"]
+[ext_resource type="PackedScene" uid="uid://cru16mbhnwx85" path="res://Unit/turret/scenes/turret.tscn" id="2_model"]
+[ext_resource type="Script" uid="uid://cwoilst65vmq6" path="res://Unit/enemy/EnemyResource.gd" id="3_unit"]
+[ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skill"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/frost_nova.tres" id="5_fn"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/berserk_strength.tres" id="6_bs"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/magnus_shockwave.tres" id="7_ms"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/war_stomp.tres" id="8_ws"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/starfall.tres" id="9_sf"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/endurance_aura.tres" id="10_ea"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/unholy_aura.tres" id="11_ua"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/devotion_aura.tres" id="12_da"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/moon_starfall.tres" id="13_msf"]
+
+[resource]
+script = ExtResource("3_unit")
+clz_name = "classic_skills_test_tower"
+model_path = ExtResource("2_model")
+title = "经典技能全集测试塔"
+desc = "承载全部 9 个经典魔兽/MOBA技能的测试塔：霜冻新星、狂暴力量、冲击波、战争践踏、流星轰炸、群星坠落，以及耐久/邪恶/虔诚三大光环。"
+icon_path = "res://Asserts/Images/icon/turret/queen.png"
+element_phase = 31
+unit_move_type = 1
+unit_cate = 1
+armor_type = 2
+mana_cost = 0.0
+wood_cost = 0.0
+money_cost = 0.0
+max_health = 3000.0
+max_mana = 3000.0
+move_speed = 5.0
+turn_speed = 10.0
+attack_speed = 0.8
+attack_range = 25.0
+attack_value = 60.0
+unit_growth_factor = 0.01
+projectile_speed = 260.0
+health_recove_rate_factor = 1.0
+mana_recove_rate_factor = 2.0
+anim_attack = null
+anim_run = "Armature|Jump"
+anim_walk = null
+anim_idle = null
+anim_death = "death"
+anim_release = null
+item_metas = Array[ExtResource("1_item")]([])
+skill_metas = Array[ExtResource("4_skill")]([ExtResource("5_fn"), ExtResource("6_bs"), ExtResource("7_ms"), ExtResource("8_ws"), ExtResource("9_sf"), ExtResource("13_msf"), ExtResource("10_ea"), ExtResource("11_ua"), ExtResource("12_da")])

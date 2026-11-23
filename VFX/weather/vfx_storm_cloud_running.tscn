@@ -1,0 +1,174 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://VFX/weather/vfx_storm_cloud_running.gd" id="1_sc"]
+[ext_resource type="Shader" path="res://VFX/weather/vfx_storm_cloud_volume.gdshader" id="2_vol"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="3_smoke"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/spark_01.png" id="4_spark"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_vol"]
+render_priority = 1
+shader = ExtResource("2_vol")
+shader_parameter/effect_time = 0.0
+shader_parameter/box_half_size = Vector3(5.6, 2.6, 5.6)
+shader_parameter/formation = 1.0
+shader_parameter/optical_density = 5.6
+shader_parameter/march_steps = 36
+shader_parameter/cloud_belly_color = Color(0.032, 0.038, 0.052, 1)
+shader_parameter/cloud_crown_color = Color(0.24, 0.27, 0.34, 1)
+shader_parameter/moon_rim_color = Color(0.42, 0.48, 0.62, 1)
+shader_parameter/lightning_core_color = Color(1.35, 2.05, 3.6, 1)
+shader_parameter/lightning_scatter_color = Color(0.22, 0.58, 2.05, 1)
+shader_parameter/internal_flash_pos = Vector3(0, -0.35, 0)
+shader_parameter/internal_flash_energy = 0.0
+shader_parameter/ambient_charge = 0.38
+
+[sub_resource type="BoxMesh" id="BoxMesh_vol"]
+material = SubResource("ShaderMaterial_vol")
+size = Vector3(11.2, 5.2, 11.2)
+
+[sub_resource type="Curve" id="Curve_alpha"]
+_data = [Vector2(0, 0), 0.0, 2.5, 0, 0, Vector2(0.25, 0.75), 0.0, 0.0, 0, 0, Vector2(0.75, 0.65), 0.0, -1.0, 0, 0, Vector2(1, 0), -2.5, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_alpha"]
+curve = SubResource("Curve_alpha")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_wisps"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 1.2
+emission_ring_radius = 4.2
+emission_ring_inner_radius = 2.0
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, 0.05, 0)
+spread = 180.0
+initial_velocity_min = 0.25
+initial_velocity_max = 0.85
+angular_velocity_min = -15.0
+angular_velocity_max = 15.0
+gravity = Vector3(0, 0, 0)
+scale_min = 1.8
+scale_max = 3.2
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 0.6
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wisps"]
+transparency = 1
+shading_mode = 1
+diffuse_mode = 3
+roughness = 1.0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.06, 0.07, 0.095, 0.36)
+albedo_texture = ExtResource("3_smoke")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+proximity_fade_enabled = true
+proximity_fade_distance = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_wisps"]
+material = SubResource("StandardMaterial3D_wisps")
+size = Vector2(2.6, 2.6)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_sparks"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 1.5
+emission_ring_radius = 3.2
+emission_ring_inner_radius = 0.4
+direction = Vector3(0, -1, 0)
+spread = 120.0
+initial_velocity_min = 0.4
+initial_velocity_max = 1.8
+gravity = Vector3(0, -1.2, 0)
+scale_min = 0.14
+scale_max = 0.34
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 0.9
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sparks"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1.6, 2.8, 6.0, 0.95)
+albedo_texture = ExtResource("4_spark")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_sparks"]
+material = SubResource("StandardMaterial3D_sparks")
+size = Vector2(0.32, 0.32)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_rain"]
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.3
+emission_ring_radius = 3.6
+emission_ring_inner_radius = 0.0
+direction = Vector3(0.16, -1, 0.05)
+spread = 4.0
+initial_velocity_min = 12.0
+initial_velocity_max = 16.0
+gravity = Vector3(0, -6, 0)
+scale_min = 0.45
+scale_max = 0.85
+alpha_curve = SubResource("CurveTexture_alpha")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rain"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.45, 0.52, 0.62, 0.22)
+billboard_mode = 2
+billboard_keep_scale = true
+
+[sub_resource type="QuadMesh" id="QuadMesh_rain"]
+material = SubResource("StandardMaterial3D_rain")
+size = Vector2(0.028, 0.85)
+
+[node name="StormCloud" type="Node3D"]
+script = ExtResource("1_sc")
+
+[node name="CloudVolumeBox" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("BoxMesh_vol")
+
+[node name="OuterCloudWisps" type="GPUParticles3D" parent="."]
+amount = 28
+lifetime = 2.2
+preprocess = 0.4
+visibility_aabb = AABB(-8, -3, -8, 16, 6, 16)
+process_material = SubResource("ParticleProcessMaterial_wisps")
+draw_pass_1 = SubResource("QuadMesh_wisps")
+
+[node name="AmbientChargeSparks" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.7, 0)
+amount = 24
+lifetime = 0.75
+visibility_aabb = AABB(-7, -4, -7, 14, 8, 14)
+process_material = SubResource("ParticleProcessMaterial_sparks")
+draw_pass_1 = SubResource("QuadMesh_sparks")
+
+[node name="StormRain" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1.1, 0)
+amount = 42
+lifetime = 0.55
+visibility_aabb = AABB(-7, -10, -7, 14, 11, 14)
+process_material = SubResource("ParticleProcessMaterial_rain")
+draw_pass_1 = SubResource("QuadMesh_rain")
+
+[node name="FlashLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
+light_color = Color(0.55, 0.82, 1, 1)
+light_energy = 0.0
+omni_range = 24.0
+omni_attenuation = 1.2

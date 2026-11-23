@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/sky_lightning_strike_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"zeus_lightning_bolt.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_stun_buff"]
+script = ExtResource("6_bd")
+buff_id = &"zeus_ministun"
+group_id = &"stun"
+title = "雷击微晕"
+lifetime_mode = 0
+duration = 0.25
+stacking = 1
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+tags = Array[StringName]([&"control"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+strike_mode = 0
+damage_amount = 280.0
+sky_height = 30.0
+bolt_width = 0.55
+bolt_jitter = 0.42
+impact_buff = SubResource("Resource_stun_buff")
+trauma = 0.28
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 0.1
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"zeus_lightning_bolt"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

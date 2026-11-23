@@ -1,0 +1,157 @@
+[gd_scene load_steps=19 format=3]
+
+[ext_resource type="Script" path="res://VFX/weather/vfx_ice_storm_area.gd" id="1_area"]
+[ext_resource type="Texture2D" path="res://Asserts/Images/vfx/T雪花(T_SnowFlake)_爱给网_aigei_com.png" id="2_snow"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="3_mist"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/spark_01.png" id="4_dust"]
+
+[sub_resource type="Curve" id="Curve_snow_alpha"]
+_data = [Vector2(0, 0), 0.0, 4.0, 0, 0, Vector2(0.18, 0.9), 0.0, 0.0, 0, 0, Vector2(0.8, 0.8), 0.0, -2.0, 0, 0, Vector2(1, 0), -4.0, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_snow_alpha"]
+curve = SubResource("Curve_snow_alpha")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_snow"]
+emission_shape = 3
+emission_box_extents = Vector3(6.0, 1.5, 6.0)
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(1.0, -1.6, 0.35)
+spread = 18.0
+initial_velocity_min = 6.0
+initial_velocity_max = 10.5
+angular_velocity_min = -120.0
+angular_velocity_max = 120.0
+gravity = Vector3(2.2, -3.5, 0.8)
+scale_min = 0.16
+scale_max = 0.42
+alpha_curve = SubResource("CurveTexture_snow_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 1.6
+turbulence_noise_scale = 2.5
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_snow"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.92, 0.96, 1.0, 0.85)
+albedo_texture = ExtResource("2_snow")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+proximity_fade_enabled = true
+proximity_fade_distance = 0.4
+
+[sub_resource type="QuadMesh" id="QuadMesh_snow"]
+material = SubResource("StandardMaterial3D_snow")
+size = Vector2(0.55, 0.55)
+
+[sub_resource type="Curve" id="Curve_mist_alpha"]
+_data = [Vector2(0, 0), 0.0, 2.2, 0, 0, Vector2(0.3, 0.85), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_mist_alpha"]
+curve = SubResource("Curve_mist_alpha")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mist"]
+emission_shape = 3
+emission_box_extents = Vector3(5.5, 0.25, 5.5)
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(1.0, 0.05, 0.35)
+spread = 22.0
+initial_velocity_min = 2.2
+initial_velocity_max = 4.2
+angular_velocity_min = -25.0
+angular_velocity_max = 25.0
+gravity = Vector3(0.5, 0.08, 0.2)
+damping_min = 0.4
+damping_max = 0.9
+scale_min = 1.8
+scale_max = 3.4
+alpha_curve = SubResource("CurveTexture_mist_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 0.8
+turbulence_noise_scale = 1.8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mist"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.92, 0.96, 1.0, 0.26)
+albedo_texture = ExtResource("3_mist")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+proximity_fade_enabled = true
+proximity_fade_distance = 0.85
+
+[sub_resource type="QuadMesh" id="QuadMesh_mist"]
+material = SubResource("StandardMaterial3D_mist")
+size = Vector2(2.2, 2.2)
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_dust"]
+emission_shape = 3
+emission_box_extents = Vector3(6.0, 3.5, 6.0)
+direction = Vector3(1.0, -0.45, 0.35)
+spread = 12.0
+initial_velocity_min = 9.0
+initial_velocity_max = 15.0
+gravity = Vector3(1.5, -1.2, 0.5)
+scale_min = 0.08
+scale_max = 0.2
+alpha_curve = SubResource("CurveTexture_snow_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 1.2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dust"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.86, 0.94, 1.0, 0.65)
+albedo_texture = ExtResource("4_dust")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="QuadMesh_dust"]
+material = SubResource("StandardMaterial3D_dust")
+size = Vector2(0.3, 0.3)
+
+[node name="IceStormArea" type="Node3D"]
+script = ExtResource("1_area")
+
+[node name="BlizzardSnow" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.5, 0)
+amount = 140
+lifetime = 1.8
+preprocess = 0.25
+visibility_aabb = AABB(-14, -10, -14, 28, 16, 28)
+process_material = SubResource("ParticleProcessMaterial_snow")
+draw_pass_1 = SubResource("QuadMesh_snow")
+
+[node name="GroundColdMist" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
+amount = 48
+lifetime = 2.2
+preprocess = 0.3
+visibility_aabb = AABB(-14, -2, -14, 28, 6, 28)
+process_material = SubResource("ParticleProcessMaterial_mist")
+draw_pass_1 = SubResource("QuadMesh_mist")
+
+[node name="WindIceDust" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.0, 0)
+amount = 80
+lifetime = 1.1
+preprocess = 0.2
+visibility_aabb = AABB(-14, -6, -14, 28, 12, 28)
+process_material = SubResource("ParticleProcessMaterial_dust")
+draw_pass_1 = SubResource("QuadMesh_dust")

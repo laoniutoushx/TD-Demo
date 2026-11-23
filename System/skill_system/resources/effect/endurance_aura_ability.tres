@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/classic_aura_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="7_mod"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"endurance_aura.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_ms_mod"]
+script = ExtResource("7_mod")
+attribute = &"move_speed"
+op = 1
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_as_mod"]
+script = ExtResource("7_mod")
+attribute = &"attack_rate"
+op = 1
+value = 0.30
+
+[sub_resource type="Resource" id="Resource_buff"]
+script = ExtResource("6_bd")
+buff_id = &"endurance_aura_buff"
+group_id = &"endurance_aura"
+title = "耐久光环"
+lifetime_mode = 1
+stacking = 0
+modifiers = Array[ExtResource("7_mod")]([SubResource("Resource_ms_mod"), SubResource("Resource_as_mod")])
+tags = Array[StringName]([&"aura", &"buff"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+aura_kind = 0
+duration = 15.0
+radius = 12.0
+visual_ring_radius = 3.8
+ally_buff = SubResource("Resource_buff")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"active"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 15.1
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"endurance_aura"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"active"

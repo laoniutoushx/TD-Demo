@@ -1,0 +1,56 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/eye_of_the_storm_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="7_am"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"eye_of_the_storm.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_vuln_mod"]
+script = ExtResource("7_am")
+attribute = &"damage_taken_mult"
+op = 1
+value = 0.1
+
+[sub_resource type="Resource" id="Resource_vuln_buff"]
+script = ExtResource("6_bd")
+buff_id = &"eye_of_the_storm_vuln"
+group_id = &"storm_vuln"
+title = "风暴蚀甲"
+icon_path = "thunder_chain"
+lifetime_mode = 0
+duration = 6.0
+stacking = 2
+max_stacks = 5
+modifiers = Array[ExtResource("7_am")]([SubResource("Resource_vuln_mod")])
+tags = Array[StringName]([&"debuff"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+duration = 10.0
+radius = 14.0
+strike_interval = 0.55
+strike_damage = 110.0
+cloud_height = 6.5
+impact_buff = SubResource("Resource_vuln_buff")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 10.2
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"eye_of_the_storm"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

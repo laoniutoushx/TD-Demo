@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/war_stomp_effect.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("5_pr")
+cue_id = &"war_stomp.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_stun"]
+script = ExtResource("6_bd")
+buff_id = &"war_stomp_stun"
+group_id = &"stun"
+title = "践踏眩晕"
+lifetime_mode = 0
+duration = 2.0
+stacking = 1
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+tags = Array[StringName]([&"control", &"stun"])
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_eff")
+windup_duration = 0.35
+total_duration = 1.6
+radius = 9.5
+damage_amount = 220.0
+stun_duration = 2.0
+stun_buff = SubResource("Resource_stun")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"active"
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 1.7
+timeout_target = &"end"
+cues = Array[ExtResource("5_pr")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"war_stomp"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"active"
