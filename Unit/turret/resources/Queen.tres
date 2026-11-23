@@ -10,7 +10,9 @@
 [ext_resource type="Resource" uid="uid://dvxj0t85d6tcp" path="res://System/skill_system/resources/effect/mult_attack.tres" id="7_bdvqh"]
 [ext_resource type="Script" uid="uid://caib52nmgh5qd" path="res://System/buff_system/resources/rate_buff.gd" id="10_sh6cu"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="11_yuua2"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="12_ab"]
+[ext_resource type="Resource" uid="uid://car80fwkedo05" path="res://System/skill_system/resources/effect/recovery_ability.tres" id="12_ab"]
+[ext_resource type="Resource" uid="uid://bom1o5he8ts17" path="res://System/skill_system/resources/heal/peaceful.tres" id="13_peaceful"]
+[ext_resource type="Resource" uid="uid://w7qj0bg1wsuy" path="res://System/skill_system/resources/effect/missing.tres" id="14_missing"]
 
 [sub_resource type="Resource" id="Resource_wqbbn"]
 script = ExtResource("11_yuua2")
@@ -83,4 +85,4 @@ anim_walk = "walk"
 anim_idle = "idle"
 anim_death = "death"
 anim_release = "attack"
-skill_metas = Array[ExtResource("4_pjjkk")]([ExtResource("5_hbqc1"), ExtResource("6_02lla"), ExtResource("7_bdvqh"), SubResource("Resource_bgo2r")])
+skill_metas = Array[ExtResource("4_pjjkk")]([ExtResource("5_hbqc1"), ExtResource("6_02lla"), ExtResource("7_bdvqh"), SubResource("Resource_bgo2r"), ExtResource("13_peaceful"), ExtResource("14_missing")])

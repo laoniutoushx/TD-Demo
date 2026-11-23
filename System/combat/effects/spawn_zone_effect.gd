@@ -6,6 +6,8 @@ extends EffectDefinition
 @export var period: float = 0.5
 @export var on_enter_buff: BuffDefinition = null
 @export var periodic_effects: Array[EffectDefinition] = []
+@export var target_selector: TargetSelector = null
+@export var ownership: CombatTypes.OwnershipMode = CombatTypes.OwnershipMode.WORLD
 @export var max_active_per_owner: int = 0
 
 
@@ -34,7 +36,7 @@ class _SpawnZoneRuntime extends EffectRuntime:
 		var target := ctx.get_target()
 		if is_instance_valid(target) and target is Node3D and (target as Node3D).is_inside_tree():
 			center = (target as Node3D).global_position
-		var zone := _ActiveZone.new(_def, ctx.get_source(), center, ctx.source_snapshot)
+		var zone := _ActiveZone.new(_def, ctx.get_source(), center, ctx.source_snapshot, ctx)
 		ticker.register_zone(zone, _def.max_active_per_owner)
 
 
@@ -44,16 +46,24 @@ class _ActiveZone extends EffectRuntime:
 	var _source_ref: WeakRef
 	var _center: Vector3
 	var _snapshot: Dictionary
+	var _origin_ctx: ExecutionContext
 	var _elapsed: float = 0.0
 	var _period_accum: float = 0.0
 	var _finished: bool = false
+	var _occupants: Dictionary = {}  # unit_id -> CombatTypes.Lease
+	var _active_sustained: Array[Dictionary] = []
 
-	func _init(p_def: SpawnZoneEffect, p_source: Object, p_center: Vector3, p_snapshot: Dictionary) -> void:
+	func _init(p_def: SpawnZoneEffect, p_source: Object, p_center: Vector3, p_snapshot: Dictionary, p_ctx: ExecutionContext = null) -> void:
 		_def = p_def
 		zone_key = "%d:%d" % [p_def.get_instance_id(), p_source.get_instance_id() if is_instance_valid(p_source) else int(p_snapshot.get("source_id", 0))]
 		_source_ref = weakref(p_source) if is_instance_valid(p_source) else null
 		_center = p_center
 		_snapshot = p_snapshot.duplicate()
+		if p_ctx != null:
+			_origin_ctx = p_ctx.derive_for_target(null, p_center, false)
+		else:
+			_origin_ctx = ExecutionContext.create_for_cast(0, 0, p_source, null, p_center)
+			_origin_ctx.source_snapshot = _snapshot.duplicate()
 
 	func is_finished() -> bool:
 		return _finished
@@ -61,45 +71,121 @@ class _ActiveZone extends EffectRuntime:
 	func advance(delta: float) -> void:
 		if _finished or delta <= 0.0:
 			return
+		if _def.ownership == CombatTypes.OwnershipMode.SOURCE_BOUND:
+			var src: Object = _source_ref.get_ref() if _source_ref != null else null
+			var src_alive: bool = is_instance_valid(src) and (not src.has_method(&"is_alive") or bool(src.call(&"is_alive")))
+			if not src_alive:
+				cancel(&"source_lost")
+				return
 		var active_delta := minf(delta, maxf(0.0, _def.duration - _elapsed))
 		_elapsed += active_delta
+		var inside_nodes := _collect_inside_nodes()
+		_sync_occupants(inside_nodes)
 		if _def.period > 0.0:
 			_period_accum += active_delta
 			while _period_accum >= _def.period:
 				_period_accum -= _def.period
-				_tick_zone()
+				_tick_periodic_effects(inside_nodes)
+		for i in range(_active_sustained.size() - 1, -1, -1):
+			var s_entry: Dictionary = _active_sustained[i]
+			var rt: EffectRuntime = s_entry.get("runtime") as EffectRuntime
+			if rt == null or rt.disposed:
+				_active_sustained.remove_at(i)
+				continue
+			s_entry["elapsed"] = float(s_entry.get("elapsed", 0.0)) + active_delta
+			rt.advance(active_delta)
+			if rt.disposed or float(s_entry["elapsed"]) >= float(s_entry.get("max_duration", 10.0)):
+				rt.dispose()
+				_active_sustained.remove_at(i)
 		if _elapsed >= _def.duration:
 			_finished = true
+			_release_all_occupants()
+			_dispose_sustained()
 
 	func cancel(_reason: StringName = &"cancelled") -> void:
 		_finished = true
+		_release_all_occupants()
+		_dispose_sustained()
 
-	func _tick_zone() -> void:
+	func _dispose_sustained() -> void:
+		for s_entry in _active_sustained:
+			var rt: EffectRuntime = s_entry.get("runtime") as EffectRuntime
+			if rt != null and not rt.disposed:
+				rt.dispose()
+		_active_sustained.clear()
+
+	func _resolve_buff_service() -> BuffService:
 		var loop := Engine.get_main_loop()
 		if not (loop is SceneTree):
-			return
-		var src: Object = _source_ref.get_ref() if _source_ref != null else null
-		var radius_sq := _def.radius * _def.radius
-		var buff_svc: BuffService = null
+			return null
 		var sys_util := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
 		if is_instance_valid(sys_util) and is_instance_valid(sys_util.get(&"buff_system")):
-			buff_svc = sys_util.get(&"buff_system").get(&"buff_service") as BuffService
+			return sys_util.get(&"buff_system").get(&"buff_service") as BuffService
+		return null
 
+	func _release_all_occupants() -> void:
+		if _occupants.is_empty():
+			return
+		var should_release: bool = _def.on_enter_buff != null and _def.on_enter_buff.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+		if should_release:
+			var buff_svc := _resolve_buff_service()
+			if buff_svc != null:
+				for lease in _occupants.values():
+					if lease is CombatTypes.Lease and (lease as CombatTypes.Lease).is_valid():
+						buff_svc.release(lease as CombatTypes.Lease)
+		_occupants.clear()
+
+	func _collect_inside_nodes() -> Array:
+		var loop := Engine.get_main_loop()
+		if not (loop is SceneTree):
+			return []
+		var src: Object = _source_ref.get_ref() if _source_ref != null else null
+		var radius_sq := _def.radius * _def.radius
+		var raw_candidates: Array = []
 		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
 			if not is_instance_valid(node) or not (node is Node3D):
 				continue
 			if node.has_method(&"is_alive") and not node.call(&"is_alive"):
 				continue
 			var pos: Vector3 = (node as Node3D).global_position
-			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() > radius_sq:
+			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= radius_sq:
+				raw_candidates.append(node)
+		return _def.target_selector.select(src, raw_candidates) if _def.target_selector != null else raw_candidates
+
+	func _sync_occupants(inside_nodes: Array) -> void:
+		var buff_svc := _resolve_buff_service()
+		var inside_ids: Dictionary = {}
+		for node in inside_nodes:
+			var uid: int = node.get_instance_id()
+			inside_ids[uid] = true
+			if not _occupants.has(uid):
+				var lease: CombatTypes.Lease = null
+				if _def.on_enter_buff != null and buff_svc != null:
+					lease = buff_svc.acquire(_def.on_enter_buff, self, node, _snapshot)
+				_occupants[uid] = lease
+		var should_release_on_exit: bool = _def.on_enter_buff != null and _def.on_enter_buff.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+		for uid in _occupants.keys():
+			if not inside_ids.has(uid):
+				var old_lease: Variant = _occupants[uid]
+				if should_release_on_exit and buff_svc != null and old_lease is CombatTypes.Lease and (old_lease as CombatTypes.Lease).is_valid():
+					buff_svc.release(old_lease as CombatTypes.Lease)
+				_occupants.erase(uid)
+
+	func _tick_periodic_effects(inside_nodes: Array) -> void:
+		if _def.periodic_effects.is_empty():
+			return
+		var src: Object = _source_ref.get_ref() if _source_ref != null else null
+		for node in inside_nodes:
+			if not is_instance_valid(node):
 				continue
-			if _def.on_enter_buff != null and buff_svc != null:
-				buff_svc.acquire(_def.on_enter_buff, src if is_instance_valid(src) else self, node)
 			for eff in _def.periodic_effects:
 				if eff is EffectDefinition:
-					var sub_ctx := ExecutionContext.create_for_cast(0, 0, src if is_instance_valid(src) else null, node, _center)
-					sub_ctx.source_snapshot = _snapshot.duplicate()
+					var sub_ctx := _origin_ctx.derive_for_target(node, _center, true)
 					var rt := (eff as EffectDefinition).create_runtime(sub_ctx)
 					if rt != null:
 						rt.start(sub_ctx)
-						rt.dispose()
+						if rt.is_sustained():
+							var max_dur: float = float(eff.get(&"duration")) if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0 else 10.0
+							_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})
+						else:
+							rt.dispose()

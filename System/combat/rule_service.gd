@@ -11,6 +11,9 @@ var _wave_counts: Dictionary = {}      # counter_key -> int (persists across equ
 var _hit_counts: Dictionary = {}       # counter_key -> int
 var _cooldowns: Dictionary = {}        # counter_key -> float
 var _custom_actions: Dictionary = {}   # lease_id -> Callable (optional test/script hook)
+var presentation_port: PresentationPort = null
+var _active_sustained: Array[Dictionary] = []  # [{runtime: EffectRuntime, elapsed: float, max_duration: float}]
+var _active_rule_cues: Array[Dictionary] = []  # [{handle: Dictionary, remaining: float}]
 
 
 func register_rule(
@@ -75,6 +78,24 @@ func advance(delta: float) -> void:
 			_cooldowns.erase(key)
 		else:
 			_cooldowns[key] = remaining
+	for i in range(_active_sustained.size() - 1, -1, -1):
+		var entry: Dictionary = _active_sustained[i]
+		var rt: EffectRuntime = entry.get("runtime") as EffectRuntime
+		if rt == null or rt.disposed:
+			_active_sustained.remove_at(i)
+			continue
+		entry["elapsed"] = float(entry.get("elapsed", 0.0)) + delta
+		rt.advance(delta)
+		if rt.disposed or float(entry["elapsed"]) >= float(entry.get("max_duration", 10.0)):
+			rt.dispose()
+			_active_sustained.remove_at(i)
+	for i in range(_active_rule_cues.size() - 1, -1, -1):
+		var cue_entry: Dictionary = _active_rule_cues[i]
+		cue_entry["remaining"] = float(cue_entry.get("remaining", 0.0)) - delta
+		if float(cue_entry["remaining"]) <= 0.0:
+			if presentation_port != null:
+				presentation_port.stop(cue_entry.get("handle", {}), &"rule_cue_timeout")
+			_active_rule_cues.remove_at(i)
 
 
 func reset_wave_counters() -> void:
@@ -124,7 +145,7 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 				continue
 
 		var root_id: String = payload.root_id if not payload.root_id.is_empty() else "%s:%d" % [String(payload.event_name), lid]
-		var subscription: StringName = def.merge_group if def.merge_group != &"" else (def.rule_id if def.rule_id != &"" else StringName("rule_%d" % lid))
+		var subscription: StringName = def.merge_group if def.merge_group != &"" else StringName("%s#%d" % [String(def.rule_id) if def.rule_id != &"" else "rule", lid])
 		var next_depth: int = payload.depth + 1
 
 		var action := Callable(self, &"_execute_entry").bind(lid, ckey, def, owner, payload)
@@ -186,15 +207,31 @@ func _execute_entry(lid: int, ckey: String, def: TriggerRuleDefinition, owner: O
 
 	var exec_source: Object = owner if is_instance_valid(owner) else payload.source
 	var exec_target: Object = payload.target
+	var exec_ctx: ExecutionContext = null
+	if not def.effects.is_empty() or not def.cues.is_empty():
+		exec_ctx = ExecutionContext.from_event_payload(payload, exec_source, exec_target)
+
+	if not def.cues.is_empty() and presentation_port != null:
+		for cue in def.cues:
+			if cue is PresentationDefinition:
+				var c := cue as PresentationDefinition
+				var h := presentation_port.emit(c, exec_ctx)
+				if not h.is_empty():
+					var default_dur: float = 1.2 if c.end_mode == CombatTypes.CueEndMode.ON_STOP else 0.25
+					var dur: float = float(c.bindings.get(&"duration", default_dur))
+					_active_rule_cues.append({"handle": h, "remaining": maxf(0.05, dur)})
+
 	if not def.effects.is_empty():
-		var exec_ctx := ExecutionContext.create_for_cast(0, 0, exec_source, exec_target)
-		exec_ctx.source_snapshot["event_payload"] = payload
 		for eff in def.effects:
 			if eff is EffectDefinition:
 				var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
 				if rt != null:
 					rt.start(exec_ctx)
-					rt.dispose()
+					if rt.has_method(&"is_sustained") and bool(rt.call(&"is_sustained")):
+						var max_dur: float = float(eff.get(&"duration")) if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0 else 10.0
+						_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})
+					else:
+						rt.dispose()
 
 	if _custom_actions.has(lid):
 		var cb: Callable = _custom_actions[lid]
@@ -205,6 +242,15 @@ func _execute_entry(lid: int, ckey: String, def: TriggerRuleDefinition, owner: O
 
 
 func clear() -> void:
+	for cue_entry in _active_rule_cues:
+		if presentation_port != null:
+			presentation_port.stop(cue_entry.get("handle", {}), &"rule_clear")
+	_active_rule_cues.clear()
+	for entry in _active_sustained:
+		var rt: EffectRuntime = entry.get("runtime") as EffectRuntime
+		if rt != null and not rt.disposed:
+			rt.dispose()
+	_active_sustained.clear()
 	_entries.clear()
 	_by_event.clear()
 	_wave_counts.clear()

@@ -1,10 +1,11 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://bgqdkck84hrjy"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/scream_pain_effect.gd" id="4_eff"]
-[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://bx7yoqfi8os34" path="res://System/combat/effects/scream_pain_effect.gd" id="4_eff"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="5_svi4c"]
 
 [sub_resource type="Resource" id="Resource_cue"]
 script = ExtResource("5_pr")

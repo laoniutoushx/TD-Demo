@@ -1,23 +1,27 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=11 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://drwp6udyrniqq"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_abe"]
-[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_bd"]
-[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="6_amd"]
-[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="7_pr"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://oj0twq4bksbj" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_abe"]
+[ext_resource type="Script" uid="uid://df5y8cp61htjc" path="res://System/combat/buff_definition.gd" id="5_bd"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="6_amd"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="7_c4pp3"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="7_pr"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("7_pr")
+cue_id = &"rage_power.cast"
+anim_semantic = &"cast"
 
 [sub_resource type="Resource" id="Resource_atk"]
 script = ExtResource("6_amd")
 attribute = &"attack_value"
 op = 1
-value = 1.0
 
 [sub_resource type="Resource" id="Resource_spd"]
 script = ExtResource("6_amd")
 attribute = &"attack_rate"
-op = 2
 value = 2.0
 
 [sub_resource type="Resource" id="Resource_buff"]
@@ -25,18 +29,11 @@ script = ExtResource("5_bd")
 buff_id = &"rage_power"
 group_id = &"rage_power"
 modifiers = Array[ExtResource("6_amd")]([SubResource("Resource_atk"), SubResource("Resource_spd")])
-lifetime_mode = 0
 duration = 5.0
-stacking = 0
 
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_abe")
 buff_definition = SubResource("Resource_buff")
-
-[sub_resource type="Resource" id="Resource_cue"]
-script = ExtResource("7_pr")
-cue_id = &"rage_power.cast"
-anim_semantic = &"cast"
 
 [sub_resource type="Resource" id="Resource_phase"]
 script = ExtResource("2_ph")

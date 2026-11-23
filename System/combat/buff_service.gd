@@ -8,6 +8,7 @@ signal periodic_triggered(target: Object, definition: BuffDefinition, context: D
 
 var attribute_service: AttributeService
 var control_service: ControlService
+var presentation_port: PresentationPort = null
 
 var _next_lease_id: int = 1
 var _generations: Dictionary = {}       # lease_id -> generation
@@ -17,6 +18,7 @@ var _targets: Dictionary = {}           # target_id -> WeakRef
 var _hooked_targets: Dictionary = {}    # target_id -> true
 var _source_leases: Dictionary = {}     # source_id -> Dictionary(lease_id -> true)
 var _hooked_sources: Dictionary = {}    # source_id -> true
+var _active_sustained: Array[Dictionary] = []
 
 
 func _init(attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -> void:
@@ -26,6 +28,10 @@ func _init(attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -
 
 func acquire(definition: BuffDefinition, source_token: Variant, target: Object, context: Dictionary = {}) -> CombatTypes.Lease:
 	if definition == null or not is_instance_valid(target):
+		return CombatTypes.Lease.invalid(&"buff")
+	var diag := CombatCompiler.validate_buff(definition)
+	if not diag.is_ok():
+		push_error("Invalid BuffDefinition '%s': %s" % [String(definition.buff_id), str(diag.errors)])
 		return CombatTypes.Lease.invalid(&"buff")
 	if target.has_method(&"is_alive") and not target.call(&"is_alive"):
 		return CombatTypes.Lease.invalid(&"buff")
@@ -41,6 +47,12 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 	if not _groups.has(target_id):
 		_groups[target_id] = {}
 	var target_groups: Dictionary = _groups[target_id]
+
+	if target_groups.has(group_key) and int(target_groups[group_key]["stacking"]) != int(definition.stacking):
+		push_error("Conflicting StackingPolicy on Buff group '%s': existing=%s incoming=%s" % [
+			String(group_key), str(target_groups[group_key]["stacking"]), str(definition.stacking)
+		])
+		return CombatTypes.Lease.invalid(&"buff")
 
 	# Idempotent per (target, group_key, source_key) for non-stacking/non-independent policies.
 	if definition.stacking != CombatTypes.StackingPolicy.INDEPENDENT and definition.stacking != CombatTypes.StackingPolicy.STACK and target_groups.has(group_key):
@@ -67,6 +79,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 						if definition.stacking == CombatTypes.StackingPolicy.REFRESH:
 							var p_old_def: BuffDefinition = primary.get("definition") as BuffDefinition
 							primary["definition"] = definition
+							primary["context"] = context.duplicate()
+							primary["source_ref"] = existing.get("source_ref")
 							grp["definition"] = definition
 							if _definition_effects_differ(p_old_def, definition):
 								_reapply_entry_effects(primary, target, group_key, definition)
@@ -93,13 +107,22 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 				primary_entry["remaining"] = maxf(float(primary_entry["remaining"]), definition.duration)
 			else:
 				primary_entry["remaining"] = definition.duration
+		var new_src_ref: Variant = weakref(source_token) if (source_token is Object and is_instance_valid(source_token)) else null
+		if definition.stacking == CombatTypes.StackingPolicy.REFRESH:
+			var p_old_def: BuffDefinition = primary_entry.get("definition") as BuffDefinition
+			primary_entry["definition"] = definition
+			primary_entry["context"] = context.duplicate()
+			primary_entry["source_ref"] = new_src_ref
+			group["definition"] = definition
+			if _definition_effects_differ(p_old_def, definition):
+				_reapply_entry_effects(primary_entry, target, group_key, definition)
 		var new_lid: int = _alloc_lease_id()
 		var new_gen: int = _generations[new_lid]
 		_leases[new_lid] = {
 			"target_id": target_id,
 			"group_key": group_key,
 			"source_key": source_key,
-			"source_ref": weakref(source_token) if (source_token is Object and is_instance_valid(source_token)) else null,
+			"source_ref": new_src_ref,
 			"generation": new_gen,
 			"definition": definition,
 			"context": context.duplicate(),
@@ -149,6 +172,16 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		if c_lease.is_valid():
 			ctrl_leases.append(c_lease)
 
+	var cue_handles: Array = []
+	var port := _resolve_presentation_port()
+	if port != null and not definition.cues.is_empty():
+		var cue_ctx := ExecutionContext.create_for_cast(0, 0, target, target)
+		for cue in definition.cues:
+			if cue is PresentationDefinition:
+				var h: Dictionary = port.emit(cue as PresentationDefinition, cue_ctx)
+				if not h.is_empty():
+					cue_handles.append(h)
+
 	_leases[lid] = {
 		"target_id": target_id,
 		"group_key": group_key,
@@ -161,6 +194,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		"period_accum": 0.0,
 		"attr_leases": attr_leases,
 		"ctrl_leases": ctrl_leases,
+		"cue_handles": cue_handles,
 		"is_alias": false,
 		"primary_lid": lid,
 	}
@@ -239,12 +273,34 @@ func advance(delta: float) -> void:
 		if _leases.has(lid):
 			_remove_lease_entry(lid)
 
+	for i in range(_active_sustained.size() - 1, -1, -1):
+		var s_entry: Dictionary = _active_sustained[i]
+		var rt: EffectRuntime = s_entry.get("runtime") as EffectRuntime
+		if rt == null or rt.disposed:
+			_active_sustained.remove_at(i)
+			continue
+		s_entry["elapsed"] = float(s_entry.get("elapsed", 0.0)) + delta
+		rt.advance(delta)
+		if rt.disposed or float(s_entry["elapsed"]) >= float(s_entry.get("max_duration", 10.0)):
+			rt.dispose()
+			_active_sustained.remove_at(i)
+
 
 func _execute_periodic_effects(target: Object, def: BuffDefinition, entry: Dictionary) -> void:
 	var s_ref: Variant = entry.get("source_ref")
 	var source: Object = (s_ref as WeakRef).get_ref() if s_ref is WeakRef else null
-	var exec_ctx := ExecutionContext.create_for_cast(0, 0, source if is_instance_valid(source) else null, target)
 	var saved_ctx: Dictionary = entry.get("context", {})
+	var payload: CombatEventPayload = saved_ctx.get("event_payload") as CombatEventPayload
+	var exec_ctx: ExecutionContext = null
+	if payload != null:
+		exec_ctx = ExecutionContext.from_event_payload(payload, source if is_instance_valid(source) else null, target)
+	else:
+		var sid: int = int(saved_ctx.get("session_id", 0))
+		var cid: int = int(saved_ctx.get("cast_id", 0))
+		exec_ctx = ExecutionContext.create_for_cast(sid, cid, source if is_instance_valid(source) else null, target)
+		exec_ctx.root_event_id = str(saved_ctx.get("root_event_id", ""))
+		exec_ctx.parent_event_id = int(saved_ctx.get("parent_event_id", 0))
+		exec_ctx.proc_depth = int(saved_ctx.get("proc_depth", 0))
 	if not saved_ctx.is_empty():
 		for k in saved_ctx.keys():
 			exec_ctx.source_snapshot[k] = saved_ctx[k]
@@ -253,7 +309,11 @@ func _execute_periodic_effects(target: Object, def: BuffDefinition, entry: Dicti
 			var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
 			if rt != null:
 				rt.start(exec_ctx)
-				rt.dispose()
+				if rt.has_method(&"is_sustained") and bool(rt.call(&"is_sustained")):
+					var max_dur: float = float(eff.get(&"duration")) if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0 else 10.0
+					_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})
+				else:
+					rt.dispose()
 
 
 func has_active_group(target: Object, group_key: StringName) -> bool:
@@ -360,7 +420,39 @@ func clear_target(target_id: int) -> void:
 	_hooked_targets.erase(target_id)
 
 
+func _resolve_presentation_port() -> PresentationPort:
+	if presentation_port != null:
+		return presentation_port
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var sys_util := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
+		if is_instance_valid(sys_util):
+			var skill_sys: Variant = sys_util.get(&"skill_system")
+			if is_instance_valid(skill_sys):
+				return skill_sys.get(&"presentation_port") as PresentationPort
+	return null
+
+
+func _stop_entry_cues(entry: Dictionary, reason: StringName = &"buff_removed") -> void:
+	var handles: Array = entry.get("cue_handles", [])
+	if handles.is_empty():
+		return
+	var port := _resolve_presentation_port()
+	if port != null:
+		for h in handles:
+			if h is Dictionary and not (h as Dictionary).is_empty():
+				port.stop(h as Dictionary, reason)
+	handles.clear()
+
+
 func clear_all() -> void:
+	for entry in _leases.values():
+		_stop_entry_cues(entry, &"buff_clear")
+	for s_entry in _active_sustained:
+		var rt: EffectRuntime = s_entry.get("runtime") as EffectRuntime
+		if rt != null and not rt.disposed:
+			rt.dispose()
+	_active_sustained.clear()
 	_leases.clear()
 	_groups.clear()
 	_targets.clear()
@@ -380,6 +472,7 @@ func _remove_lease_entry(lid: int) -> void:
 	var def: BuffDefinition = entry["definition"]
 	_leases.erase(lid)
 
+	_stop_entry_cues(entry, &"buff_removed")
 	for a_lease in entry["attr_leases"]:
 		attribute_service.release(a_lease)
 	for c_lease in entry["ctrl_leases"]:

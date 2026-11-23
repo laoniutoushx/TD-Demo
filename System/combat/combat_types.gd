@@ -32,6 +32,11 @@ enum CueEndMode {
 	FADE,
 }
 
+enum OwnershipMode {
+	WORLD,
+	SOURCE_BOUND,
+}
+
 class Lease extends RefCounted:
 	var id: int = 0
 	var generation: int = 0

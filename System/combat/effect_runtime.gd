@@ -16,5 +16,9 @@ func cancel(_reason: StringName) -> void:
 	pass
 
 
+func is_sustained() -> bool:
+	return false
+
+
 func dispose() -> void:
 	disposed = true

@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_i32qe"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_55irh"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/rage_power_ability.tres" id="3_ab"]
+[ext_resource type="Resource" uid="uid://drwp6udyrniqq" path="res://System/skill_system/resources/effect/rage_power_ability.tres" id="3_ab"]
 [ext_resource type="Script" uid="uid://dhf7xdpvnn7gv" path="res://System/buff_system/resources/power_buff.gd" id="3_smy4v"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="4_qk5ba"]
 

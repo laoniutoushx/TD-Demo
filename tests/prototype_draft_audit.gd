@@ -32,22 +32,22 @@ func _run() -> void:
 	draft.rerolls_remaining = 1
 	passed = draft.reroll(3).is_empty() and draft.current_offer.size() == 7 and draft.rerolls_remaining == 1 and passed
 	var base_attack: float = tower.attack_value
-	passed = draft.apply_card(cards[&"repeater_calibration"], ctx) and passed
+	passed = draft.apply_card(cards[&"repeater_calibration"], ctx, null, null, true) and passed
 	var later_tower = main.unit_system.create_unit(tower_def, 0)
 	level.turret_manager.add_child(later_tower)
 	ctx.register_unit(later_tower)
 	passed = is_equal_approx(tower.attack_value, base_attack * 1.15) and is_equal_approx(later_tower.attack_value, base_attack * 1.15) and passed
 	later_tower.do_logical_death("sold")
 	passed = is_equal_approx(later_tower.attack_value, base_attack) and passed
-	passed = draft.apply_card(cards[&"fox_command"], ctx, null, level.builder) and passed
+	passed = draft.apply_card(cards[&"fox_command"], ctx, null, level.builder, true) and passed
 	var rate: float = tower.attack_rate
 	var multiplier: float = tower.damage_dealt_mult
-	passed = draft.apply_card(cards[&"sandbox_unlock_fox"], ctx, null, level.builder) and passed
+	passed = draft.apply_card(cards[&"sandbox_unlock_fox"], ctx, null, level.builder, true) and passed
 	var has_granted_tower := false
 	for skill in level.builder.skill_map.values():
 		if skill.skill_meta_res.building_res == cards[&"sandbox_unlock_fox"].grant_tower_resource:
 			has_granted_tower = true
-	passed = has_granted_tower and not draft.apply_card(cards[&"sandbox_unlock_fox"], ctx, null, level.builder) and passed
+	passed = has_granted_tower and not draft.apply_card(cards[&"sandbox_unlock_fox"], ctx, null, level.builder, true) and passed
 	var gear = cards[&"sandbox_gear_overclock"]
 	draft.current_offer.assign([gear])
 	level.draft_overlay.open_draft(level)
@@ -63,13 +63,15 @@ func _run() -> void:
 	level.draft_overlay._on_target_selected({tower.get_instance_id(): tower}, Vector3.ZERO, 0)
 	passed = not level.draft_overlay.visible and draft.taken_card_ids.has(gear.card_id) and passed
 	passed = is_equal_approx(tower.attack_rate, rate * 1.25) and tower.item_map.has(String(gear.card_id)) and passed
-	passed = draft.apply_card(cards[&"sandbox_unit_amplify"], ctx, tower) and passed
+	passed = draft.apply_card(cards[&"sandbox_unit_amplify"], ctx, tower, null, true) and passed
 	passed = is_equal_approx(tower.damage_dealt_mult, multiplier * 1.3) and passed
-	passed = draft.apply_card(cards[&"sandbox_rapid_emblem"], ctx) and passed
+	passed = draft.apply_card(cards[&"sandbox_rapid_emblem"], ctx, null, null, true) and passed
 	passed = is_equal_approx(tower.attack_rate, rate * 1.45) and passed
 	main.item_system.remove_item_from_inventory(tower.item_map[String(gear.card_id)])
 	passed = is_equal_approx(tower.attack_rate, rate * 1.2) and not tower.item_map.has(String(gear.card_id)) and passed
-	passed = draft.apply_card(cards[&"sandbox_shell_bounty"], ctx) and passed
+	# Empty offer must reject unoffered card submission by default (#19)
+	passed = not draft.apply_card(cards[&"sandbox_shell_bounty"], ctx) and passed
+	passed = draft.apply_card(cards[&"sandbox_shell_bounty"], ctx, null, null, true) and passed
 	var balance: int = main.player_controller.money
 	var context_script = load("res://System/damage_system/damage_ctx.gd")
 	var fixture = load("res://Unit/enemy/resources/prototype_shell_guard.tres")

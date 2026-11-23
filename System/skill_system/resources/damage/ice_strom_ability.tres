@@ -1,15 +1,33 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://cj3u4xs13q8oi"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/meteor_barrage_effect.gd" id="4_eff"]
-[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://c404e6bo62aq8" path="res://System/combat/effects/meteor_barrage_effect.gd" id="4_eff"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" uid="uid://df5y8cp61htjc" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="7_am"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="7_xaj4j"]
 
 [sub_resource type="Resource" id="Resource_cue"]
 script = ExtResource("5_pr")
 cue_id = &"ice_strom.cast"
 anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_slow_mod"]
+script = ExtResource("7_am")
+value = 0.5
+
+[sub_resource type="Resource" id="Resource_slow_buff"]
+script = ExtResource("6_bd")
+buff_id = &"ice_storm_slow"
+group_id = &"move_slow"
+title = "降低移动速度"
+icon_path = "ice_storm"
+modifiers = Array[ExtResource("7_am")]([SubResource("Resource_slow_mod")])
+duration = 3.5
+stacking = 3
+tags = Array[StringName]([&"slow"])
 
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_eff")
@@ -20,8 +38,17 @@ audio_impact = "魔法 魔术 冰 冲击_ 大的 炮弹_ 危险冰块_ 碎片_ �
 audio_impact_vol = 1.0
 trauma = 0.15
 spawn_burn_decal = false
-apply_slow_from_skill = true
 impact_only_first_audio = true
+fall_duration = 0.68
+fall_exponent = 1.75
+fall_slant_angle_deg = 16.0
+slant_jitter_deg = 3.5
+height_jitter = 3.5
+stagger_max_delay = 0.22
+scale_random_range = Vector2(0.75, 1.3)
+spin_speed_range = Vector2(240, 540)
+impact_buff = SubResource("Resource_slow_buff")
+area_vfx_name = "ice_storm_area"
 
 [sub_resource type="Resource" id="Resource_phase"]
 script = ExtResource("2_ph")

@@ -3,6 +3,7 @@ extends EffectDefinition
 
 @export var buff_definition: BuffDefinition
 @export var persist_after_phase: bool = false
+@export var target_selector: TargetSelector = null
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -36,6 +37,10 @@ class _AcquireBuffRuntime extends EffectRuntime:
 		if not is_instance_valid(target):
 			return
 		var src := ctx.get_source()
+		if _def.target_selector != null:
+			var selected := _def.target_selector.select(src, [target])
+			if selected.is_empty():
+				return
 		_lease = svc.acquire(_def.buff_definition, src if is_instance_valid(src) else self, target, ctx.source_snapshot)
 
 	func dispose() -> void:

@@ -1,10 +1,23 @@
 [gd_resource type="Resource" script_class="SkillMetaResource" format=3 uid="uid://dxomy0eusald8"]
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_4m8vg"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="1_rx8so"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_3erva"]
 [ext_resource type="Resource" uid="uid://c1nbjvx2fkv24" path="res://System/buff_system/resources/bounce_ack.tres" id="3_4m8vg"]
-[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="4_mb"]
-[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="5_amd"]
+[ext_resource type="Script" uid="uid://bn005uldm7d18" path="res://System/combat/trigger_rule_definition.gd" id="4_dekx2"]
+[ext_resource type="Script" uid="uid://bhgsnkloed4p2" path="res://System/combat/modifier_bundle.gd" id="4_mb"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="5_amd"]
+
+[sub_resource type="Resource" id="Resource_mod1"]
+script = ExtResource("5_amd")
+attribute = &"bounce_times"
+op = 0
+value = 2.0
+
+[sub_resource type="Resource" id="Resource_bundle1"]
+script = ExtResource("4_mb")
+bundle_id = &"bounce_attack_lv1"
+stat_modifiers = Array[ExtResource("5_amd")]([SubResource("Resource_mod1")])
 
 [sub_resource type="Resource" id="Resource_mod2"]
 script = ExtResource("5_amd")
@@ -25,7 +38,6 @@ desc = "弹跳攻击"
 icon_path = "bounce_attack"
 level = 2
 level_limit = 3
-init_release = false
 value = 2.0
 release_type = 32
 target_type = 8
@@ -52,7 +64,6 @@ desc = "弹跳攻击"
 icon_path = "bounce_attack"
 level = 3
 level_limit = 6
-init_release = false
 value = 3.0
 release_type = 32
 target_type = 8
@@ -60,24 +71,12 @@ effect_type = 8
 skill_buff_config = Array[ExtResource("2_3erva")]([ExtResource("3_4m8vg")])
 modifier_bundle = SubResource("Resource_bundle3")
 
-[sub_resource type="Resource" id="Resource_mod1"]
-script = ExtResource("5_amd")
-attribute = &"bounce_times"
-op = 0
-value = 2.0
-
-[sub_resource type="Resource" id="Resource_bundle1"]
-script = ExtResource("4_mb")
-bundle_id = &"bounce_attack_lv1"
-stat_modifiers = Array[ExtResource("5_amd")]([SubResource("Resource_mod1")])
-
 [resource]
 script = ExtResource("1_4m8vg")
 code = "bounce_attack"
 title = "弹跳攻击"
 desc = "弹跳攻击"
 icon_path = "bounce_attack"
-init_release = false
 value = 2.0
 release_type = 32
 target_type = 8

@@ -28,8 +28,10 @@ func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
 	elif unit_resource is TurretResource:
 		unit_instance.base_shell_damage_mult = unit_resource.shell_damage_multiplier
 		unit_instance.shell_damage_mult = unit_resource.shell_damage_multiplier
-	if not unit_resource.synergy_tags.is_empty():
-		unit_instance.synergy_tags = unit_resource.synergy_tags.duplicate()
+	unit_instance.synergy_tags = unit_resource.synergy_tags.duplicate()
+	unit_instance.skill_metas = unit_resource.skill_metas.duplicate()
+	if unit_resource.get(&"item_metas") is Array and unit_instance.get(&"item_metas") is Array:
+		unit_instance.item_metas = unit_resource.item_metas.duplicate()
 
 	# player
 	unit_instance.player_group = player_idx

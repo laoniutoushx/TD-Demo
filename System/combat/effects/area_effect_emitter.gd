@@ -166,6 +166,8 @@ class _AreaEmitterRuntime extends EffectRuntime:
 				var dmg := float(_ctx.source_snapshot.get("base_damage", 0.0))
 				var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
 				var dmg_ctx: Variant = dmg_ctx_cls.new(_ctx.get_source(), target, dmg)
+				dmg_ctx.is_secondary = true
+				_ctx.apply_lineage_to_damage(dmg_ctx)
 				target.call(&"take_damage", dmg_ctx)
 
 		var buff_svc := _get_buff_service()

@@ -85,23 +85,55 @@ func reroll(count: int = 3, deployed_tower_types: Dictionary = {}) -> Array[Tact
 	return next_offer
 
 
+func _collect_deployed_tower_types(battle_ctx) -> Dictionary:
+	var types: Dictionary = {}
+	if battle_ctx != null and battle_ctx.has_method(&"get_active_allies"):
+		for u in battle_ctx.call(&"get_active_allies"):
+			if is_instance_valid(u):
+				var clz: Variant = u.get(&"clazz")
+				if clz != null and clz.get(&"clz_name") != null:
+					types[StringName(str(clz.get(&"clz_name")))] = true
+	return types
+
+
+func _is_valid_ally_target(unit: Object) -> bool:
+	if not is_instance_valid(unit):
+		return false
+	if unit.has_method(&"is_alive") and not unit.call(&"is_alive"):
+		return false
+	var pg: Variant = unit.get(&"player_group")
+	if pg != null and int(pg) != 0:
+		return false
+	return true
+
+
+func _get_sos() -> Object:
+	var loop := Engine.get_main_loop()
+	return (loop as SceneTree).root.get_node_or_null(^"SOS") if loop is SceneTree else null
+
+
 func apply_card(
 	card: TacticalCardDefinition,
 	battle_ctx,
 	target_unit: Object = null,
-	builder_unit: Object = null
+	builder_unit: Object = null,
+	allow_unoffered: bool = false
 ) -> bool:
 	if card == null or battle_ctx == null:
 		return false
-	if card.unique_per_run and taken_card_ids.has(card.card_id):
+	if not allow_unoffered and not current_offer.has(card):
+		return false
+	if not is_card_eligible(card, _collect_deployed_tower_types(battle_ctx)):
 		return false
 
 	if card.immediate_feathers > 0:
-		if not current_offer.has(card) or not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.player_controller):
+		var sos := _get_sos()
+		var main_node: Object = sos.get(&"main") if is_instance_valid(sos) else null
+		var player: Object = main_node.get(&"player_controller") if is_instance_valid(main_node) else null
+		if not current_offer.has(card) or not is_instance_valid(player):
 			return false
 		current_offer.clear()
-		var player := SOS.main.player_controller
-		player.set_money(player, player.money + card.immediate_feathers)
+		player.call(&"set_money", player, int(player.get(&"money")) + card.immediate_feathers)
 		card_applied.emit(card, null)
 		return true
 
@@ -109,25 +141,28 @@ func apply_card(
 	match card.card_scope:
 		TacticalCardDefinition.CardScope.GRANT_TOWER:
 			var builder: Object = builder_unit if is_instance_valid(builder_unit) else target_unit
-			if is_instance_valid(builder) and card.grant_tower_resource != null:
+			if _is_valid_ally_target(builder) and card.grant_tower_resource != null:
 				var skill_sys := _get_skill_system()
 				if skill_sys != null and skill_sys.has_method(&"grant_build_tower"):
 					ok = skill_sys.call(&"grant_build_tower", builder, card.grant_tower_resource) != null
 		TacticalCardDefinition.CardScope.COMMAND_SKILL:
 			var holder: Object = target_unit if is_instance_valid(target_unit) else builder_unit
-			if is_instance_valid(holder) and card.grant_skill_meta != null:
+			if _is_valid_ally_target(holder) and card.grant_skill_meta != null:
 				var skill_sys := _get_skill_system()
 				if skill_sys != null and skill_sys.has_method(&"grant_skill"):
 					ok = skill_sys.call(&"grant_skill", holder, card.grant_skill_meta) != null
 		TacticalCardDefinition.CardScope.TARGET_UNIT:
-			if is_instance_valid(target_unit) and card.bundle != null:
-				var scope: CombatTypes.LeaseScope = battle_ctx.apply_bundle(
-					card.bundle, target_unit, "card:%s:%d" % [String(card.card_id), target_unit.get_instance_id()]
-				)
-				battle_ctx.track_persistent_scope(scope)
+			if _is_valid_ally_target(target_unit) and card.bundle != null:
+				if battle_ctx.has_method(&"apply_unit_bundle"):
+					battle_ctx.call(&"apply_unit_bundle", card.bundle, target_unit, "card:%s" % String(card.card_id))
+				else:
+					var scope: CombatTypes.LeaseScope = battle_ctx.apply_bundle(
+						card.bundle, target_unit, "card:%s:%d" % [String(card.card_id), target_unit.get_instance_id()]
+					)
+					battle_ctx.track_persistent_scope(scope)
 				ok = true
 		TacticalCardDefinition.CardScope.EQUIPMENT:
-			if is_instance_valid(target_unit):
+			if _is_valid_ally_target(target_unit) and target_unit is BaseUnit and (target_unit as Node).is_inside_tree():
 				var item_res: ItemResource = card.grant_item_resource as ItemResource
 				if item_res == null and card.bundle != null:
 					item_res = ItemResource.new()
@@ -137,14 +172,8 @@ func apply_card(
 					item_res.icon_path = card.icon_path
 					item_res.modifier_bundle = card.bundle
 				var item_sys := _get_item_system()
-				if item_res != null and item_sys != null and target_unit is BaseUnit and (target_unit as Node).is_inside_tree():
+				if item_res != null and item_sys != null:
 					ok = item_sys.call(&"grant_item", target_unit, item_res) != null
-				elif card.bundle != null:
-					var eq_scope: CombatTypes.LeaseScope = battle_ctx.apply_bundle(
-						card.bundle, target_unit, "equip:%s:%d" % [String(card.card_id), target_unit.get_instance_id()]
-					)
-					battle_ctx.track_persistent_scope(eq_scope)
-					ok = true
 		TacticalCardDefinition.CardScope.TOWER_TYPE, TacticalCardDefinition.CardScope.GLOBAL_RULE:
 			var tower_type := card.affected_tower_type
 			if card.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE or tower_type != &"":

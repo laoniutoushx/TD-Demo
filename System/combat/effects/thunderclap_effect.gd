@@ -14,7 +14,6 @@ class _ThunderclapRuntime extends EffectRuntime:
 			return
 		var loop := Engine.get_main_loop()
 		var sys_util: Object = (loop as SceneTree).root.get_node_or_null(^"SystemUtil") if loop is SceneTree else null
-		var common_util: Object = (loop as SceneTree).root.get_node_or_null(^"CommonUtil") if loop is SceneTree else null
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
 
@@ -23,13 +22,8 @@ class _ThunderclapRuntime extends EffectRuntime:
 			target_unit.add_child(vfx)
 			if vfx.has_method("play"):
 				vfx.call("play", target_unit.global_position)
-			var vfx_ref: WeakRef = weakref(vfx)
-			(loop as SceneTree).create_timer(2.0).timeout.connect(func() -> void:
-				var v := vfx_ref.get_ref() as Node3D
-				if is_instance_valid(v) and is_instance_valid(vfx_sys):
-					vfx_sys.call(&"recycle_vfx", v)
-			)
-		if is_instance_valid(common_util):
-			common_util.call(&"play_audio", target_unit, "爆炸电类击中－mcx20070509_爱给网_aigei_com", 0.8)
+			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
+				vfx_sys.call(&"schedule_recycle", vfx, 2.0)
+		CommonUtil.play_audio(target_unit, "爆炸电类击中－mcx20070509_爱给网_aigei_com", 0.8)
 		if is_instance_valid(dmg_sys):
 			dmg_sys.call(&"skill_damage", skill, source_unit, target_unit)

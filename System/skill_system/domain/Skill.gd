@@ -205,8 +205,9 @@ func _on_unit_level_up(unit: BaseUnit, unit_level: int) -> void:
 
             var next_level_skill_res: SkillMetaResource = skill_meta_res.skill_level_config[level - 1]
             if next_level_skill_res and level < max_level and unit_level >= next_level_skill_res.level_limit:
-                # 刷新技能属性数据到对应技能等级
+                # 刷新技能属性数据与当前等级资源引用到对应技能等级
                 CommonUtil.bean_properties_copy(next_level_skill_res, self)
+                skill_meta_res = next_level_skill_res
 
                 # 刷新技能槽图标展示等级
                 if slot and is_instance_valid(slot):
@@ -457,8 +458,22 @@ func change_state(new_state: SKILL_STATE) -> void:
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
         if not _can_release_by_control(): return
+        var ab_def: AbilityDefinition = skill_meta_res.ability_definition if skill_meta_res != null else null
+        if ab_def != null and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+            if not SystemUtil.skill_system.can_compile_ability(ab_def):
+                return
         skill_context.cost_paid = false
-        if not SOS.main.player_controller.commit_skill_cost(skill_context): return
+        skill_context.paid_mana = 0.0
+        skill_context.paid_wood = 0
+        skill_context.paid_money = 0
+        var should_charge := ab_def == null or ab_def.charge_on_accept
+        if should_charge:
+            if not SOS.main.player_controller.commit_skill_cost(skill_context): return
+        else:
+            var err_reason: String = SOS.main.player_controller.validate_skill_cost(skill_context)
+            if err_reason != "":
+                SOS.main.message_bar.set_message(err_reason)
+                return
         skill_context.release_id += 1
 
     # 前置条件检查（魔耗）

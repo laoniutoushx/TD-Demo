@@ -6,7 +6,9 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_gigtb"]
 [ext_resource type="Resource" uid="uid://cmq42rp4ss8x0" path="res://Unit/turret/resources/Teleporter_2.tres" id="5_vx2e0"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="6_v2cyi"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="7_ab"]
+[ext_resource type="Resource" uid="uid://m8j236kko656" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="7_ab"]
+[ext_resource type="Resource" uid="uid://btoskpfy832ny" path="res://System/skill_system/resources/damage/fire_rain.tres" id="8_fire"]
+[ext_resource type="Resource" uid="uid://bm3kcjrhtayri" path="res://System/skill_system/resources/effect/force_field.tres" id="9_shield"]
 
 [sub_resource type="Resource" id="Resource_02sfj"]
 script = ExtResource("4_gigtb")
@@ -53,4 +55,4 @@ anim_walk = null
 anim_idle = null
 anim_death = null
 anim_release = null
-skill_metas = Array[ExtResource("4_gigtb")]([SubResource("Resource_02sfj")])
+skill_metas = Array[ExtResource("4_gigtb")]([SubResource("Resource_02sfj"), ExtResource("8_fire"), ExtResource("9_shield")])

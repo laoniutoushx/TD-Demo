@@ -2,6 +2,8 @@ extends EffectDefinition
 
 @export var mana_pool := false
 @export var percent_of_current := false
+@export var percent_of_max := false
+@export var scale_by_recovery_factor := false
 @export var amount := 0.0
 
 
@@ -24,8 +26,13 @@ class ModifyUnitPoolRuntime extends EffectRuntime:
 		var current: float = target.mana if mana else target.health
 		var maximum: float = target.max_mana if mana else target.max_health
 		var delta: float = definition.get(&"amount")
-		if definition.get(&"percent_of_current"):
+		if definition.get(&"percent_of_max"):
+			delta = maximum * (delta / 100.0)
+		elif definition.get(&"percent_of_current"):
 			delta *= current / 100.0
+		if definition.get(&"scale_by_recovery_factor"):
+			var factor: float = target.mana_recove_rate_factor if mana else target.health_recove_rate_factor
+			delta *= maxf(1.0, factor)
 		var next := clampf(current + delta, 0.0, maximum)
 		if mana:
 			target.mana = next

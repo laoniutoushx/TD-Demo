@@ -4,6 +4,9 @@ extends RefCounted
 var session_id: int = 0
 var cast_id: int = 0
 var phase_generation: int = 0
+var root_event_id: String = ""
+var parent_event_id: int = 0
+var proc_depth: int = 0
 var origin_pos: Vector3 = Vector3.ZERO
 var direction: Vector3 = Vector3.FORWARD
 var target_pos: Vector3 = Vector3.ZERO
@@ -71,6 +74,54 @@ func get_source() -> Object:
 
 func get_target() -> Object:
 	return target_ref.get_ref() if target_ref != null else null
+
+
+static func from_event_payload(payload: CombatEventPayload, source: Object, target: Object = null) -> ExecutionContext:
+	var pos: Vector3 = payload.position if payload != null else Vector3.ZERO
+	var sid: int = payload.session_id if payload != null else 0
+	var eid: int = payload.event_id if payload != null else 0
+	var ctx := create_for_cast(sid, eid, source, target, pos)
+	if payload != null:
+		ctx.root_event_id = payload.root_id
+		ctx.parent_event_id = payload.event_id
+		ctx.proc_depth = payload.depth + 1
+		ctx.source_snapshot["event_payload"] = payload
+	return ctx
+
+
+func derive_for_target(new_target: Object, new_pos: Vector3 = Vector3.ZERO, increment_depth: bool = true) -> ExecutionContext:
+	var src := get_source()
+	var resolved_pos: Vector3 = new_pos if new_pos != Vector3.ZERO else target_pos
+	var child := create_for_cast(session_id, cast_id, src, new_target, resolved_pos)
+	child.direction = direction
+	child.root_event_id = root_event_id
+	child.parent_event_id = parent_event_id
+	child.proc_depth = proc_depth + (1 if increment_depth else 0)
+	child.params = params.duplicate()
+	child.source_snapshot = source_snapshot.duplicate()
+	return child
+
+
+func apply_lineage_to_damage(dmg_ctx: Variant) -> void:
+	if dmg_ctx == null:
+		return
+	var r_id: String = root_event_id
+	var p_id: int = parent_event_id
+	var d: int = proc_depth
+	var parent: CombatEventPayload = source_snapshot.get("event_payload") as CombatEventPayload
+	if parent != null:
+		if r_id.is_empty():
+			r_id = parent.root_id
+		if p_id == 0:
+			p_id = parent.event_id
+		if d == 0:
+			d = parent.depth + 1
+	if not r_id.is_empty():
+		dmg_ctx.attack_uid = r_id
+	if p_id != 0:
+		dmg_ctx.parent_event_id = p_id
+	if d > 0:
+		dmg_ctx.proc_depth = d
 
 
 func record_trace(event: StringName, detail: Dictionary = {}) -> void:

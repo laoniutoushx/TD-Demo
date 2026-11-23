@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_txmjm"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="2_o8ujh"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/ice_strom_ability.tres" id="3_ab"]
+[ext_resource type="Resource" uid="uid://cj3u4xs13q8oi" path="res://System/skill_system/resources/damage/ice_strom_ability.tres" id="3_ab"]
 [ext_resource type="Script" uid="uid://dhf7xdpvnn7gv" path="res://System/buff_system/resources/power_buff.gd" id="3_jgkhp"]
 [ext_resource type="Script" uid="uid://cya1pifwbgjdk" path="res://addons/script_property_selector/property_selector_resource.gd" id="4_671qi"]
 
@@ -43,5 +43,5 @@ release_type = 16
 target_type = 33
 wood_cost = 10.0
 money_cost = 10.0
-ability_definition = ExtResource("3_ab")
 skill_buff_config = Array[ExtResource("2_o8ujh")]([SubResource("Resource_12f74")])
+ability_definition = ExtResource("3_ab")

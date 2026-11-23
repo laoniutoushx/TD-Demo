@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3 uid="uid://ccoyle34gpo2v"]
+[gd_scene load_steps=34 format=3 uid="uid://ccoyle34gpo2v"]
 
 [ext_resource type="Script" uid="uid://cfkpfsijve6ut" path="res://VFX/projectiles/ice_prise/vfx_ice_prise_running.gd" id="1_pahdq"]
 [ext_resource type="Shader" uid="uid://433q728dspno" path="res://VFX/projectiles/ice_prise/IcePrise_01.gdshader" id="2_iyrys"]
@@ -8,52 +8,143 @@
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="6_ribbon"]
 [ext_resource type="Texture2D" uid="uid://bfjlratp6yanq" path="res://Asserts/textures/vfx/Voronoi-invert.png" id="7_upduj"]
 [ext_resource type="Texture2D" uid="uid://bna18rj80qxuk" path="res://Asserts/Images/vfx/T雪花(T_SnowFlake)_爱给网_aigei_com.png" id="8_f1cqy"]
-
+[ext_resource type="Texture2D" path="res://VFX/projectiles/ice_prise/Stylized Ice/Stylized_Ice_001_height.png" id="9_height"]
+[ext_resource type="Texture2D" path="res://VFX/projectiles/ice_prise/Stylized Ice/Stylized_Ice_001_roughness.png" id="10_rough"]
+[ext_resource type="Texture2D" path="res://VFX/projectiles/ice_prise/Stylized Ice/Stylized_Ice_001_ambientOcclusion.png" id="11_ao"]
+[ext_resource type="Texture2D" path="res://VFX/projectiles/ice_prise/Stylized Ice/Stylized_Ice_001_translucency.png" id="12_trans"]
+[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="13_smoke"]
+[ext_resource type="Texture2D" path="res://Asserts/textures/vfx/T_VFX_Trail223.png" id="14_trail"]
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_of25g"]
 render_priority = 0
 shader = ExtResource("2_iyrys")
 shader_parameter/over_texture = ExtResource("3_6gi2q")
-shader_parameter/under_texture = ExtResource("3_6gi2q")
+shader_parameter/under_texture = ExtResource("9_height")
 shader_parameter/surface_normalmap = ExtResource("4_x2om4")
-shader_parameter/top_color = Color(0.302, 0.502, 1, 1)
+shader_parameter/roughness_map = ExtResource("10_rough")
+shader_parameter/ao_map = ExtResource("11_ao")
+shader_parameter/translucency_map = ExtResource("12_trans")
+shader_parameter/top_color = Color(0.76, 0.9, 0.98, 1)
+shader_parameter/deep_color = Color(0.18, 0.44, 0.68, 1)
+shader_parameter/rim_color = Color(0.92, 0.98, 1, 1)
 shader_parameter/depth = 0.1
-shader_parameter/normal_depth = 0.5
-shader_parameter/roughness = 0.5
+shader_parameter/normal_depth = 1.15
+shader_parameter/roughness = 0.08
 shader_parameter/metallic = 0.0
-shader_parameter/refractive_index = 0.1
-shader_parameter/transparency = 0.95
+shader_parameter/specular_strength = 0.95
+shader_parameter/refractive_index = 0.055
+shader_parameter/transparency = 0.84
+shader_parameter/fresnel_power = 2.6
+shader_parameter/frost_amount = 0.24
+shader_parameter/subsurface_strength = 0.72
 
 [sub_resource type="Curve" id="Curve_trail"]
-_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
-point_count = 2
+_data = [Vector2(0, 1), 0.0, -0.45, 0, 0, Vector2(0.35, 0.55), -0.95, -0.95, 0, 0, Vector2(1, 0), -0.5, 0.0, 0, 0]
+point_count = 3
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_ribbon"]
 shader = ExtResource("6_ribbon")
-shader_parameter/trail_color = Color(0.4, 1.8, 3.2, 0.9)
-shader_parameter/emission_energy = 3.0
-shader_parameter/trail_texture = ExtResource("7_upduj")
-shader_parameter/uv_scroll = Vector2(0, -2.5)
+shader_parameter/trail_color = Color(0.86, 0.95, 1, 0.86)
+shader_parameter/emission_energy = 1.65
+shader_parameter/trail_texture = ExtResource("14_trail")
+shader_parameter/uv_scroll = Vector2(0, -4.5)
 shader_parameter/length_along_y = true
-shader_parameter/head_fade = 0.05
-shader_parameter/tail_fade = 0.85
-shader_parameter/depth_fade_distance = 0.35
+shader_parameter/head_fade = 0.03
+shader_parameter/tail_fade = 0.78
+shader_parameter/depth_fade_distance = 0.5
 
 [sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_ice"]
 material = SubResource("ShaderMaterial_ribbon")
 shape = 1
-size = 0.5
-sections = 6
-section_length = 0.12
+size = 0.72
+sections = 24
+section_length = 0.22
 curve = SubResource("Curve_trail")
 
 [sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
 shader = ExtResource("99_follow")
 
-[sub_resource type="Curve" id="Curve_qw7fn"]
-_data = [Vector2(0.00208333, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.20998), 0.0, 0.0, 0, 0]
+[sub_resource type="Curve" id="Curve_outer_trail"]
+_data = [Vector2(0, 0.65), 0.0, 0.6, 0, 0, Vector2(0.3, 1), 0.0, -0.5, 0, 0, Vector2(1, 0), -1.4, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_outer_ribbon"]
+shader = ExtResource("6_ribbon")
+shader_parameter/trail_color = Color(0.9, 0.96, 1, 0.34)
+shader_parameter/emission_energy = 0.75
+shader_parameter/trail_texture = ExtResource("7_upduj")
+shader_parameter/uv_scroll = Vector2(0, -2.4)
+shader_parameter/length_along_y = true
+shader_parameter/head_fade = 0.08
+shader_parameter/tail_fade = 0.72
+shader_parameter/depth_fade_distance = 0.7
+
+[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_outer_ice"]
+material = SubResource("ShaderMaterial_outer_ribbon")
+shape = 1
+size = 1.35
+sections = 18
+section_length = 0.26
+curve = SubResource("Curve_outer_trail")
+
+[sub_resource type="Curve" id="Curve_wake_alpha"]
+_data = [Vector2(0, 0), 0.0, 4.0, 0, 0, Vector2(0.16, 0.75), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_wake_alpha"]
+curve = SubResource("Curve_wake_alpha")
+
+[sub_resource type="Curve" id="Curve_wake_scale"]
+_data = [Vector2(0, 0.35), 0.0, 1.3, 0, 0, Vector2(1, 1.15), 0.3, 0.0, 0, 0]
 point_count = 2
+
+[sub_resource type="CurveTexture" id="CurveTexture_wake_scale"]
+curve = SubResource("Curve_wake_scale")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_wake"]
+emission_shape = 1
+emission_sphere_radius = 0.32
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0, 1, 0)
+spread = 28.0
+initial_velocity_min = 0.3
+initial_velocity_max = 0.9
+angular_velocity_min = -40.0
+angular_velocity_max = 40.0
+gravity = Vector3(0.35, 0.15, 0.12)
+damping_min = 1.5
+damping_max = 2.4
+scale_min = 0.55
+scale_max = 1.0
+scale_curve = SubResource("CurveTexture_wake_scale")
+alpha_curve = SubResource("CurveTexture_wake_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 0.75
+turbulence_noise_scale = 2.2
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wake"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.94, 0.98, 1, 0.24)
+albedo_texture = ExtResource("13_smoke")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+proximity_fade_enabled = true
+proximity_fade_distance = 0.55
+
+[sub_resource type="QuadMesh" id="QuadMesh_wake"]
+material = SubResource("StandardMaterial3D_wake")
+size = Vector2(0.75, 0.75)
+
+[sub_resource type="Curve" id="Curve_qw7fn"]
+_data = [Vector2(0, 0), 0.0, 4.0, 0, 0, Vector2(0.15, 0.95), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.5, 0.0, 0, 0]
+point_count = 3
 
 [sub_resource type="CurveTexture" id="CurveTexture_hbn62"]
 curve = SubResource("Curve_qw7fn")
@@ -67,28 +158,43 @@ curve = SubResource("Curve_hsy8d")
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_glame"]
 emission_shape = 1
-emission_sphere_radius = 1.0
-angle_min = -720.0
-angle_max = 720.0
-direction = Vector3(0, 0, 0)
-spread = 180.0
-initial_velocity_max = 1.0
-damping_max = 0.2
+emission_sphere_radius = 1.25
+angle_min = -180.0
+angle_max = 180.0
+direction = Vector3(0.4, 0.6, 0.15)
+spread = 70.0
+initial_velocity_min = 0.8
+initial_velocity_max = 2.0
+angular_velocity_min = -140.0
+angular_velocity_max = 140.0
+gravity = Vector3(0.6, -0.5, 0.2)
+damping_min = 0.3
+damping_max = 0.8
 damping_curve = SubResource("CurveTexture_w7x8o")
+scale_min = 0.14
+scale_max = 0.34
 alpha_curve = SubResource("CurveTexture_hbn62")
+turbulence_enabled = true
+turbulence_noise_strength = 1.4
+turbulence_noise_scale = 2.2
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_u5gvj"]
 transparency = 1
-blend_mode = 1
-cull_mode = 2
 shading_mode = 0
-disable_ambient_light = true
-disable_fog = true
 vertex_color_use_as_albedo = true
+albedo_color = Color(0.94, 0.98, 1, 0.85)
 albedo_texture = ExtResource("8_f1cqy")
+billboard_mode = 3
+billboard_keep_scale = true
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+proximity_fade_enabled = true
+proximity_fade_distance = 0.35
 
 [sub_resource type="QuadMesh" id="QuadMesh_gpbmr"]
 material = SubResource("StandardMaterial3D_u5gvj")
+size = Vector2(0.55, 0.55)
 
 [node name="IcePrise" type="Node3D"]
 script = ExtResource("1_pahdq")
@@ -99,20 +205,41 @@ material_override = SubResource("ShaderMaterial_of25g")
 mesh = ExtResource("5_dkvv2")
 
 [node name="RibbonTrail" type="GPUParticles3D" parent="IceSpikeCore2"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.9, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 0)
 amount = 1
 lifetime = 30.0
 local_coords = false
+fixed_fps = 60
 trail_enabled = true
-trail_lifetime = 0.22
+trail_lifetime = 0.45
 process_material = SubResource("ParticleProcessMaterial_trail")
 draw_pass_1 = SubResource("RibbonTrailMesh_ice")
 
+[node name="OuterMistTrail" type="GPUParticles3D" parent="IceSpikeCore2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+amount = 1
+lifetime = 30.0
+local_coords = false
 fixed_fps = 60
+trail_enabled = true
+trail_lifetime = 0.52
+process_material = SubResource("ParticleProcessMaterial_trail")
+draw_pass_1 = SubResource("RibbonTrailMesh_outer_ice")
+
+[node name="FrostWakeParticles" type="GPUParticles3D" parent="IceSpikeCore2"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)
+amount = 20
+lifetime = 0.45
+local_coords = false
+fixed_fps = 60
+process_material = SubResource("ParticleProcessMaterial_wake")
+draw_pass_1 = SubResource("QuadMesh_wake")
+
 [node name="SnowFlake" type="GPUParticles3D" parent="IceSpikeCore2"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.376984, 0, 0)
-emitting = false
-amount = 3
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
+amount = 18
+lifetime = 0.75
+local_coords = false
 randomness = 1.0
 process_material = SubResource("ParticleProcessMaterial_glame")
 draw_pass_1 = SubResource("QuadMesh_gpbmr")

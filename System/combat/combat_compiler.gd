@@ -79,6 +79,45 @@ static func validate(definition: AbilityDefinition) -> Diagnostics:
 			if t.target_phase != &"end" and t.target_phase != &"cancel" and not phase_ids.has(t.target_phase):
 				diag.add_error("%s.transitions[%d].target_phase" % [prefix, j], "Unknown target_phase: %s" % t.target_phase)
 
+	# Reachability check: when charge_on_accept is false and explicit commits_cost phases exist,
+	# verify no normal path reaches &"end" without passing through a commits_cost phase.
+	if not definition.charge_on_accept and phase_ids.has(definition.entry_phase):
+		var phase_by_id: Dictionary = {}
+		var has_explicit_commit := false
+		for p in definition.phases:
+			if p != null and p.phase_id != &"":
+				phase_by_id[p.phase_id] = p
+				if p.commits_cost:
+					has_explicit_commit = true
+		if has_explicit_commit:
+			var visited_unpaid: Dictionary = {}
+			var queue: Array[StringName] = [definition.entry_phase]
+			var unpaid_end_reachable := false
+			while not queue.is_empty():
+				var cur_id: StringName = queue.pop_front()
+				if visited_unpaid.has(cur_id):
+					continue
+				visited_unpaid[cur_id] = true
+				var cur_p: PhaseDefinition = phase_by_id.get(cur_id)
+				if cur_p == null or cur_p.commits_cost:
+					continue
+				var next_targets: Array[StringName] = []
+				if cur_p.timeout_target != &"":
+					next_targets.append(cur_p.timeout_target)
+				for t in cur_p.transitions:
+					if t != null and t.target_phase != &"":
+						next_targets.append(t.target_phase)
+				for nt in next_targets:
+					if nt == &"end":
+						unpaid_end_reachable = true
+						break
+					if nt != &"cancel" and phase_by_id.has(nt) and not visited_unpaid.has(nt):
+						queue.append(nt)
+				if unpaid_end_reachable:
+					break
+			if unpaid_end_reachable:
+				diag.add_error("phases", "Deferred-cost ability has a path to 'end' that bypasses all commits_cost phases")
+
 	return diag
 
 

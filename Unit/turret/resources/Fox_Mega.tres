@@ -6,7 +6,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_hsk25"]
 [ext_resource type="Resource" uid="uid://ckmaah6xpf36c" path="res://System/skill_system/resources/damage/tornado_fox_i.tres" id="5_gob0w"]
 [ext_resource type="Resource" uid="uid://bx5jjj52jdb13" path="res://System/skill_system/resources/effect/rage_power.tres" id="7_hsk25"]
-[ext_resource type="Resource" uid="uid://bkogy56g0o3iq" path="res://System/skill_system/resources/damage/tornado_fox.tres" id="7_veaei"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/tornado_fox.tres" id="7_veaei"]
 [ext_resource type="Resource" uid="uid://dvxj0t85d6tcp" path="res://System/skill_system/resources/effect/mult_attack.tres" id="8_gob0w"]
 [ext_resource type="Resource" uid="uid://dxomy0eusald8" path="res://System/skill_system/resources/effect/bounce_attack.tres" id="9_hsk25"]
 

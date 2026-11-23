@@ -159,6 +159,8 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 	if skill == null:
 		return null
 	_populate_skill_buff_metadata(skill)
+	if source_unit.clazz != null and source_unit.skill_metas == source_unit.clazz.skill_metas:
+		source_unit.skill_metas = source_unit.skill_metas.duplicate()
 	source_unit.skill_metas.append(skill_meta)
 	source_unit.skill_map[skill.code] = skill
 	skill.name = skill.code
@@ -378,20 +380,89 @@ func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, s
 		snap["skill"] = skill_context.skill
 		snap["building"] = skill_context.building
 		snap["callback"] = skill_context.callback
-	release_ability(def, session_id, skill_context.source, skill_context.target, skill_context.target_position, snap)
+		var sk: Skill = skill_context.skill
+		if is_instance_valid(sk):
+			snap["skill_code"] = sk.code
+			snap["skill_value"] = sk.value
+			snap["skill_range"] = sk.range
+			snap["skill_damage_range"] = sk.damage_range
+			snap["skill_match_range"] = sk.match_range
+			snap["skill_init_num"] = sk.init_num
+			snap["skill_target_type"] = sk.target_type
+			snap["wave_count"] = def.wave_count if (def != null and def.wave_count > 0) else sk.wave
+			snap["wave_interval"] = def.wave_interval if (def != null and def.wave_interval >= 0.0) else sk.internal_time
+	elif def != null:
+		if def.wave_count > 0:
+			snap["wave_count"] = def.wave_count
+		if def.wave_interval >= 0.0:
+			snap["wave_interval"] = def.wave_interval
+
+	var receipt_holder: Array[SkillContext] = []
+	if skill_context != null and skill_context.cost_paid:
+		receipt_holder.append(skill_context.snapshot())
+
+	var commit_cost_fn := Callable()
+	if skill_context != null and def != null and not def.charge_on_accept and not skill_context.cost_paid:
+		commit_cost_fn = func() -> bool:
+			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+				if SOS.main.player_controller.commit_skill_cost(skill_context):
+					receipt_holder.clear()
+					receipt_holder.append(skill_context.snapshot())
+					return true
+			return false
+
+	var on_completed := Callable()
+	if def != null and def.refund_on_interrupt and skill_context != null:
+		on_completed = func(reason: StringName) -> void:
+			if reason == &"interrupted" and not receipt_holder.is_empty():
+				var sc: SkillContext = receipt_holder[0]
+				if sc.cost_paid and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+					SOS.main.player_controller.refund_skill_cost(sc)
+					skill_context.cost_paid = false
+
+	release_ability(def, session_id, skill_context.source, skill_context.target, skill_context.target_position, snap, on_completed, commit_cost_fn)
 
 
-func release_ability(def: AbilityDefinition, session_id: int, source: BaseUnit, target: BaseUnit, target_pos: Vector3, initial_snapshot: Dictionary = {}) -> AbilityRunner:
+func _ability_cache_key(def: AbilityDefinition) -> StringName:
+	var base := def.ability_id if def.ability_id != &"" else StringName(def.resource_path)
+	return StringName("%s#%d" % [String(base), def.get_instance_id()])
+
+
+func can_compile_ability(def: AbilityDefinition) -> bool:
+	if def == null:
+		return false
+	var key := _ability_cache_key(def)
+	if _compiled_abilities.has(key):
+		return true
+	var res := CombatCompiler.compile(def)
+	if not res.get("ok", false):
+		push_error("Failed to compile AbilityDefinition '%s': %s" % [key, str(res["diagnostics"].errors)])
+		return false
+	_compiled_abilities[key] = res["plan"]
+	return true
+
+
+func release_ability(
+	def: AbilityDefinition,
+	session_id: int,
+	source: BaseUnit,
+	target: BaseUnit,
+	target_pos: Vector3,
+	initial_snapshot: Dictionary = {},
+	on_completed: Callable = Callable(),
+	commit_cost_fn: Callable = Callable()
+) -> AbilityRunner:
 	if def == null:
 		return null
-	var key := def.ability_id if def.ability_id != &"" else StringName(def.resource_path)
-	if not _compiled_abilities.has(key):
-		var res := CombatCompiler.compile(def)
-		if not res.get("ok", false):
-			push_error("Failed to compile AbilityDefinition '%s': %s" % [key, str(res["diagnostics"].errors)])
-			return null
-		_compiled_abilities[key] = res["plan"]
+	var key := _ability_cache_key(def)
+	if not can_compile_ability(def):
+		return null
 	var plan: CombatCompiler.CompiledAbility = _compiled_abilities[key]
+	var snap := initial_snapshot.duplicate()
+	if not snap.has("wave_count") and def.wave_count > 0:
+		snap["wave_count"] = def.wave_count
+	if not snap.has("wave_interval") and def.wave_interval >= 0.0:
+		snap["wave_interval"] = def.wave_interval
 	var buff_svc: BuffService = SystemUtil.buff_system.buff_service if SystemUtil.buff_system != null else null
 	var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if SystemUtil.buff_system != null else null
 	var validator := func(sid: int) -> bool:
@@ -406,7 +477,9 @@ func release_ability(def: AbilityDefinition, session_id: int, source: BaseUnit, 
 		buff_svc,
 		ctrl_svc,
 		validator,
-		initial_snapshot
+		snap,
+		on_completed,
+		commit_cost_fn
 	)
 
 

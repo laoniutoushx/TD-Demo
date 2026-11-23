@@ -12,6 +12,7 @@ var rules := RuleService.new()
 var synergies := SynergyService.new()
 var draft := CardDraftService.new(rng)
 var _scoped_bundles: Dictionary = {}
+var _unit_bundles: Dictionary = {}  # unit_id -> Array[{bundle, key, scope}]
 var _persistent_scopes: Array[CombatTypes.LeaseScope] = []
 var _units: Dictionary[int, WeakRef] = {}
 var _ally_units: Dictionary[int, WeakRef] = {}
@@ -91,7 +92,19 @@ func register_unit(unit: BaseUnit) -> void:
 		recompute_synergies()
 
 
+func _release_unit_bundles(id: int) -> void:
+	if not _unit_bundles.has(id):
+		return
+	var entries: Array = _unit_bundles[id]
+	for entry in entries:
+		var scope: CombatTypes.LeaseScope = entry.get("scope") as CombatTypes.LeaseScope
+		if scope != null:
+			scope.release_all()
+	_unit_bundles.erase(id)
+
+
 func _on_unit_left(_unit: BaseUnit, id: int) -> void:
+	_release_unit_bundles(id)
 	for subscription in _scoped_bundles.values():
 		var mounts: Dictionary = subscription.mounts
 		if mounts.has(id):
@@ -105,6 +118,7 @@ func _on_unit_left(_unit: BaseUnit, id: int) -> void:
 
 
 func _on_unit_tree_exiting(id: int) -> void:
+	_release_unit_bundles(id)
 	for subscription in _scoped_bundles.values():
 		var mounts: Dictionary = subscription.mounts
 		if mounts.has(id):
@@ -115,6 +129,33 @@ func _on_unit_tree_exiting(id: int) -> void:
 	_ally_units.erase(id)
 	if was_ally:
 		recompute_synergies()
+
+
+func apply_unit_bundle(bundle: ModifierBundle, target: Object, key: String = "") -> CombatTypes.LeaseScope:
+	if bundle == null or not is_instance_valid(target):
+		return CombatTypes.LeaseScope.new()
+	var tid: int = target.get_instance_id()
+	var inst_key := "%s:%d" % [key, tid] if not key.is_empty() else ""
+	var scope := apply_bundle(bundle, target, inst_key)
+	if not _unit_bundles.has(tid):
+		_unit_bundles[tid] = []
+	(_unit_bundles[tid] as Array).append({"bundle": bundle, "key": key, "scope": scope})
+	return scope
+
+
+func transfer_unit_state(old_unit: BaseUnit, new_unit: BaseUnit) -> void:
+	if not is_instance_valid(old_unit) or not is_instance_valid(new_unit):
+		return
+	register_unit(new_unit)
+	var old_id: int = old_unit.get_instance_id()
+	if _unit_bundles.has(old_id):
+		var carried: Array = (_unit_bundles[old_id] as Array).duplicate()
+		_release_unit_bundles(old_id)
+		for entry in carried:
+			var b: ModifierBundle = entry.get("bundle") as ModifierBundle
+			var k: String = str(entry.get("key", ""))
+			if b != null:
+				apply_unit_bundle(b, new_unit, k)
 
 
 func get_active_allies() -> Array:
@@ -190,7 +231,7 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 		var aura_rt := emitter.create_runtime(aura_ctx)
 		if aura_rt != null:
 			aura_rt.start(aura_ctx)
-			var aura_zone := _AuraZoneAdapter.new(aura_rt)
+			var aura_zone := _AuraZoneAdapter.new(aura_rt, aura_ctx, target)
 			_get_ticker().register_zone(aura_zone, 0)
 			var a_id := aura_rt.get_instance_id()
 			var aura_lease := CombatTypes.Lease.create(a_id if a_id > 0 else 1, 1, &"aura")
@@ -236,6 +277,8 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 
 
 func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> int:
+	if rules.presentation_port == null:
+		rules.presentation_port = _get_presentation_port()
 	if payload == null:
 		payload = CombatEventPayload.create(event_name)
 	else:
@@ -316,6 +359,9 @@ func track_persistent_scope(scope: CombatTypes.LeaseScope) -> void:
 func clear() -> void:
 	if _local_ticker != null:
 		_local_ticker.cancel_all(&"session_reset")
+	for uid in _unit_bundles.keys():
+		_release_unit_bundles(int(uid))
+	_unit_bundles.clear()
 	for subscription in _scoped_bundles.values():
 		for scope in subscription.mounts.values():
 			scope.release_all()
@@ -339,15 +385,23 @@ func clear() -> void:
 class _AuraZoneAdapter extends RefCounted:
 	var zone_key: String = ""
 	var _rt: EffectRuntime
+	var _ctx: ExecutionContext
+	var _host_ref: WeakRef
 
-	func _init(rt: EffectRuntime) -> void:
+	func _init(rt: EffectRuntime, ctx: ExecutionContext = null, host: Object = null) -> void:
 		_rt = rt
+		_ctx = ctx
+		_host_ref = weakref(host) if is_instance_valid(host) else null
 
 	func is_finished() -> bool:
 		return _rt == null or _rt.disposed
 
 	func advance(delta: float) -> void:
 		if _rt != null and not _rt.disposed:
+			if _ctx != null and _host_ref != null:
+				var host: Object = _host_ref.get_ref()
+				if is_instance_valid(host) and host is Node3D and (host as Node3D).is_inside_tree():
+					_ctx.params[&"position"] = (host as Node3D).global_position
 			_rt.advance(delta)
 
 	func cancel(_reason: StringName = &"cancelled") -> void:

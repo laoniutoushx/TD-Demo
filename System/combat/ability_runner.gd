@@ -24,6 +24,8 @@ var _in_world_scope: bool = false
 var _finished: bool = false
 var _disposed: bool = false
 var _session_valid_fn: Callable = Callable()
+var _commit_cost_fn: Callable = Callable()
+var _cost_committed: bool = false
 
 
 func _init(
@@ -42,6 +44,10 @@ func _init(
 
 func set_session_validator(fn: Callable) -> void:
 	_session_valid_fn = fn
+
+
+func set_commit_cost_callback(fn: Callable) -> void:
+	_commit_cost_fn = fn
 
 
 func is_finished() -> bool:
@@ -209,6 +215,18 @@ func _enter_phase(phase_id: StringName) -> void:
 		return
 
 	var phase: PhaseDefinition = plan.phase_map[phase_id]
+	if _commit_cost_fn.is_valid() and not _cost_committed:
+		var has_explicit_commit := false
+		for p in plan.definition.phases:
+			if p != null and p.commits_cost:
+				has_explicit_commit = true
+				break
+		var should_commit: bool = phase.commits_cost if has_explicit_commit else not (phase_id == &"windup" or phase_id == &"prepare" or (phase.on_enter.is_empty() and phase.sustained.is_empty()))
+		if should_commit:
+			if not bool(_commit_cost_fn.call()):
+				cancel(&"cost_failed")
+				return
+			_cost_committed = true
 	_current_phase = phase
 	_phase_elapsed = 0.0
 	ctx.phase_generation += 1
@@ -232,12 +250,20 @@ func _enter_phase(phase_id: StringName) -> void:
 	_emit_phase_cues(phase)
 
 
+func _is_cancel_reason(reason: StringName) -> bool:
+	return reason in [&"cancel", &"cancelled", &"interrupted", &"session_invalid", &"cost_failed", &"world_exit", &"session_reset"]
+
+
 func _exit_current_phase(reason: StringName) -> void:
 	if _current_phase == null:
 		return
 	var exiting := _current_phase
-	for eff in exiting.on_exit:
-		_run_instant_effect(eff)
+	if _is_cancel_reason(reason):
+		for eff in exiting.on_cancel:
+			_run_instant_effect(eff)
+	else:
+		for eff in exiting.on_exit:
+			_run_instant_effect(eff)
 	_cleanup_runtimes()
 	_stop_phase_cues(reason)
 	_gates.clear()
@@ -247,7 +273,8 @@ func _exit_current_phase(reason: StringName) -> void:
 
 
 func _transition_to(target_phase: StringName, reason: StringName) -> void:
-	_exit_current_phase(reason)
+	var exit_reason: StringName = &"cancel" if target_phase == &"cancel" else reason
+	_exit_current_phase(exit_reason)
 	_enter_phase(target_phase)
 
 

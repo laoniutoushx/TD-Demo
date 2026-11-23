@@ -140,6 +140,7 @@ func _run() -> void:
 	var base_rate: float = tower.base_attack_rate
 
 	# 5. Apply SYNERGY_BOOST (1 tower + 1 bonus = 2 -> activates +50% attack_value!)
+	ctx.draft.current_offer.assign([card_synergy])
 	if not ctx.draft.apply_card(card_synergy, ctx):
 		_fail("SYNERGY_BOOST card failed")
 		return
@@ -148,7 +149,11 @@ func _run() -> void:
 		return
 
 	# 6. Apply 2 EQUIPMENT cards to same tower (verifying unrestricted equipment stacking via attack_rate)
-	if not ctx.draft.apply_card(card_eq1, ctx, tower) or not ctx.draft.apply_card(card_eq2, ctx, tower):
+	ctx.draft.current_offer.assign([card_eq1])
+	var eq1_ok: bool = ctx.draft.apply_card(card_eq1, ctx, tower)
+	ctx.draft.current_offer.assign([card_eq2])
+	var eq2_ok: bool = ctx.draft.apply_card(card_eq2, ctx, tower)
+	if not eq1_ok or not eq2_ok:
 		_fail("applying multiple equipment cards failed")
 		return
 	if not is_equal_approx(tower.attack_rate, base_rate * 1.5):
@@ -156,6 +161,7 @@ func _run() -> void:
 		return
 
 	# 7. Apply GLOBAL_RULE (on_shell_broken -> +10 feathers via ModifyResourceEffect)
+	ctx.draft.current_offer.assign([card_bounty])
 	if not ctx.draft.apply_card(card_bounty, ctx):
 		_fail("GLOBAL_RULE card failed")
 		return

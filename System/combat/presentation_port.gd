@@ -88,12 +88,36 @@ func emit(cue: PresentationDefinition, ctx: ExecutionContext, runner: AbilityRun
 				vfx_sys.add_child(vfx_node)
 				vfx_node.global_position = ctx.origin_pos
 
+	var audio_player: Node = null
+	if cue.audio != null:
+		var loop := Engine.get_main_loop()
+		var audio_parent: Node = null
+		var audio_pos: Vector3 = ctx.params.get(&"position", ctx.origin_pos)
+		var target_node := ctx.get_target() if cue.attach_point == &"head" else ctx.get_source()
+		if cue.attach_point != &"world" and target_node is Node3D and is_instance_valid(target_node):
+			audio_parent = target_node as Node3D
+		elif is_instance_valid(vfx_sys):
+			audio_parent = vfx_sys
+		elif loop is SceneTree and is_instance_valid((loop as SceneTree).root):
+			audio_parent = (loop as SceneTree).root
+		if is_instance_valid(audio_parent):
+			var player := AudioStreamPlayer3D.new()
+			player.stream = cue.audio
+			player.finished.connect(player.queue_free, CONNECT_ONE_SHOT)
+			audio_parent.add_child(player)
+			if cue.attach_point == &"world" or not (target_node is Node3D and is_instance_valid(target_node)):
+				player.global_position = audio_pos
+			player.play()
+			audio_player = player
+
 	var anim_unit_id: int = 0
 	var handle := {
 		"id": hid,
 		"generation": gen,
 		"cue": cue,
 		"vfx_node": vfx_node,
+		"audio_player": audio_player,
+		"end_mode": cue.end_mode,
 		"anim_unit_id": 0,
 		"anim_handle": {},
 		"anim_controller_ref": null,
@@ -147,13 +171,73 @@ func stop(handle: Dictionary, reason: StringName = &"stopped") -> void:
 		if anim_unit_id != 0:
 			_release_anim_priority(anim_unit_id, hid)
 
+	var end_mode: CombatTypes.CueEndMode = record.get("end_mode", CombatTypes.CueEndMode.ON_STOP)
 	var vfx_node: Node3D = record.get("vfx_node")
+	var audio_player: Node = record.get("audio_player")
+
+	if is_instance_valid(audio_player):
+		match end_mode:
+			CombatTypes.CueEndMode.ON_STOP:
+				if audio_player.has_method(&"stop"):
+					audio_player.call(&"stop")
+				audio_player.queue_free()
+			CombatTypes.CueEndMode.FADE:
+				if audio_player is AudioStreamPlayer3D and audio_player.is_inside_tree():
+					var tw := audio_player.create_tween()
+					tw.tween_property(audio_player, "volume_db", -40.0, 0.35)
+					tw.finished.connect(func() -> void:
+						if is_instance_valid(audio_player):
+							audio_player.stop()
+							audio_player.queue_free()
+					)
+				else:
+					audio_player.queue_free()
+			CombatTypes.CueEndMode.NATURAL:
+				pass
+
 	if is_instance_valid(vfx_node):
 		var vfx_sys := _resolve_vfx_system()
-		if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"recycle_vfx"):
-			vfx_sys.call(&"recycle_vfx", vfx_node)
-		else:
-			vfx_node.queue_free()
+		match end_mode:
+			CombatTypes.CueEndMode.ON_STOP:
+				if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"recycle_vfx"):
+					vfx_sys.call(&"recycle_vfx", vfx_node)
+				else:
+					vfx_node.queue_free()
+			CombatTypes.CueEndMode.FADE:
+				if vfx_node.has_method(&"fade_out"):
+					vfx_node.call(&"fade_out", 0.35)
+				elif vfx_node.has_method(&"stop_and_fade"):
+					vfx_node.call(&"stop_and_fade")
+				else:
+					_stop_particles_and_schedule_cleanup(vfx_node, vfx_sys, 0.45)
+			CombatTypes.CueEndMode.NATURAL:
+				if vfx_node.has_method(&"stop_and_fade"):
+					vfx_node.call(&"stop_and_fade")
+				else:
+					_stop_particles_and_schedule_cleanup(vfx_node, vfx_sys, 1.5)
+
+
+func _stop_particles_and_schedule_cleanup(vfx_node: Node3D, vfx_sys: Node, delay: float) -> void:
+	for p in vfx_node.find_children("*", "GPUParticles3D", true, false):
+		if p is GPUParticles3D:
+			(p as GPUParticles3D).emitting = false
+	for p in vfx_node.find_children("*", "CPUParticles3D", true, false):
+		if p is CPUParticles3D:
+			(p as CPUParticles3D).emitting = false
+	if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
+		vfx_sys.call(&"schedule_recycle", vfx_node, delay)
+	else:
+		var loop := Engine.get_main_loop()
+		if loop is SceneTree:
+			var n_ref: WeakRef = weakref(vfx_node)
+			(loop as SceneTree).create_timer(delay).timeout.connect(func() -> void:
+				var n: Node3D = n_ref.get_ref() as Node3D
+				if is_instance_valid(n):
+					if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"recycle_vfx"):
+						vfx_sys.call(&"recycle_vfx", n)
+					else:
+						n.queue_free()
+			)
 
 
 func _semantic_priority(semantic: StringName) -> int:

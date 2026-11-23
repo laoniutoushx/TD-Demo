@@ -791,11 +791,9 @@ func hide_selected_circle() -> void:
 			select_circle.visible = false
 
 
-# 监听技能释放事件
-func _on_skill_released(skill_context: SkillContext) -> void:
-	var skill = skill_context.skill
-	if not skill_context.cost_paid:
-		self.mana -= maxf(0.0, skill.mana_cost)
+# 监听技能释放事件（所有扣费已由 PlayerController.commit_skill_cost / AbilityRunner 统一处理，不再从通知信号重复扣蓝）
+func _on_skill_released(_skill_context: SkillContext) -> void:
+	pass
 
 
 ## 刷新单位本地 3D 选框 AABB
@@ -809,6 +807,15 @@ func refresh_selection_bounds() -> void:
 	_transformed_aabb = _selection_local_aabb.grow(aabb_scale)
 	if _anim_controller != null:
 		_anim_controller.refresh_visual_scale()
+
+func _process(delta: float) -> void:
+	if not is_alive() or delta <= 0.0:
+		return
+	if mana_recove_rate_factor > 0.0 and mana < max_mana:
+		mana = minf(max_mana, mana + mana_recove_rate_factor * delta)
+	if health_recove_rate_factor > 0.0 and health < max_health:
+		health = minf(max_health, health + health_recove_rate_factor * delta)
+
 
 ## 获取用于精确选框拾取的世界空间 AABB
 func get_selection_aabb() -> AABB:

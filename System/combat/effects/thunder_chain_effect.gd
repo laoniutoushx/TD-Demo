@@ -16,6 +16,9 @@ class _ThunderChainRuntime extends EffectRuntime:
 	var _interval: float = 0.1
 	var _accum: float = 0.0
 
+	func is_sustained() -> bool:
+		return true
+
 	func _get_autoload(node_name: NodePath) -> Object:
 		var loop := Engine.get_main_loop()
 		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
@@ -26,10 +29,18 @@ class _ThunderChainRuntime extends EffectRuntime:
 		_tgt_u = ctx.get_target() as BaseUnit
 		if not is_instance_valid(_skill) or not is_instance_valid(_src_u) or not is_instance_valid(_tgt_u):
 			return
-		_waves_left = maxi(1, _skill.wave)
-		_interval = _skill.internal_time if _skill.internal_time > 0.0 else 0.1
+		var snap_wave: int = int(ctx.source_snapshot.get("wave_count", 0))
+		_waves_left = maxi(1, snap_wave if snap_wave > 0 else _skill.wave)
+		if ctx.source_snapshot.has("wave_interval") and float(ctx.source_snapshot["wave_interval"]) >= 0.0:
+			_interval = float(ctx.source_snapshot["wave_interval"])
+		else:
+			_interval = _skill.internal_time if _skill.internal_time > 0.0 else 0.1
 		_step_chain(true)
 		_waves_left -= 1
+		if _interval <= 0.0:
+			while _waves_left > 0:
+				_step_chain(false)
+				_waves_left -= 1
 
 	func advance(delta: float) -> void:
 		if _waves_left <= 0 or disposed or not is_instance_valid(_skill):
@@ -45,15 +56,13 @@ class _ThunderChainRuntime extends EffectRuntime:
 			_waves_left = 0
 			return
 		var sys_util := _get_autoload(^"SystemUtil")
-		var common_util := _get_autoload(^"CommonUtil")
 		var unit_sys: Object = sys_util.get(&"unit_system") if is_instance_valid(sys_util) else null
 		var fire_pos: Node3D = null
 		if is_first:
-			if is_instance_valid(common_util):
-				for fp in common_util.call(&"get_fire_pos", _src_u):
-					if is_instance_valid(fp) and fp is Node3D:
-						fire_pos = fp
-						break
+			for fp in CommonUtil.get_fire_pos(_src_u):
+				if is_instance_valid(fp) and fp is Node3D:
+					fire_pos = fp
+					break
 		else:
 			if not is_instance_valid(_tgt_u) or not is_instance_valid(unit_sys):
 				_waves_left = 0
@@ -69,8 +78,8 @@ class _ThunderChainRuntime extends EffectRuntime:
 		_damaged_units.append(_tgt_u)
 		_damaged_units.append(_src_u)
 		_spawn_arc(_src_u, _tgt_u, fire_pos)
-		if is_instance_valid(_tgt_u) and is_instance_valid(common_util):
-			common_util.call(&"play_audio", _tgt_u, "闪电链_爱给网_aigei_com", -5)
+		if is_instance_valid(_tgt_u):
+			CommonUtil.play_audio(_tgt_u, "闪电链_爱给网_aigei_com", -5)
 
 	func _spawn_arc(src_u: BaseUnit, tgt_u: BaseUnit, fire_pos: Node3D) -> void:
 		var sys_util := _get_autoload(^"SystemUtil")
@@ -117,15 +126,8 @@ class _ThunderChainRuntime extends EffectRuntime:
 		var dur := float(vfx.call("get_total_duration")) if vfx.has_method("get_total_duration") and vfx.has_method("play") else 0.5
 		if vfx.has_method("play"):
 			vfx.call("play")
-		var vfx_ref: WeakRef = weakref(vfx)
-		(loop as SceneTree).create_timer(dur).timeout.connect(func() -> void:
-			var v := vfx_ref.get_ref() as Node3D
-			if is_instance_valid(v):
-				if is_instance_valid(vfx_sys):
-					vfx_sys.call(&"recycle_vfx", v)
-				else:
-					v.queue_free()
-		)
+		if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
+			vfx_sys.call(&"schedule_recycle", vfx, dur)
 
 	static func pick_nearest_unhit(origin_unit: Node, candidates: Array, hit_list: Array) -> BaseUnit:
 		var hit_ids := {}

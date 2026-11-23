@@ -5,6 +5,7 @@ extends EffectDefinition
 @export var exclude_primary_target: bool = false
 @export var max_targets: int = 0
 @export var required_tags: Array[StringName] = []
+@export var target_selector: TargetSelector = null
 @export var sub_effects: Array[EffectDefinition] = []
 
 
@@ -40,6 +41,8 @@ class _SplashAreaRuntime extends EffectRuntime:
 			return
 
 		var candidates: Array = _collect_candidates(source, primary_target, center, effective_radius)
+		if _def.target_selector != null:
+			candidates = _def.target_selector.select(source, candidates)
 		var limit: int = candidates.size() if _def.max_targets <= 0 else mini(_def.max_targets, candidates.size())
 		for i in limit:
 			var victim: Object = candidates[i]

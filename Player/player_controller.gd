@@ -467,12 +467,36 @@ func commit_skill_cost(context: SkillContext) -> bool:
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
 		wood_cost = maxi(0, int(skill.skill_meta_res.building_res.wood_cost))
 		money_cost = maxi(0, int(skill.skill_meta_res.building_res.money_cost))
+	var mana_cost := maxf(0.0, skill.mana_cost)
 	context.cost_paid = true
+	context.paid_wood = wood_cost
+	context.paid_money = money_cost
+	context.paid_mana = mana_cost
 	wood -= wood_cost
 	money -= money_cost
-	context.source.mana -= maxf(0.0, skill.mana_cost)
+	context.source.mana -= mana_cost
 	if wood_cost > 0: SignalBus.wood_changed.emit(skill, wood)
 	if money_cost > 0: SignalBus.money_changed.emit(skill, money)
+	return true
+
+func refund_skill_cost(context: SkillContext) -> bool:
+	if context == null or not context.cost_paid:
+		return false
+	context.cost_paid = false
+	var r_wood := context.paid_wood
+	var r_money := context.paid_money
+	var r_mana := context.paid_mana
+	context.paid_wood = 0
+	context.paid_money = 0
+	context.paid_mana = 0.0
+	if r_wood > 0:
+		wood += r_wood
+		SignalBus.wood_changed.emit(context.skill, wood)
+	if r_money > 0:
+		money += r_money
+		SignalBus.money_changed.emit(context.skill, money)
+	if r_mana > 0.0 and is_instance_valid(context.source):
+		context.source.mana = minf(context.source.max_mana, context.source.mana + r_mana)
 	return true
 
 func _on_skill_released(_context: SkillContext) -> void:

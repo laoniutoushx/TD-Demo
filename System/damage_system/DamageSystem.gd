@@ -51,13 +51,10 @@ func action(source: BaseUnit, target: BaseUnit):
 
 # 并发处理所有火力点 - 核心方法
 func process_all_fire_positions_concurrent(source: BaseUnit, target: BaseUnit, fire_pos_marks: Array, attack_uid := "") -> void:
-	# 直接启动所有并发任务，不存储返回值
-	var multi_fire := fire_pos_marks.size() > 1
+	# 直接启动所有并发任务，所有火力点共享同一根攻击事件 ID (attack_uid)
 	for index in fire_pos_marks.size():
 		var fire_pos_mark: Marker3D = fire_pos_marks[index]
-		var shot_uid := "%s#%d" % [attack_uid, index] if multi_fire else attack_uid
-		# 每个火力点独立启动，不等待
-		process_single_fire_position_async(source, target, fire_pos_mark, shot_uid)
+		process_single_fire_position_async(source, target, fire_pos_mark, attack_uid)
 
 	# 可选：如果需要等待所有任务完成，可以使用信号或计数器
 	# 这里不等待，实现真正的"发射后不管"并发
@@ -236,11 +233,12 @@ func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 
 
 
-# 技能范围伤害
-func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5) -> Array:
+# 技能范围伤害（仅返回实际命中且存活的目标，支持不可变伤害快照覆盖）
+func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5, damage_override: float = -1.0) -> Array:
 	var affected: Array = []
 	if not is_instance_valid(skill) or not is_instance_valid(source):
 		return affected
+	var dmg_val: float = damage_override if damage_override >= 0.0 else skill.value
 	var visited: Dictionary = {}
 	for candidate in get_tree().get_nodes_in_group("enemy"):
 		var unit = candidate if candidate is BaseUnit else candidate.owner
@@ -261,13 +259,13 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		var offset = (unit.global_position - target_position).abs()
 		var edge_distance = Vector2(maxf(offset.x - half_size.x, 0.0), maxf(offset.z - half_size.z, 0.0))
 		if edge_distance.length_squared() <= affect_range * affect_range:
-			var ctx := DamageCtxPool.get_ctx(source, unit, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+			var ctx := DamageCtxPool.get_ctx(source, unit, dmg_val, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
 			ctx.skill = skill
 			if skill.skill_meta_res:
 				ctx.can_crit = skill.skill_meta_res.can_crit
 				ctx.can_miss = skill.skill_meta_res.can_miss
-			unit.take_skill_damage(ctx)
-			affected.append(unit)
+			if unit.take_skill_damage(ctx):
+				affected.append(unit)
 	return affected
 
 ## 伤害池：

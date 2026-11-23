@@ -152,8 +152,26 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 	return item_map
 
 
-func grant_item(source: BaseUnit, item_res: ItemResource) -> Item:
+const MAX_ITEM_SLOTS: int = 3
+
+
+func can_grant_item(source: BaseUnit, item_res: ItemResource) -> bool:
 	if not is_instance_valid(source) or item_res == null:
+		return false
+	if source.item_map.size() >= MAX_ITEM_SLOTS:
+		return false
+	if item_res.code != null and item_res.code != "" and source.item_map.has(item_res.code):
+		return false
+	return true
+
+
+func grant_item(source: BaseUnit, item_res: ItemResource) -> Item:
+	if not can_grant_item(source, item_res):
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
+			if is_instance_valid(source) and source.item_map.size() >= MAX_ITEM_SLOTS:
+				SOS.main.message_bar.set_message("无法装备：背包已满")
+			elif is_instance_valid(source) and item_res != null and source.item_map.has(item_res.code):
+				SOS.main.message_bar.set_message("已拥有同类物品")
 		return null
 	var new_item: Item = _initialize_item(source, item_res, source.item_map.size())
 	if new_item == null:
@@ -161,9 +179,6 @@ func grant_item(source: BaseUnit, item_res: ItemResource) -> Item:
 	if new_item.code == null or new_item.code == "":
 		new_item.code = new_item.id
 	var key := new_item.code
-	if source.item_map.has(key):
-		key = "%s_%s" % [new_item.code, new_item.id.substr(0, 6)]
-		new_item.code = key
 	_apply_bundle_effects(new_item, source)
 	new_item.unit = source
 	source.item_map[key] = new_item

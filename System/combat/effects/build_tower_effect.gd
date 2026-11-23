@@ -44,9 +44,8 @@ class _BuildTowerRuntime extends EffectRuntime:
 		_building.get_parent().add_child(_dust)
 		_dust.global_position = _gp
 
-		var common_util := _get_autoload(^"CommonUtil")
-		if is_instance_valid(_source_unit) and is_instance_valid(common_util) and common_util.has_method(&"play_audio"):
-			common_util.call(&"play_audio", _source_unit, "271137__strange_dragoon__building-constructing", 0.5)
+		if is_instance_valid(_source_unit):
+			CommonUtil.play_audio(_source_unit, "271137__strange_dragoon__building-constructing", 0.5)
 
 		_foundation = _building.get_node_or_null("FoundationBase")
 		if not is_instance_valid(_foundation):
@@ -81,9 +80,8 @@ class _BuildTowerRuntime extends EffectRuntime:
 		if disposed or not is_instance_valid(skill_sys) or not bool(skill_sys.call(&"_session_valid", _generation, _source_unit)) or not is_instance_valid(_building):
 			_cleanup_vfx()
 			return
-		var common_util := _get_autoload(^"CommonUtil")
-		if is_instance_valid(common_util) and common_util.has_method(&"play_audio"):
-			common_util.call(&"play_audio", _source_unit, "271134__strange_dragoon__building-placement", 1.0)
+		if is_instance_valid(_source_unit):
+			CommonUtil.play_audio(_source_unit, "271134__strange_dragoon__building-placement", 1.0)
 		var impact: Node3D = BUILDING_IMPACT_SCENE.instantiate()
 		_building.get_parent().add_child(impact)
 		impact.global_position = _gp

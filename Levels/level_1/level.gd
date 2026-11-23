@@ -45,6 +45,9 @@ func _ready() -> void:
     SOS.main.apply_graphics(self)
     SignalBus.bgm_volume_changed.connect(self._on_bgm_volume_changed)
     combat_context.register_unit(builder)
+    var initial_builder_tower := get_node_or_null("InitialBuilderTower") as BaseUnit
+    if is_instance_valid(initial_builder_tower):
+        combat_context.register_unit(initial_builder_tower)
     if wave_manager.manual_waves:
         var prototype_ui_layer := CanvasLayer.new()
         prototype_ui_layer.layer = 12

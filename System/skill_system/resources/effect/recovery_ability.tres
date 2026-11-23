@@ -1,26 +1,28 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=11 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://car80fwkedo05"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_abe"]
-[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_bd"]
-[ext_resource type="Script" path="res://System/combat/effects/modify_unit_pool_effect.gd" id="6_mup"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="2_ooqrg"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://oj0twq4bksbj" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_abe"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="4_ym7ny"]
+[ext_resource type="Script" uid="uid://df5y8cp61htjc" path="res://System/combat/buff_definition.gd" id="5_bd"]
+[ext_resource type="Script" uid="uid://bmoq6m27w1ylt" path="res://System/combat/effects/modify_unit_pool_effect.gd" id="6_mup"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="8_entab"]
 
 [sub_resource type="Resource" id="Resource_hp_pool"]
 script = ExtResource("6_mup")
-mana_pool = false
-percent_of_current = true
-amount = 1.0
+percent_of_max = true
+scale_by_recovery_factor = true
+amount = 2.0
 
 [sub_resource type="Resource" id="Resource_hp_buff"]
 script = ExtResource("5_bd")
 buff_id = &"health_rate_buff"
 group_id = &"recovery_health_rate_buff"
 lifetime_mode = 1
-stacking = 0
 period = 1.0
-periodic_effects = Array[ExtResource("3_ed")]([SubResource("Resource_hp_pool")])
+periodic_effects = Array[Resource]([SubResource("Resource_hp_pool")])
 
 [sub_resource type="Resource" id="Resource_hp_eff"]
 script = ExtResource("4_abe")
@@ -30,17 +32,17 @@ persist_after_phase = true
 [sub_resource type="Resource" id="Resource_mp_pool"]
 script = ExtResource("6_mup")
 mana_pool = true
-percent_of_current = true
-amount = 1.0
+percent_of_max = true
+scale_by_recovery_factor = true
+amount = 2.0
 
 [sub_resource type="Resource" id="Resource_mp_buff"]
 script = ExtResource("5_bd")
 buff_id = &"mana_rate_buff"
 group_id = &"recovery_mana_rate_buff"
 lifetime_mode = 1
-stacking = 0
 period = 1.0
-periodic_effects = Array[ExtResource("3_ed")]([SubResource("Resource_mp_pool")])
+periodic_effects = Array[Resource]([SubResource("Resource_mp_pool")])
 
 [sub_resource type="Resource" id="Resource_mp_eff"]
 script = ExtResource("4_abe")

@@ -328,6 +328,9 @@ material = SubResource("FogMaterial_ck2aa")
 unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0.16514, 0)
 
+[node name="InitialBuilderTower" parent="." instance=ExtResource("1_builder")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13, 0.16514, 0)
+
 [node name="TreasureChest" parent="." instance=ExtResource("29_hjlrc")]
 drop_item = SubResource("Resource_lj00k")
 

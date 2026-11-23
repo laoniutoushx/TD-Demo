@@ -39,11 +39,7 @@ class _DamageRuntime extends EffectRuntime:
 			var dmg_ctx: Variant = dmg_ctx_cls.new(source if is_instance_valid(source) else null, target, base_dmg)
 			dmg_ctx.shell_multiplier = _def.shell_multiplier
 			dmg_ctx.is_secondary = _def.is_secondary
-			var parent: CombatEventPayload = ctx.source_snapshot.get("event_payload")
-			if parent != null:
-				dmg_ctx.attack_uid = parent.root_id
-				dmg_ctx.proc_depth = parent.depth + 1
-				dmg_ctx.parent_event_id = parent.event_id
+			ctx.apply_lineage_to_damage(dmg_ctx)
 			if not _def.apply_source_modifiers and target.has_method(&"receive_damage"):
 				dmg_ctx.damage_source_type = dmg_ctx_cls.DamageSourceType.SKILL
 				target.call(&"receive_damage", dmg_ctx, false, true)

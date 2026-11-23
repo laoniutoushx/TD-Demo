@@ -14,6 +14,9 @@ var skill_scope_delegate: Callable
 var building: BaseUnit
 var callback: Callable
 var cost_paid := false
+var paid_mana: float = 0.0
+var paid_wood: int = 0
+var paid_money: int = 0
 var release_id := 0
 
 func snapshot() -> SkillContext:
@@ -22,6 +25,9 @@ func snapshot() -> SkillContext:
 	copy.callback = callback
 	copy.skill_scope_delegate = skill_scope_delegate
 	copy.cost_paid = cost_paid
+	copy.paid_mana = paid_mana
+	copy.paid_wood = paid_wood
+	copy.paid_money = paid_money
 	copy.release_id = release_id
 	return copy
 

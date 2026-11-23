@@ -1,12 +1,25 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=5 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://4qcub7yj68cy"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/force_field_effect.gd" id="4_eff"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="2_tm8sw"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://b3xudatwfp1n2" path="res://System/combat/effects/force_field_effect.gd" id="4_eff"]
+[ext_resource type="Script" uid="uid://df5y8cp61htjc" path="res://System/combat/buff_definition.gd" id="5_bd"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="5_swwhl"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="7_y7wqm"]
+
+[sub_resource type="Resource" id="Resource_shield_buff"]
+script = ExtResource("5_bd")
+buff_id = &"force_field"
+group_id = &"force_field"
+title = "力场护盾"
+icon_path = "force_field"
+duration = 15.0
 
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_eff")
+shield_buff = SubResource("Resource_shield_buff")
 
 [sub_resource type="Resource" id="Resource_phase"]
 script = ExtResource("2_ph")

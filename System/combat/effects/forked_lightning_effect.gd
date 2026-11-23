@@ -2,12 +2,24 @@ extends EffectDefinition
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
+@export var max_targets: int = 4
+@export var cone_angle_deg: float = 120.0
+@export var vfx_name: String = "forked_lightning"
+@export var lightning_preset: String = ""
+@export var audio_impact: String = "闪电链_爱给网_aigei_com"
+@export var audio_impact_vol: float = -4.0
+
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
-	return _ForkedLightningRuntime.new()
+	return _ForkedLightningRuntime.new(self)
 
 
 class _ForkedLightningRuntime extends EffectRuntime:
+	var _def: EffectDefinition
+
+	func _init(p_def: EffectDefinition) -> void:
+		_def = p_def
+
 	func _get_autoload(node_name: NodePath) -> Object:
 		var loop := Engine.get_main_loop()
 		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
@@ -19,41 +31,44 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		if not is_instance_valid(source_unit) or not is_instance_valid(primary_target):
 			return
 
-		var max_targets := 4
-		var cone_angle_deg := 120.0
-		var vfx_name := "forked_lightning"
-		var preset_path := ""
+		var eff_max_targets: int = maxi(1, int(_def.get(&"max_targets")))
+		var eff_cone_deg: float = float(_def.get(&"cone_angle_deg"))
+		var eff_vfx_name: String = str(_def.get(&"vfx_name"))
+		var eff_preset: String = str(_def.get(&"lightning_preset"))
 		if is_instance_valid(skill) and skill.value_ext is Dictionary:
-			max_targets = maxi(1, int(skill.value_ext.get("max_targets", 4)))
-			cone_angle_deg = float(skill.value_ext.get("cone_angle_deg", 120.0))
-			vfx_name = str(skill.value_ext.get("vfx_name", "forked_lightning"))
-			preset_path = str(skill.value_ext.get("lightning_preset", ""))
+			if skill.value_ext.has("max_targets"):
+				eff_max_targets = maxi(1, int(skill.value_ext.get("max_targets", eff_max_targets)))
+			if skill.value_ext.has("cone_angle_deg"):
+				eff_cone_deg = float(skill.value_ext.get("cone_angle_deg", eff_cone_deg))
+			if skill.value_ext.has("vfx_name"):
+				eff_vfx_name = str(skill.value_ext.get("vfx_name", eff_vfx_name))
+			if skill.value_ext.has("lightning_preset"):
+				eff_preset = str(skill.value_ext.get("lightning_preset", eff_preset))
 
 		var sys_util := _get_autoload(^"SystemUtil")
-		var common_util := _get_autoload(^"CommonUtil")
 		var unit_sys: Object = sys_util.get(&"unit_system") if is_instance_valid(sys_util) else null
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
 
-		var candidates: Array = unit_sys.call(&"get_units_in_range", source_unit, skill.match_range, BaseUnit.ARMOR_TYPE_ENUM.ENEMY) if is_instance_valid(unit_sys) and is_instance_valid(skill) else []
-		var hit_targets: Array = select_fork_targets(source_unit, primary_target, candidates, max_targets, cone_angle_deg)
+		var match_rng: float = float(ctx.source_snapshot.get("skill_match_range", skill.match_range if is_instance_valid(skill) else 10.0))
+		var candidates: Array = unit_sys.call(&"get_units_in_range", source_unit, match_rng, BaseUnit.ARMOR_TYPE_ENUM.ENEMY) if is_instance_valid(unit_sys) else []
+		var hit_targets: Array = select_fork_targets(source_unit, primary_target, candidates, eff_max_targets, eff_cone_deg)
 		if hit_targets.is_empty():
 			return
 
 		var fire_pos: Node3D = null
-		if is_instance_valid(common_util):
-			for fp in common_util.call(&"get_fire_pos", source_unit):
-				if is_instance_valid(fp) and fp is Node3D:
-					fire_pos = fp
-					break
+		for fp in CommonUtil.get_fire_pos(source_unit):
+			if is_instance_valid(fp) and fp is Node3D:
+				fire_pos = fp
+				break
 
 		var vfx: Node3D = null
 		if is_instance_valid(vfx_sys):
-			vfx = vfx_sys.call(&"create_vfx", vfx_name, VFXSystem.VFX_TYPE.RUNNING)
+			vfx = vfx_sys.call(&"create_vfx", eff_vfx_name, VFXSystem.VFX_TYPE.RUNNING)
 			if vfx != null:
 				(vfx_sys as Node).add_child(vfx)
-				if not preset_path.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(preset_path):
-					var preset_res = ResourceLoader.load(preset_path)
+				if not eff_preset.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(eff_preset):
+					var preset_res = ResourceLoader.load(eff_preset)
 					if preset_res != null:
 						vfx.call("apply_preset", preset_res)
 				if vfx.has_method("set_targets"):
@@ -75,24 +90,16 @@ class _ForkedLightningRuntime extends EffectRuntime:
 				dmg_sys.call(&"skill_damage", skill, source_unit, target)
 
 		RTS_CTRL.add_trauma(0.18, primary_target.global_position)
-		if is_instance_valid(common_util):
-			common_util.call(&"play_audio", primary_target, "闪电链_爱给网_aigei_com", -4)
+		var aud := str(_def.get(&"audio_impact"))
+		if not aud.is_empty():
+			CommonUtil.play_audio(primary_target, aud, float(_def.get(&"audio_impact_vol")))
 
 		if vfx != null:
 			if vfx.has_method("play"):
 				vfx.call("play")
 			var wait_dur := float(vfx.call("get_total_duration")) if vfx.has_method("get_total_duration") else 0.55
-			var loop := Engine.get_main_loop()
-			if loop is SceneTree:
-				var vfx_ref: WeakRef = weakref(vfx)
-				(loop as SceneTree).create_timer(wait_dur).timeout.connect(func() -> void:
-					var v := vfx_ref.get_ref() as Node3D
-					if is_instance_valid(v):
-						if is_instance_valid(vfx_sys):
-							vfx_sys.call(&"recycle_vfx", v)
-						else:
-							v.queue_free()
-				)
+			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
+				vfx_sys.call(&"schedule_recycle", vfx, wait_dur)
 
 	static func select_fork_targets(source_unit: Node, primary_target: Node, candidates: Array, max_targets: int, cone_angle_deg: float) -> Array:
 		var result: Array = []

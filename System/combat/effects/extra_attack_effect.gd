@@ -29,7 +29,7 @@ class _ExtraAttackRuntime extends EffectRuntime:
 			var victim := _pick_enemy_for_attacker(source, primary_target if _def.exclude_primary_target else null)
 			if not is_instance_valid(victim):
 				return
-			_fire_secondary(resolver, dmg_ctx_cls, source, victim)
+			_fire_secondary(resolver, dmg_ctx_cls, source, victim, ctx)
 			return
 
 		var origin: Vector3 = ctx.origin_pos
@@ -41,13 +41,14 @@ class _ExtraAttackRuntime extends EffectRuntime:
 			var ally: Object = allies[i]
 			var victim := _pick_enemy_for_attacker(ally, primary_target if _def.exclude_primary_target else null)
 			if is_instance_valid(victim):
-				_fire_secondary(resolver, dmg_ctx_cls, ally, victim)
+				_fire_secondary(resolver, dmg_ctx_cls, ally, victim, ctx)
 
-	func _fire_secondary(resolver, dmg_ctx_cls, attacker: Object, victim: Object) -> void:
+	func _fire_secondary(resolver, dmg_ctx_cls, attacker: Object, victim: Object, ctx: ExecutionContext) -> void:
 		var atk: float = float(attacker.get(&"attack_value")) if attacker.get(&"attack_value") != null else 0.0
 		var hit = dmg_ctx_cls.new(attacker, victim, atk * _def.damage_ratio)
 		hit.is_secondary = true
 		hit.hit_role = &"secondary"
+		ctx.apply_lineage_to_damage(hit)
 		if attacker.get(&"shell_damage_mult") != null:
 			hit.shell_multiplier = float(attacker.get(&"shell_damage_mult"))
 		resolver.resolve(hit)

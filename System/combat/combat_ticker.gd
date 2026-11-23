@@ -16,7 +16,9 @@ func spawn_runner(
 	buff_service: BuffService = null,
 	control_service: ControlService = null,
 	session_validator: Callable = Callable(),
-	initial_snapshot: Dictionary = {}
+	initial_snapshot: Dictionary = {},
+	on_completed: Callable = Callable(),
+	commit_cost_fn: Callable = Callable()
 ) -> AbilityRunner:
 	var cast_id: int = _next_cast_id
 	_next_cast_id += 1
@@ -26,6 +28,10 @@ func spawn_runner(
 	var runner := AbilityRunner.new(plan, ctx, presentation_port, buff_service, control_service)
 	if session_validator.is_valid():
 		runner.set_session_validator(session_validator)
+	if commit_cost_fn.is_valid():
+		runner.set_commit_cost_callback(commit_cost_fn)
+	if on_completed.is_valid():
+		runner.completed.connect(on_completed, CONNECT_ONE_SHOT)
 	_runners.append(runner)
 	runner.start()
 	if runner.is_finished():

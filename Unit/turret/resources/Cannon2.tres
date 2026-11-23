@@ -6,7 +6,7 @@
 [ext_resource type="Script" uid="uid://yerxss0el3ef" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_lbfal"]
 [ext_resource type="Resource" uid="uid://bf0q35eb5u1aj" path="res://Unit/turret/resources/Cannon3.tres" id="5_lbfal"]
 [ext_resource type="Script" uid="uid://it5p3x5runhq" path="res://System/buff_system/domain/buff_resource.gd" id="6_07yqr"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="7_ab"]
+[ext_resource type="Resource" uid="uid://m8j236kko656" path="res://System/skill_system/resources/building/building_level_up_ability.tres" id="7_ab"]
 
 [sub_resource type="Resource" id="Resource_amf87"]
 script = ExtResource("4_lbfal")
