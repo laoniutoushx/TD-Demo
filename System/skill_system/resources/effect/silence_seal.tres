@@ -1,0 +1,76 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_pc1ce"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_lwhey"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_f8pbw"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_rh3g0"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_r241l"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_0loey"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_lngvi"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_2couw"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_ukbrk"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_f226m"]
+
+[sub_resource type="Resource" id="Resource_v11tg"]
+script = ExtResource("2_lwhey")
+cue_id = &"silence_seal.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_5lrup"]
+script = ExtResource("4_rh3g0")
+attribute = &"magic_resistance"
+op = 0
+value = -0.25
+
+[sub_resource type="Resource" id="Resource_5saug"]
+script = ExtResource("5_r241l")
+buff_id = &"silence_hex_seal"
+group_id = &"silence_seal"
+title = "沉默封印"
+desc = "禁止敌方施放技能，同时魔抗 -25%。"
+modifiers = Array[ExtResource("4_rh3g0")]([SubResource("Resource_5lrup")])
+controls = Array[StringName]([&"CanCast"])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"silence"])
+
+[sub_resource type="Resource" id="Resource_pelog"]
+script = ExtResource("6_0loey")
+radius = 11.0
+damage_multiplier = 0.0
+flat_bonus = 90.0
+attack_element_override = 1
+on_hit_buff = SubResource("Resource_5saug")
+
+[sub_resource type="Resource" id="Resource_k3v8r"]
+script = ExtResource("1_pc1ce")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_f8pbw")]([SubResource("Resource_pelog")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_lwhey")]([SubResource("Resource_v11tg")])
+
+[sub_resource type="Resource" id="Resource_664eu"]
+script = ExtResource("8_2couw")
+ability_id = &"silence_seal"
+phases = Array[ExtResource("1_pc1ce")]([SubResource("Resource_k3v8r")])
+entry_phase = &"active"
+
+[resource]
+script = ExtResource("9_ukbrk")
+disable_check = 1
+code = "silence_seal"
+title = "游侠·暗影沉默"
+desc = "向 11 米内释放暗影沉默箭阵，封印敌方技能并降低 25% 魔抗，持续 5 秒。"
+icon_path = "res://Asserts/Images/icon/skill/mult_attack.png"
+cooldown = 10.0
+mana_cost = 16.0
+damage_range = 11.0
+match_range = 11.0
+range = 11.0
+release_distance = 11.0
+value = 90.0
+run_distance = 11.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = SubResource("Resource_664eu")

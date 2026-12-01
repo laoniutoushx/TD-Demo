@@ -366,6 +366,8 @@ var boss_dmg: float = 0.0
 var base_boss_dmg: float = 0.0
 var armor_pen: float = 0.0
 var base_armor_pen: float = 0.0
+var base_armor_amount: float = 0.0
+var base_magic_resistance: float = 0.0
 var armor_shell_remaining: float:
 	get: return runtime.armor_shell_remaining
 	set(value):
@@ -532,6 +534,8 @@ func clazz_init():
 		base_bounce_times = float(bounce_times)
 		base_bounce_distance = bounce_distance
 		base_cooldown_scale = cooldown_scale
+		base_armor_amount = armor_amount
+		base_magic_resistance = magic_resistance
 		runtime.roll_initial_attributes(clazz)
 
 	

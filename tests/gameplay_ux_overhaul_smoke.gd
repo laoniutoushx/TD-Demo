@@ -23,7 +23,7 @@ func _run() -> void:
 
 	var scan_diag = validator.scan_project(["res://Content"])
 	assert(scan_diag.is_ok(), "ContentValidator failed")
-	assert(registry.get_blessings().size() == 22, "Expected 22 formal blessings")
+	assert(registry.get_blessings().size() == 48, "Expected 48 formal blessings")
 
 	var lc = sos.main.level_controller
 	lc.save_service.create_or_reset_slot(2, "UX总览回归档")
@@ -173,9 +173,45 @@ func _run() -> void:
 	# ---------------------------------------------------------
 	assert(is_instance_valid(lvl.warehouse_tower), "WarehouseTower must be spawned on map")
 	assert(rts_picker.is_selectable(lvl.warehouse_tower), "WarehouseTower must be RTSPicker selectable")
-	pc.refresh_selection_units({lvl.warehouse_tower.get_instance_id(): lvl.warehouse_tower}, Vector3.ZERO, pc.PLAYER_STATUS.DEFAULT)
+	pc.refresh_selection_units({}, Vector3.ZERO, pc.PLAYER_STATUS.DEFAULT)
 	await process_frame
-	assert(lvl.forge_overlay.visible == true, "Selecting WarehouseTower must open forge_overlay")
+	var cam: Camera3D = lvl.get_node("RayPickerCamera")
+	var wh_screen: Vector2 = cam.unproject_position(lvl.warehouse_tower.get_selection_aabb().get_center())
+	pc.update_hover_state(wh_screen)
+	assert(pc._current_hovered_target == lvl.warehouse_tower, "Hovering WarehouseTower must target it")
+	var wh_press := InputEventMouseButton.new()
+	wh_press.button_index = MOUSE_BUTTON_LEFT
+	wh_press.pressed = true
+	wh_press.position = wh_screen
+	pc.selection_box._unhandled_input(wh_press)
+	var wh_release := InputEventMouseButton.new()
+	wh_release.button_index = MOUSE_BUTTON_LEFT
+	wh_release.pressed = false
+	wh_release.position = wh_screen
+	pc.selection_box._input(wh_release)
+	await process_frame
+	assert(lvl.forge_overlay.visible == true, "Real SelectionBox left-click on WarehouseTower must open forge_overlay")
+
+	# Drag box-selection across WarehouseTower must NOT open forge_overlay
+	lvl.forge_overlay.close_forge()
+	await process_frame
+	var drag_press := InputEventMouseButton.new()
+	drag_press.button_index = MOUSE_BUTTON_LEFT
+	drag_press.pressed = true
+	drag_press.position = wh_screen - Vector2(30.0, 30.0)
+	pc.selection_box._unhandled_input(drag_press)
+	var drag_motion := InputEventMouseMotion.new()
+	drag_motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	drag_motion.position = wh_screen + Vector2(30.0, 30.0)
+	pc.selection_box._input(drag_motion)
+	var drag_release := InputEventMouseButton.new()
+	drag_release.button_index = MOUSE_BUTTON_LEFT
+	drag_release.pressed = false
+	drag_release.position = wh_screen + Vector2(30.0, 30.0)
+	pc.selection_box._input(drag_release)
+	await process_frame
+	assert(lvl.forge_overlay.visible == false, "Drag box-selection over WarehouseTower must not open forge_overlay")
+	lvl.forge_overlay.open_forge()
 
 	# Auto-merge 9 white -> 3 green -> 1 blue
 	item_sys.backpack_items.clear()

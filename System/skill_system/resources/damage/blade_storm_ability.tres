@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_kndu0"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_yi8fr"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_rfvtx"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="4_kndu0"]
+[ext_resource type="Resource" path="res://Content/buffs/corrosive_armor_shred.tres" id="5_yi8fr"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="6_rfvtx"]
+[ext_resource type="Script" path="res://System/combat/effects/spawn_zone_effect.gd" id="7_1jt5b"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="8_todp4"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="9_5h583"]
+
+[sub_resource type="Resource" id="Resource_err3t"]
+script = ExtResource("2_yi8fr")
+cue_id = &"blade_storm.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_i33au"]
+script = ExtResource("4_kndu0")
+damage_multiplier = 1.6
+flat_bonus = 95.0
+force_skill_source = true
+
+[sub_resource type="Resource" id="Resource_cefmh"]
+script = ExtResource("6_rfvtx")
+buff_definition = ExtResource("5_yi8fr")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_m1k3l"]
+script = ExtResource("7_1jt5b")
+duration = 4.0
+radius = 7.5
+period = 0.8
+periodic_effects = Array[ExtResource("3_rfvtx")]([SubResource("Resource_i33au"), SubResource("Resource_cefmh")])
+
+[sub_resource type="Resource" id="Resource_hvbd2"]
+script = ExtResource("1_kndu0")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_rfvtx")]([SubResource("Resource_m1k3l")])
+max_duration = 4.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_yi8fr")]([SubResource("Resource_err3t")])
+
+[resource]
+script = ExtResource("9_5h583")
+ability_id = &"blade_storm"
+phases = Array[ExtResource("1_kndu0")]([SubResource("Resource_hvbd2")])
+entry_phase = &"active"

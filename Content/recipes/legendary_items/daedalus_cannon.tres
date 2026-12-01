@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_jdxob"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_6boeu"]
+
+[sub_resource type="Resource" id="Resource_wjtr8"]
+script = ExtResource("2_6boeu")
+attribute = &"crit_chance"
+op = 0
+value = 0.22
+
+[resource]
+script = ExtResource("1_jdxob")
+recipe_id = &"daedalus_cannon"
+title = "代达罗斯·大炮"
+desc = "Dota 大炮：超高暴击伤害，且每第 4 次攻击必定暴击。"
+dust_cost = 100
+guaranteed_crit_interval = 4
+affixes = {
+&"attack_value": 0.38,
+&"crit_multiplier": 0.65
+}
+stat_per_level = {
+"agi": 1.8,
+"str": 1.4
+}
+unique_modifiers = Array[ExtResource("2_6boeu")]([SubResource("Resource_wjtr8")])

@@ -1,0 +1,57 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_qst8v"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_o4mcf"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_3i1gi"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_stcje"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_urso6"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_hx27f"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_prboc"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_sc70i"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_f18of"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_d1pah"]
+
+[sub_resource type="Resource" id="Resource_p47ao"]
+script = ExtResource("7_prboc")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 95.0
+attack_element_override = 6
+hit_role = &"blitz_detonate"
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_geqrf"]
+script = ExtResource("8_sc70i")
+buff_id = &"blitz_mark"
+group_id = &"blitz_mark"
+title = "霹雳滞雷"
+desc = "蓄积伤害达 80 点立即引爆天雷，造成范围纯粹雷伤。"
+duration = 4.0
+tags = Array[StringName]([&"curse", &"blitz"])
+damage_threshold_to_detonate = 80.0
+detonate_effects = Array[Resource]([SubResource("Resource_p47ao")])
+
+[sub_resource type="Resource" id="Resource_k2jxv"]
+script = ExtResource("9_f18of")
+buff_definition = SubResource("Resource_geqrf")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_mj2lw"]
+script = ExtResource("4_stcje")
+rule_id = &"r_blitz_strike"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_hx27f")]([SubResource("Resource_k2jxv")])
+
+[sub_resource type="Resource" id="Resource_7480e"]
+script = ExtResource("2_o4mcf")
+bundle_id = &"b_blitz_strike"
+trigger_rules = Array[ExtResource("4_stcje")]([SubResource("Resource_mj2lw")])
+
+[resource]
+script = ExtResource("10_d1pah")
+card_id = &"leizhenzi_blitz_strike"
+title = "雷震子·霹雳滞雷"
+desc = "攻击附带「霹雳滞雷」：目标累计承伤达 80 点立即天降纯粹落雷引爆。"
+bundle = SubResource("Resource_7480e")
+pantheon = &"thunder"
+rarity = 1

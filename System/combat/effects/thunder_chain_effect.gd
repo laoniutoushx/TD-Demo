@@ -2,12 +2,15 @@ extends EffectDefinition
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
+@export var on_hit_buff: BuffDefinition = null
+
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
-	return _ThunderChainRuntime.new()
+	return _ThunderChainRuntime.new(self)
 
 
 class _ThunderChainRuntime extends EffectRuntime:
+	var _def: Resource = null
 	var _skill: Skill
 	var _src_u: BaseUnit
 	var _tgt_u: BaseUnit
@@ -15,6 +18,9 @@ class _ThunderChainRuntime extends EffectRuntime:
 	var _waves_left: int = 0
 	var _interval: float = 0.1
 	var _accum: float = 0.0
+
+	func _init(p_def: Resource = null) -> void:
+		_def = p_def
 
 	func is_sustained() -> bool:
 		return true
@@ -117,6 +123,12 @@ class _ThunderChainRuntime extends EffectRuntime:
 			RTS_CTRL.add_trauma(0.12, tgt_u.global_position)
 		if is_instance_valid(src_u) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):
 			dmg_sys.call(&"skill_damage", _skill, src_u, tgt_u)
+		if _def != null and _def.get(&"on_hit_buff") != null and is_instance_valid(tgt_u) and tgt_u.is_alive():
+			var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
+			var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
+			if buff_svc != null:
+				var caster_ref: Object = _skill.unit if (is_instance_valid(_skill) and is_instance_valid(_skill.unit)) else src_u
+				buff_svc.acquire(_def.get(&"on_hit_buff") as BuffDefinition, caster_ref, tgt_u)
 
 		if vfx == null:
 			return

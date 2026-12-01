@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="1_6j16d"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_86pnw"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="3_yja07"]
+
+[sub_resource type="Resource" id="Resource_fnr6k"]
+script = ExtResource("1_6j16d")
+radius = 4.0
+damage_multiplier = 0.0
+flat_bonus = 90.0
+attack_element_override = 3
+hit_role = &"winter_harvest"
+ignore_defense = true
+target_max_hp_ratio = 0.08
+
+[sub_resource type="Resource" id="Resource_e473m"]
+script = ExtResource("2_86pnw")
+op = 1
+value = -0.05
+
+[resource]
+script = ExtResource("3_yja07")
+buff_id = &"chill_ten_stack"
+group_id = &"chill_ten"
+title = "极寒十层"
+desc = "每层降低 5% 移速，最多 10 层；满层触发冬日收割纯粹冰爆。"
+modifiers = Array[ExtResource("2_86pnw")]([SubResource("Resource_e473m")])
+duration = 6.0
+stacking = 2
+max_stacks = 10
+tags = Array[StringName]([&"curse", &"frost"])
+refresh_all_stacks_on_apply = true
+max_stack_effects = Array[Resource]([SubResource("Resource_fnr6k")])
+consume_on_max_stacks = true

@@ -25,7 +25,43 @@ const AFFIX_POOL := [
 	{"id": &"shell_damage_mult", "min": 0.10, "max": 0.20},
 	{"id": &"splash_radius", "min": 0.30, "max": 0.60},
 	{"id": &"boss_dmg", "min": 0.10, "max": 0.18},
+	{"id": &"armor_pen", "min": 0.08, "max": 0.14},
+	{"id": &"cooldown_scale", "min": -0.06, "max": -0.10},
+	{"id": &"attack_range", "min": 1.0, "max": 2.2},
+	{"id": &"bounce_times", "min": 1.0, "max": 1.0},
 ]
+
+const AFFIX_NAME_PREFIX := {
+	&"attack_value": "破军",
+	&"attack_rate": "疾风",
+	&"crit_chance": "鹰眼",
+	&"crit_multiplier": "诛心",
+	&"damage_dealt_mult": "战意",
+	&"shell_damage_mult": "碎甲",
+	&"splash_radius": "焚天",
+	&"boss_dmg": "屠神",
+	&"armor_pen": "蚀骨",
+	&"cooldown_scale": "时光",
+	&"attack_range": "追星",
+	&"bounce_times": "惊雷",
+}
+
+const TIER_WEAPON_NOUN := ["短刃", "战符", "灵宝", "玄兵", "仙器", "神兵"]
+
+const AFFIX_ICONS := {
+	&"attack_value": "res://Asserts/Images/icon/item/axe.png",
+	&"attack_rate": "res://Asserts/Images/icon/skill/ack_speed_up.png",
+	&"crit_chance": "res://Asserts/Images/icon/skill/critical_hit.png",
+	&"crit_multiplier": "res://Asserts/Images/icon/skill/critical_hit.png",
+	&"damage_dealt_mult": "res://Asserts/Images/icon/skill/rage_power.png",
+	&"shell_damage_mult": "res://Asserts/Images/icon/skill/storm_hammer.png",
+	&"splash_radius": "res://Asserts/Images/icon/skill/fire_rain.png",
+	&"boss_dmg": "res://Asserts/Images/icon/skill/zeus_lightning_bolt.png",
+	&"armor_pen": "res://Asserts/Images/icon/skill/scream_pain.png",
+	&"cooldown_scale": "res://Asserts/Images/icon/skill/force_field.png",
+	&"attack_range": "res://Asserts/Images/icon/skill/mult_attack.png",
+	&"bounce_times": "res://Asserts/Images/icon/skill/thunder_chain.png",
+}
 
 
 static func get_legendary_recipes() -> Dictionary:
@@ -59,6 +95,13 @@ static func generate_random_item(rarity: int, rng: RandomNumberGenerator = null,
 		affixes[af["id"]] = snappedf(r.randf_range(af["min"], af["max"]) * mult, 0.001)
 
 	item.random_affixes = affixes
+	if not affixes.is_empty():
+		var lead_key: StringName = StringName(str(affixes.keys()[0]))
+		var prefix: String = str(AFFIX_NAME_PREFIX.get(lead_key, "神匠"))
+		var noun: String = TIER_WEAPON_NOUN[tier]
+		item.title = "%s%s" % [prefix, noun]
+		item.code = "gen_%s_t%d_%d" % [String(lead_key), tier, r.randi_range(100, 999)]
+		item.icon_path = str(AFFIX_ICONS.get(lead_key, "res://Asserts/Images/icon/item/axe.png"))
 	if tier == RarityTier.ORANGE:
 		item.is_growth_equip = true
 		item.equip_max_level = 10

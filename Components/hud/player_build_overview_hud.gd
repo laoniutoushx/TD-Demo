@@ -7,13 +7,16 @@ const ItemFormatterScript = preload("res://System/item_system/item_description_f
 
 const PANEL_SIZE := Vector2(580.0, 420.0)
 const PANTHEON_NAMES := {
-	&"thunder": "雷部·天罚",
-	&"fire": "火部·焚天",
-	&"water": "水部·沧溟",
-	&"wealth": "财部·玄坛",
-	&"fate": "命格·造化",
+	&"flame": "火部·祝融",
+	&"thunder": "雷部·雷震子",
+	&"frost": "水部·共工",
+	&"earth": "土部·后土",
+	&"fate": "财部·赵公明",
+	&"fire": "火部·祝融",
+	&"water": "水部·共工",
+	&"wealth": "土部·后土",
 	&"gonggong_resonance": "水部·共工共鸣",
-	&"houtu_resonance": "财部·后土共鸣",
+	&"houtu_resonance": "土部·后土共鸣",
 	&"leizhenzi_resonance": "雷部·雷震子共鸣",
 	&"zhaogongming_resonance": "财部·赵公明共鸣",
 	&"zhurong_resonance": "火部·祝融共鸣",
@@ -22,10 +25,10 @@ const SCOPE_NAMES := {
 	0: "授予建筑",
 	1: "单位改造",
 	2: "限定塔型",
-	3: "全局法则",
-	4: "装备赐福",
-	5: "神系共鸣",
-	6: "指挥神技",
+	3: "神系共鸣",
+	4: "全局法则",
+	5: "指挥神技",
+	6: "装备赐福",
 }
 const GLOBAL_STAT_NAMES := {
 	&"bounce_damage_retention": "雷链弹跳保留率",
@@ -36,6 +39,15 @@ const GLOBAL_STAT_NAMES := {
 	&"wave_reward_base": "波次基础奖励",
 	&"sell_refund_ratio": "出售返还比例",
 	&"salvage_dust_mult": "分解粉尘加成",
+	&"salvage_dust_bonus": "分解粉尘加成",
+	&"origination_dual_curse_mult": "源初双咒共振增伤",
+	&"population_grace_delta": "人口宽限修正",
+	&"slow_armor_erode": "弱水侵蚀削甲",
+	&"crisis_slow_boost": "危机减速延控",
+	&"jam_resist_pct": "抗干扰缩减",
+	&"enemy_shell_suppress_pct": "护壳压制",
+	&"merge_great_bonus": "三合一跳阶率",
+	&"burn_blocks_regen": "灼烧禁疗",
 }
 
 var toggle_button: Button = null
@@ -221,6 +233,10 @@ func refresh() -> void:
 					var rarity_i := clampi(int(card.get(&"rarity")), 0, 5)
 					var r_col: String = ItemFormatterScript.get_rarity_color(rarity_i)
 					var scope_str: String = str(SCOPE_NAMES.get(int(card.get(&"card_scope")), "祝福"))
+					if card.get(&"is_duo_boon") == true:
+						scope_str = "双神联动·" + scope_str
+					elif card.get(&"is_chaos_boon") == true:
+						scope_str = "混沌契约·" + scope_str
 					lines.append("  • [color=%s]%s[/color] ×%d [%s] — %s" % [
 						r_col, str(card.get(&"title")), cnt, scope_str, str(card.get(&"desc"))
 					])

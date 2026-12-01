@@ -13,6 +13,12 @@ const ANCHOR_UNIT_HP := 30.0
 @export var force_skill_source := false
 @export var apply_source_modifiers := true
 @export var is_secondary := false
+@export var ignore_defense: bool = false
+@export var target_max_hp_ratio: float = 0.0
+@export var boss_hp_ratio_scale: float = 0.25
+@export var target_missing_hp_ratio: float = 0.0
+@export var scale_by_buff_stacks_group: StringName = &""
+@export var consume_scaled_buff_group: bool = false
 
 
 func create_runtime(ctx: ExecutionContext) -> EffectRuntime:
@@ -41,15 +47,38 @@ class _DamageRuntime extends EffectRuntime:
 				mult = _def.shielded_damage_multiplier
 		var base_dmg := float(ctx.source_snapshot.get("base_damage", 0.0)) * mult \
 			+ _def.flat_bonus + _def.anchor_hp_ratio * ANCHOR_UNIT_HP
+		if _def.target_max_hp_ratio > 0.0 and target.get(&"max_health") != null:
+			var mhp := maxf(0.0, float(target.get(&"max_health")))
+			var t_clz: Variant = target.get(&"clazz")
+			var is_boss_t: bool = t_clz != null and t_clz.get(&"is_boss") == true
+			var ratio_eff := _def.target_max_hp_ratio * (_def.boss_hp_ratio_scale if is_boss_t else 1.0)
+			base_dmg += mhp * ratio_eff
+		if _def.target_missing_hp_ratio > 0.0 and target.get(&"max_health") != null and target.get(&"health") != null:
+			var missing := maxf(0.0, float(target.get(&"max_health")) - float(target.get(&"health")))
+			var t_clz2: Variant = target.get(&"clazz")
+			var is_boss_t2: bool = t_clz2 != null and t_clz2.get(&"is_boss") == true
+			var m_ratio := _def.target_missing_hp_ratio * (_def.boss_hp_ratio_scale if is_boss_t2 else 1.0)
+			base_dmg += missing * m_ratio
+		if _def.scale_by_buff_stacks_group != &"":
+			var bs := _resolve_buff_service(ctx)
+			if bs != null:
+				var stacks: int = bs.get_group_stacks(target, _def.scale_by_buff_stacks_group)
+				if stacks > 0:
+					base_dmg *= float(stacks)
+					if _def.consume_scaled_buff_group:
+						bs.remove_group(target, _def.scale_by_buff_stacks_group)
 		var source := ctx.get_source()
 		if target.has_method(&"apply_snapshot_damage"):
 			target.call(&"apply_snapshot_damage", base_dmg)
 		elif target.has_method(&"take_damage"):
 			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
 			var src_type: int = dmg_ctx_cls.DamageSourceType.SKILL if _def.force_skill_source else dmg_ctx_cls.DamageSourceType.UNIT
-			var dmg_ctx: Variant = dmg_ctx_cls.new(source if is_instance_valid(source) else null, target, base_dmg, dmg_ctx_cls.DamageType.NORMAL, src_type)
+			var base_unit_cls := load("res://Scripts/base/BaseUnit.gd")
+			var valid_src: Variant = source if (is_instance_valid(source) and is_instance_of(source, base_unit_cls)) else null
+			var dmg_ctx: Variant = dmg_ctx_cls.new(valid_src, target, base_dmg, dmg_ctx_cls.DamageType.NORMAL, src_type)
 			dmg_ctx.shell_multiplier = _def.shell_multiplier
 			dmg_ctx.is_secondary = _def.is_secondary
+			dmg_ctx.ignore_defense = _def.ignore_defense
 			if _def.hit_role != &"":
 				dmg_ctx.hit_role = _def.hit_role
 			if _def.attack_element_override >= 0:
@@ -64,3 +93,16 @@ class _DamageRuntime extends EffectRuntime:
 			else:
 				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dmg_ctx, source)
 				target.call(&"take_damage", dmg_ctx)
+
+	func _resolve_buff_service(ctx: ExecutionContext) -> BuffService:
+		var bctx: Variant = ctx.params.get(&"battle_context")
+		if bctx != null and bctx.has_method(&"resolve_buff_service"):
+			var resolved: BuffService = bctx.call(&"resolve_buff_service") as BuffService
+			if resolved != null:
+				return resolved
+		var loop := Engine.get_main_loop()
+		if loop is SceneTree:
+			var su := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
+			if is_instance_valid(su) and su.get(&"buff_system") != null:
+				return su.get(&"buff_system").get(&"buff_service") as BuffService
+		return null

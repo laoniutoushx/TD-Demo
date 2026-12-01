@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="1_basrt"]
+
+[resource]
+script = ExtResource("1_basrt")
+card_id = &"fate_origination_dual_curse"
+title = "源初·双咒共振"
+desc = "（哈迪斯2核心）敌人同时身中至少 2 种不同诅咒时，对其造成的所有伤害额外 +35%。"
+pantheon = &"fate"
+rarity = 2
+global_stat_deltas = {
+&"origination_dual_curse_mult": 0.35
+}

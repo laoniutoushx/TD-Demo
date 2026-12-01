@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_2nesi"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="2_otwa7"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="3_ydokc"]
+
+[sub_resource type="Resource" id="Resource_245cs"]
+script = ExtResource("2_otwa7")
+damage_multiplier = 0.0
+flat_bonus = 9.0
+hit_role = &"hangover_tick"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+
+[resource]
+script = ExtResource("3_ydokc")
+buff_id = &"hangover_wine_poison"
+group_id = &"hangover_poison"
+title = "醉酒宿醉毒"
+desc = "可叠加 8 层，每层每 0.6 秒造成 9 点纯粹毒伤。"
+duration = 4.5
+period = 0.6
+stacking = 2
+max_stacks = 8
+tags = Array[StringName]([&"curse", &"poison"])
+periodic_effects = Array[Resource]([SubResource("Resource_245cs")])

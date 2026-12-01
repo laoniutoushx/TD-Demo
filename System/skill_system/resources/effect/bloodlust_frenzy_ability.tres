@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_dkf8r"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_y8t5w"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ar218"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_xp1e7"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_tg3nh"]
+[ext_resource type="Script" path="res://System/combat/effects/classic_aura_effect.gd" id="6_kphif"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_igv87"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_cug7g"]
+
+[sub_resource type="Resource" id="Resource_ak3mw"]
+script = ExtResource("2_y8t5w")
+cue_id = &"bloodlust_frenzy.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_f8rua"]
+script = ExtResource("4_xp1e7")
+attribute = &"attack_rate"
+op = 1
+value = 0.35
+
+[sub_resource type="Resource" id="Resource_ab1pr"]
+script = ExtResource("4_xp1e7")
+attribute = &"crit_chance"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_fgdwa"]
+script = ExtResource("5_tg3nh")
+buff_id = &"bloodlust_frenzy_aura"
+group_id = &"bloodlust_frenzy_aura"
+title = "嗜血战意"
+modifiers = Array[ExtResource("4_xp1e7")]([SubResource("Resource_f8rua"), SubResource("Resource_ab1pr")])
+lifetime_mode = 1
+tags = Array[StringName]([&"aura", &"buff"])
+
+[sub_resource type="Resource" id="Resource_apkyj"]
+script = ExtResource("6_kphif")
+duration = 10.0
+ally_buff = SubResource("Resource_fgdwa")
+
+[sub_resource type="Resource" id="Resource_gps01"]
+script = ExtResource("1_dkf8r")
+phase_id = &"active"
+sustained = Array[ExtResource("3_ar218")]([SubResource("Resource_apkyj")])
+max_duration = 10.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_y8t5w")]([SubResource("Resource_ak3mw")])
+
+[resource]
+script = ExtResource("8_cug7g")
+ability_id = &"bloodlust_frenzy"
+phases = Array[ExtResource("1_dkf8r")]([SubResource("Resource_gps01")])
+entry_phase = &"active"

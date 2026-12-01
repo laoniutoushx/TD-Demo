@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_wi0cw"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="2_w52qy"]
+[ext_resource type="Script" path="res://System/combat/effects/spread_buff_effect.gd" id="3_2xbv5"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="4_y03lu"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_pkus6"]
+
+[sub_resource type="Resource" id="Resource_i1b1a"]
+script = ExtResource("2_w52qy")
+radius = 5.0
+damage_multiplier = 0.0
+flat_bonus = 35.0
+hit_role = &"plague_death"
+ignore_defense = true
+target_max_hp_ratio = 0.05
+
+[sub_resource type="Resource" id="Resource_6dj6b"]
+script = ExtResource("3_2xbv5")
+buff_resource_path = "res://Content/buffs/plague_blight.tres"
+
+[sub_resource type="Resource" id="Resource_bo8pv"]
+script = ExtResource("4_y03lu")
+damage_multiplier = 0.0
+flat_bonus = 10.0
+hit_role = &"plague_tick"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_max_hp_ratio = 0.025
+
+[resource]
+script = ExtResource("5_pkus6")
+buff_id = &"plague_blight"
+group_id = &"plague_blight"
+title = "瘟疫毒蚀"
+desc = "每 0.8 秒造成最大生命百分比纯粹毒伤；死亡时毒爆并传染周围 2 名敌人。"
+duration = 6.0
+period = 0.8
+tags = Array[StringName]([&"curse", &"poison"])
+periodic_effects = Array[Resource]([SubResource("Resource_bo8pv")])
+on_owner_death_effects = Array[Resource]([SubResource("Resource_i1b1a"), SubResource("Resource_6dj6b")])

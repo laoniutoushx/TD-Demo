@@ -35,6 +35,8 @@ var can_crit: bool = false
 var can_miss: bool = false
 var is_secondary: bool = false
 var from_ult: bool = false
+var ignore_defense: bool = false
+var is_hitch_echo: bool = false
 var skill: Variant = null
 
 func _init(_source: BaseUnit, _target: BaseUnit, _damage: float, _damage_type: DamageType = DamageCtx.DamageType.NORMAL, _damage_source: DamageSourceType = DamageSourceType.UNIT) -> void:

@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/blade_storm_ability.tres" id="1_tihe6"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="10_8417x"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="11_a851s"]
+
+[resource]
+script = ExtResource("10_8417x")
+disable_check = 1
+code = "blade_storm"
+title = "剑圣·剑刃风暴"
+desc = "化作持续 4 秒的疾风剑刃风暴，每 0.8 秒横扫 7.5 米内敌人并叠加「腐蚀破甲」。"
+icon_path = "res://Asserts/Images/icon/skill/storm_hammer.png"
+cooldown = 13.0
+mana_cost = 22.0
+damage_range = 7.5
+match_range = 9.0
+range = 9.0
+release_distance = 9.0
+run_distance = 9.0
+release_type = 16
+target_type = 33
+ability_definition = ExtResource("1_tihe6")

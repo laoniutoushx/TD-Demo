@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_4nh3q"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_8rnh4"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_btiyd"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_ir0bo"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_xi85b"]
+
+[sub_resource type="Resource" id="Resource_bhm7y"]
+script = ExtResource("3_btiyd")
+attribute = &"attack_value"
+op = 1
+value = 0.38
+
+[sub_resource type="Resource" id="Resource_od0vb"]
+script = ExtResource("3_btiyd")
+attribute = &"crit_multiplier"
+op = 0
+value = 0.4
+
+[sub_resource type="Resource" id="Resource_xjbet"]
+script = ExtResource("2_8rnh4")
+bundle_id = &"b_chaos_glass"
+stat_modifiers = Array[ExtResource("3_btiyd")]([SubResource("Resource_bhm7y"), SubResource("Resource_od0vb")])
+
+[resource]
+script = ExtResource("5_xi85b")
+card_id = &"chaos_glass_cannon"
+title = "【混沌】破釜沉舟"
+desc = "全局攻击力 +38%、暴击伤害 +40%，但宽限时间减少 1.5 秒。"
+bundle = SubResource("Resource_xjbet")
+pantheon = &"fate"
+rarity = 2
+global_stat_deltas = {
+&"population_grace_delta": -1.5
+}
+is_chaos_boon = true

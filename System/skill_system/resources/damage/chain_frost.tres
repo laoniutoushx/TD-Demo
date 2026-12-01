@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/chain_frost_ability.tres" id="1_rynhn"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="11_p1dfh"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="12_mv7jc"]
+
+[resource]
+script = ExtResource("11_p1dfh")
+disable_check = 1
+code = "chain_frost"
+title = "巫妖·连环霜冻"
+desc = "释放连环极寒冰球在敌群间弹跳 7 次，每次造成伤害并叠加「霜蚀碎冰」。"
+icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
+cooldown = 11.0
+mana_cost = 22.0
+damage_range = 14.0
+match_range = 14.0
+range = 14.0
+release_distance = 14.0
+value = 110.0
+run_distance = 14.0
+wave = 7
+target_type = 34
+ability_definition = ExtResource("1_rynhn")

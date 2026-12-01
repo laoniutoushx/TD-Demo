@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_6kxy5"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_y4nnw"]
+
+[sub_resource type="Resource" id="Resource_r7coo"]
+script = ExtResource("1_6kxy5")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.22
+
+[sub_resource type="Resource" id="Resource_wnwa1"]
+script = ExtResource("1_6kxy5")
+attribute = &"magic_resistance"
+op = 0
+value = -0.18
+
+[resource]
+script = ExtResource("2_y4nnw")
+buff_id = &"weak_curse_mark"
+group_id = &"weak_curse"
+title = "虚弱诅咒"
+desc = "承伤 +22%，魔抗 -18%（可降至负魔抗）。"
+modifiers = Array[ExtResource("1_6kxy5")]([SubResource("Resource_r7coo"), SubResource("Resource_wnwa1")])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"weak"])

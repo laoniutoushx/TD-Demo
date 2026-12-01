@@ -24,6 +24,8 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"cooldown_scale": &"base_cooldown_scale",
 	&"boss_dmg": &"base_boss_dmg",
 	&"armor_pen": &"base_armor_pen",
+	&"armor_amount": &"base_armor_amount",
+	&"magic_resistance": &"base_magic_resistance",
 }
 
 const ATTRIBUTE_CLAMP_MAP: Dictionary = {
@@ -46,6 +48,8 @@ const ATTRIBUTE_CLAMP_MAP: Dictionary = {
 	&"cooldown_scale": Vector2(0.25, 3.0),
 	&"boss_dmg": Vector2(0.0, 3.0),
 	&"armor_pen": Vector2(0.0, 0.85),
+	&"armor_amount": Vector2(-25.0, 200.0),
+	&"magic_resistance": Vector2(-0.50, 0.90),
 }
 
 const INT_ATTRIBUTES: Dictionary = {

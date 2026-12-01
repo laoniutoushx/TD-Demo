@@ -11,12 +11,17 @@ enum Kind {
 	NOT_FROM_ULT,
 	TARGET_IS_ELITE_OR_BOSS,
 	ATTACK_ROUND_MULTIPLE,
+	IS_CRITICAL,
+	TARGET_HP_BELOW_RATIO,
+	TARGET_HAS_BUFF_GROUP,
+	TARGET_CURSE_COUNT_AT_LEAST,
 }
 
 @export var kind: Kind = Kind.TARGET_HAS_TAG
 @export var tag_value: StringName = &""
 @export var int_value: int = 0
 @export var bool_value: bool = true
+@export var float_value: float = 0.3
 
 
 func evaluate(payload: CombatEventPayload, _owner: Object = null) -> bool:
@@ -73,4 +78,38 @@ func evaluate(payload: CombatEventPayload, _owner: Object = null) -> bool:
 		Kind.ATTACK_ROUND_MULTIPLE:
 			var attack_round := int(payload.meta.get("attack_round", 0))
 			return attack_round > 0 and int_value > 0 and attack_round % int_value == 0
+		Kind.IS_CRITICAL:
+			var is_c: bool = payload.damage_ctx != null and payload.damage_ctx.damage_type == 1
+			if payload.damage_result != null and "critical" in payload.damage_result:
+				is_c = is_c or bool(payload.damage_result.critical)
+			return is_c == bool_value
+		Kind.TARGET_HP_BELOW_RATIO:
+			if not is_instance_valid(payload.target):
+				return false
+			var hp: Variant = payload.target.get(&"health")
+			var mhp: Variant = payload.target.get(&"max_health")
+			if hp == null or mhp == null or float(mhp) <= 0.0:
+				return false
+			return ((float(hp) / float(mhp)) <= float_value) == bool_value
+		Kind.TARGET_HAS_BUFF_GROUP:
+			if not is_instance_valid(payload.target) or tag_value == &"":
+				return false
+			var bs := _resolve_buff_service()
+			var has_g: bool = bs != null and bs.has_active_group(payload.target, tag_value)
+			return has_g == bool_value
+		Kind.TARGET_CURSE_COUNT_AT_LEAST:
+			if not is_instance_valid(payload.target):
+				return false
+			var bs2 := _resolve_buff_service()
+			var c_cnt: int = bs2.count_distinct_curse_groups(payload.target) if bs2 != null else 0
+			return c_cnt >= int_value
 	return false
+
+
+func _resolve_buff_service() -> BuffService:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var su := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
+		if is_instance_valid(su) and su.get(&"buff_system") != null:
+			return su.get(&"buff_system").get(&"buff_service") as BuffService
+	return null

@@ -152,7 +152,7 @@ func _query_selection() -> Dictionary:
 	return result
 
 func _can_select(unit: Variant) -> bool:
-	return is_instance_valid(unit) and unit is Node and unit.is_visible_in_tree() and not unit.is_queued_for_deletion() and ((unit is BaseUnit and unit.is_alive()) or unit is TreasureChest)
+	return is_instance_valid(unit) and unit is Node and unit.is_visible_in_tree() and not unit.is_queued_for_deletion() and ((unit is BaseUnit and unit.is_alive()) or unit is TreasureChest or unit.is_in_group("warehouse_towers"))
 
 # Compatibility nodes remain disabled; screen queries are authoritative.
 func _on_selected_area_area_entered(_area: Area3D) -> void:

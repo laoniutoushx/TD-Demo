@@ -43,12 +43,13 @@ func reset_grace() -> void:
 	grace_warning_updated.emit(grace_seconds, false)
 
 
-func tick(dt: float) -> bool:
+func tick(dt: float, grace_delta: float = 0.0) -> bool:
 	if current_population >= max_population:
+		var effective_grace := maxf(0.0, grace_seconds + grace_delta)
 		grace_elapsed += maxf(0.0, dt)
-		var rem := maxf(0.0, grace_seconds - grace_elapsed)
+		var rem := maxf(0.0, effective_grace - grace_elapsed)
 		grace_warning_updated.emit(rem, true)
-		if grace_elapsed >= grace_seconds:
+		if grace_elapsed >= effective_grace:
 			if not _exceeded_emitted:
 				_exceeded_emitted = true
 				population_cap_exceeded.emit()

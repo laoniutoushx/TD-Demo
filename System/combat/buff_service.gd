@@ -19,6 +19,7 @@ var _hooked_targets: Dictionary = {}    # target_id -> true
 var _source_leases: Dictionary = {}     # source_id -> Dictionary(lease_id -> true)
 var _hooked_sources: Dictionary = {}    # source_id -> true
 var _active_sustained: Array[Dictionary] = []
+var _dying_targets: Dictionary = {}     # target_id -> true (death hook re-entrancy guard)
 
 
 func _init(attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -> void:
@@ -200,6 +201,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		"attr_leases": attr_leases,
 		"ctrl_leases": ctrl_leases,
 		"cue_handles": cue_handles,
+		"accum_damage": 0.0,
 		"is_alias": false,
 		"primary_lid": lid,
 	}
@@ -217,7 +219,15 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			target.set_meta(definition.status_meta_flag, true)
 		buff_updated.emit(target, definition.buff_id, group_key)
 
-	return CombatTypes.Lease.create(lid, gen, &"buff")
+	var created_lease := CombatTypes.Lease.create(lid, gen, &"buff")
+	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks and not definition.max_stack_effects.is_empty():
+		var primary_entry: Dictionary = _leases.get(lid, {})
+		_execute_effect_list(definition.max_stack_effects, target, definition, primary_entry)
+		if definition.consume_on_max_stacks and _groups.has(target_id) and _groups[target_id].has(group_key):
+			for g_lid in _groups[target_id][group_key]["lease_ids"].duplicate():
+				if _leases.has(int(g_lid)):
+					_remove_lease_entry(int(g_lid))
+	return created_lease
 
 
 func release(lease: CombatTypes.Lease) -> void:
@@ -286,7 +296,14 @@ func advance(delta: float) -> void:
 
 	for lid in expired_lids:
 		if _leases.has(lid):
-			_remove_lease_entry(lid)
+			var exp_entry: Dictionary = _leases[lid]
+			var exp_def: BuffDefinition = exp_entry.get("definition") as BuffDefinition
+			if exp_def != null and not bool(exp_entry.get("is_alias", false)) and not exp_def.on_expire_effects.is_empty():
+				var exp_target: Object = _get_target(int(exp_entry["target_id"]))
+				if is_instance_valid(exp_target) and (not exp_target.has_method(&"is_alive") or exp_target.call(&"is_alive")):
+					_execute_effect_list(exp_def.on_expire_effects, exp_target, exp_def, exp_entry)
+			if _leases.has(lid):
+				_remove_lease_entry(lid)
 
 	for i in range(_active_sustained.size() - 1, -1, -1):
 		var s_entry: Dictionary = _active_sustained[i]
@@ -302,24 +319,32 @@ func advance(delta: float) -> void:
 
 
 func _execute_periodic_effects(target: Object, def: BuffDefinition, entry: Dictionary) -> void:
+	_execute_effect_list(def.periodic_effects, target, def, entry)
+
+
+func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, entry: Dictionary) -> void:
+	if effects.is_empty() or not is_instance_valid(target):
+		return
 	var s_ref: Variant = entry.get("source_ref")
 	var source: Object = (s_ref as WeakRef).get_ref() if s_ref is WeakRef else null
 	var saved_ctx: Dictionary = entry.get("context", {})
 	var payload: CombatEventPayload = saved_ctx.get("event_payload") as CombatEventPayload
 	var exec_ctx: ExecutionContext = null
+	var t_pos: Vector3 = (target as Node3D).global_position if (target is Node3D and (target as Node3D).is_inside_tree()) else Vector3.ZERO
 	if payload != null:
 		exec_ctx = ExecutionContext.from_event_payload(payload, source if is_instance_valid(source) else null, target)
+		exec_ctx.target_pos = t_pos
 	else:
 		var sid: int = int(saved_ctx.get("session_id", 0))
 		var cid: int = int(saved_ctx.get("cast_id", 0))
-		exec_ctx = ExecutionContext.create_for_cast(sid, cid, source if is_instance_valid(source) else null, target)
+		exec_ctx = ExecutionContext.create_for_cast(sid, cid, source if is_instance_valid(source) else null, target, t_pos)
 		exec_ctx.root_event_id = str(saved_ctx.get("root_event_id", ""))
 		exec_ctx.parent_event_id = int(saved_ctx.get("parent_event_id", 0))
 		exec_ctx.proc_depth = int(saved_ctx.get("proc_depth", 0))
 	if not saved_ctx.is_empty():
 		for k in saved_ctx.keys():
 			exec_ctx.source_snapshot[k] = saved_ctx[k]
-	for eff in def.periodic_effects:
+	for eff in effects:
 		if eff is EffectDefinition:
 			var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
 			if rt != null:
@@ -329,6 +354,101 @@ func _execute_periodic_effects(target: Object, def: BuffDefinition, entry: Dicti
 					_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})
 				else:
 					rt.dispose()
+
+
+func get_group_stacks(target: Object, group_key: StringName) -> int:
+	if not is_instance_valid(target):
+		return 0
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id) or not _groups[target_id].has(group_key):
+		return 0
+	var grp: Dictionary = _groups[target_id][group_key]
+	var def: BuffDefinition = grp.get("definition") as BuffDefinition
+	var lids: Array = grp.get("lease_ids", [])
+	if def != null and (def.stacking == CombatTypes.StackingPolicy.STACK or def.stacking == CombatTypes.StackingPolicy.INDEPENDENT):
+		return lids.size()
+	return 1 if not lids.is_empty() else 0
+
+
+func count_distinct_curse_groups(target: Object) -> int:
+	if not is_instance_valid(target):
+		return 0
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id):
+		return 0
+	var count := 0
+	for grp in _groups[target_id].values():
+		if grp.get("lease_ids", []).is_empty():
+			continue
+		var def: BuffDefinition = grp.get("definition") as BuffDefinition
+		if def != null and (&"curse" in def.tags):
+			count += 1
+	return count
+
+
+func get_hitch_share_ratio(target: Object) -> float:
+	if not is_instance_valid(target):
+		return 0.0
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id):
+		return 0.0
+	var max_ratio := 0.0
+	for grp in _groups[target_id].values():
+		if grp.get("lease_ids", []).is_empty():
+			continue
+		var def: BuffDefinition = grp.get("definition") as BuffDefinition
+		if def != null and def.hitch_share_ratio > max_ratio:
+			max_ratio = def.hitch_share_ratio
+	return max_ratio
+
+
+func get_hitch_targets(exclude_target: Object) -> Array:
+	var out: Array = []
+	var ex_id := exclude_target.get_instance_id() if is_instance_valid(exclude_target) else -1
+	for tid in _groups.keys():
+		if int(tid) == ex_id:
+			continue
+		var t_obj: Object = _get_target(int(tid))
+		if not is_instance_valid(t_obj) or (t_obj.has_method(&"is_alive") and not t_obj.call(&"is_alive")):
+			continue
+		for grp in _groups[tid].values():
+			if grp.get("lease_ids", []).is_empty():
+				continue
+			var def: BuffDefinition = grp.get("definition") as BuffDefinition
+			if def != null and def.hitch_share_ratio > 0.0:
+				out.append(t_obj)
+				break
+	return out
+
+
+func notify_damage_taken(target: Object, dmg: float, _source: Object = null) -> void:
+	if dmg <= 0.0 or not is_instance_valid(target):
+		return
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id):
+		return
+	var to_detonate: Array[Dictionary] = []
+	for gkey in _groups[target_id].keys():
+		var grp: Dictionary = _groups[target_id][gkey]
+		for raw_lid in grp.get("lease_ids", []):
+			var lid: int = int(raw_lid)
+			if not _leases.has(lid):
+				continue
+			var entry: Dictionary = _leases[lid]
+			if bool(entry.get("is_alias", false)):
+				continue
+			var def: BuffDefinition = entry.get("definition") as BuffDefinition
+			if def != null and def.damage_threshold_to_detonate > 0.0 and not def.detonate_effects.is_empty():
+				entry["accum_damage"] = float(entry.get("accum_damage", 0.0)) + dmg
+				if float(entry["accum_damage"]) >= def.damage_threshold_to_detonate:
+					to_detonate.append({"lid": lid, "def": def, "entry": entry})
+	for item in to_detonate:
+		var dlid: int = int(item["lid"])
+		var ddef: BuffDefinition = item["def"] as BuffDefinition
+		var dentry: Dictionary = item["entry"]
+		if _leases.has(dlid):
+			_remove_lease_entry(dlid)
+		_execute_effect_list(ddef.detonate_effects, target, ddef, dentry)
 
 
 func has_active_group(target: Object, group_key: StringName) -> bool:
@@ -602,7 +722,23 @@ func _ensure_target_hooks(target: Object, target_id: int) -> void:
 
 
 func _on_target_ended(_arg: Variant, target_id: int) -> void:
+	if _dying_targets.has(target_id):
+		return
+	_dying_targets[target_id] = true
+	var death_triggers: Array[Dictionary] = []
+	var target: Object = _get_target(target_id)
+	if _groups.has(target_id) and is_instance_valid(target):
+		for grp in _groups[target_id].values():
+			var def: BuffDefinition = grp.get("definition") as BuffDefinition
+			var lids: Array = grp.get("lease_ids", [])
+			if def != null and not def.on_owner_death_effects.is_empty() and not lids.is_empty():
+				var first_entry: Dictionary = _leases.get(int(lids[0]), {})
+				death_triggers.append({"def": def, "entry": first_entry})
 	clear_target(target_id)
+	for dt in death_triggers:
+		var d_def: BuffDefinition = dt["def"] as BuffDefinition
+		_execute_effect_list(d_def.on_owner_death_effects, target, d_def, dt["entry"])
+	_dying_targets.erase(target_id)
 
 
 func _on_target_tree_exiting(target_id: int) -> void:

@@ -1,0 +1,76 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_60xbc"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_03bsx"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_0wrql"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_q3qce"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_de4ck"]
+[ext_resource type="Script" path="res://System/combat/effects/classic_aura_effect.gd" id="6_2ja2j"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_hs04f"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_o3esk"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_iqh8v"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_m0qah"]
+
+[sub_resource type="Resource" id="Resource_ak3mw"]
+script = ExtResource("2_03bsx")
+cue_id = &"bloodlust_frenzy.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_f8rua"]
+script = ExtResource("4_q3qce")
+attribute = &"attack_rate"
+op = 1
+value = 0.35
+
+[sub_resource type="Resource" id="Resource_ab1pr"]
+script = ExtResource("4_q3qce")
+attribute = &"crit_chance"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_fgdwa"]
+script = ExtResource("5_de4ck")
+buff_id = &"bloodlust_frenzy_aura"
+group_id = &"bloodlust_frenzy_aura"
+title = "嗜血战意"
+modifiers = Array[ExtResource("4_q3qce")]([SubResource("Resource_f8rua"), SubResource("Resource_ab1pr")])
+lifetime_mode = 1
+tags = Array[StringName]([&"aura", &"buff"])
+
+[sub_resource type="Resource" id="Resource_apkyj"]
+script = ExtResource("6_2ja2j")
+duration = 10.0
+ally_buff = SubResource("Resource_fgdwa")
+
+[sub_resource type="Resource" id="Resource_gps01"]
+script = ExtResource("1_60xbc")
+phase_id = &"active"
+sustained = Array[ExtResource("3_0wrql")]([SubResource("Resource_apkyj")])
+max_duration = 10.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_03bsx")]([SubResource("Resource_ak3mw")])
+
+[sub_resource type="Resource" id="Resource_n626o"]
+script = ExtResource("8_o3esk")
+ability_id = &"bloodlust_frenzy"
+phases = Array[ExtResource("1_60xbc")]([SubResource("Resource_gps01")])
+entry_phase = &"active"
+
+[resource]
+script = ExtResource("9_iqh8v")
+disable_check = 1
+code = "bloodlust_frenzy"
+title = "战神嗜血术"
+desc = "展开嗜血战意光环，12 米内友方防御塔攻速 +35%、暴击率 +15%，持续 10 秒。"
+icon_path = "res://Asserts/Images/icon/skill/ack_speed_up.png"
+cooldown = 14.0
+mana_cost = 20.0
+damage_range = 12.0
+match_range = 12.0
+range = 12.0
+release_distance = 12.0
+run_distance = 12.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = SubResource("Resource_n626o")

@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_o88r1"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_udpou"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_dy3lp"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_vh300"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_p4i3w"]
+
+[sub_resource type="Resource" id="Resource_fh5k8"]
+script = ExtResource("3_dy3lp")
+attribute = &"attack_range"
+op = 1
+value = -0.1
+
+[sub_resource type="Resource" id="Resource_0tey6"]
+script = ExtResource("2_udpou")
+bundle_id = &"b_chaos_greed"
+stat_modifiers = Array[ExtResource("3_dy3lp")]([SubResource("Resource_fh5k8")])
+
+[resource]
+script = ExtResource("5_p4i3w")
+card_id = &"chaos_greed_pact"
+title = "【混沌】贪婪赌约"
+desc = "每波结束额外 +35 羽灵、掉率 +35%，但全局防御塔射程 -10%。"
+bundle = SubResource("Resource_0tey6")
+pantheon = &"fate"
+rarity = 2
+global_stat_deltas = {
+&"drop_rate_mult": 0.35,
+&"wave_bonus_gold": 35.0
+}
+is_chaos_boon = true

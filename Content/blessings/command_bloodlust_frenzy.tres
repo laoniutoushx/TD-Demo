@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/bloodlust_frenzy.tres" id="1_ap2uy"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="2_yl6em"]
+
+[resource]
+script = ExtResource("2_yl6em")
+card_id = &"command_bloodlust_frenzy"
+title = "神技·战神嗜血术"
+desc = "授予精卫主动指挥技「战神嗜血术」：大范围提升友方防御塔攻速与暴击。"
+card_scope = 5
+grant_skill_meta = ExtResource("1_ap2uy")
+pantheon = &"flame"
+rarity = 2

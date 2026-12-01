@@ -38,6 +38,11 @@ func is_card_eligible(card: TacticalCardDefinition, deployed_tower_types: Dictio
 			return false
 	if card.card_scope == TacticalCardDefinition.CardScope.TARGET_UNIT and deployed_tower_types.is_empty():
 		return false
+	if not card.required_pantheons.is_empty():
+		for req_p in card.required_pantheons.keys():
+			var p_key := StringName(str(req_p))
+			if int(pantheon_counts.get(p_key, 0)) < int(card.required_pantheons[req_p]):
+				return false
 	return true
 
 
@@ -300,6 +305,8 @@ func roll_weighted_offer(
 			var r_idx := clampi(c.rarity, 0, 3)
 			var p_cnt := int(pantheon_counts.get(c.pantheon, 0)) if c.pantheon != &"" else 0
 			var bias := 1.0 + minf(1.40, float(p_cnt) * 0.35)
+			if c.is_duo_boon:
+				bias *= 1.80
 			var w := rw[r_idx] * bias
 			weights.append(w)
 			total_w += w

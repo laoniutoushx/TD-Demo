@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_ydaq3"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_wb3x1"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_3wc86"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_uht5t"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_2j5pi"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_q7hps"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_qkyxe"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_l1pe0"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_yayxn"]
+
+[sub_resource type="Resource" id="Resource_i4ow1"]
+script = ExtResource("3_3wc86")
+attribute = &"armor_amount"
+op = 0
+value = -4.0
+
+[sub_resource type="Resource" id="Resource_oy81t"]
+script = ExtResource("7_qkyxe")
+buff_id = &"corrosive_armor_shred"
+group_id = &"corrosive_shred"
+title = "腐蚀破甲"
+desc = "每层降低 4 点护甲（可穿透至负甲放大物理伤），最多 5 层。"
+modifiers = Array[ExtResource("3_3wc86")]([SubResource("Resource_i4ow1")])
+duration = 6.0
+stacking = 2
+max_stacks = 5
+tags = Array[StringName]([&"curse", &"armor_shred"])
+refresh_all_stacks_on_apply = true
+
+[sub_resource type="Resource" id="Resource_4ajdm"]
+script = ExtResource("8_l1pe0")
+buff_definition = SubResource("Resource_oy81t")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_in7rb"]
+script = ExtResource("4_uht5t")
+rule_id = &"r_armor_corrode"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_q7hps")]([SubResource("Resource_4ajdm")])
+
+[sub_resource type="Resource" id="Resource_vuqfi"]
+script = ExtResource("2_wb3x1")
+bundle_id = &"b_armor_corrode"
+trigger_rules = Array[ExtResource("4_uht5t")]([SubResource("Resource_in7rb")])
+
+[resource]
+script = ExtResource("9_yayxn")
+card_id = &"houtu_armor_corrode"
+title = "后土·蚀骨负甲"
+desc = "攻击叠加 5 层「腐蚀破甲」（每层 -4 护甲，可打入负甲放大物理伤害）。"
+bundle = SubResource("Resource_vuqfi")
+pantheon = &"earth"
+rarity = 1

@@ -1,0 +1,76 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_r357v"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_tsxpk"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_g7kri"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_1asdh"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_kt0lt"]
+[ext_resource type="Script" path="res://System/combat/effects/classic_aura_effect.gd" id="6_63e27"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_l60gl"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_xmoth"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_twpb2"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_3xfej"]
+
+[sub_resource type="Resource" id="Resource_ygu3j"]
+script = ExtResource("2_tsxpk")
+cue_id = &"trueshot_honor_aura.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_d23yt"]
+script = ExtResource("4_1asdh")
+attribute = &"attack_value"
+op = 1
+value = 0.18
+
+[sub_resource type="Resource" id="Resource_hp6g6"]
+script = ExtResource("4_1asdh")
+attribute = &"crit_chance"
+op = 0
+value = 0.1
+
+[sub_resource type="Resource" id="Resource_ln8ku"]
+script = ExtResource("5_kt0lt")
+buff_id = &"trueshot_honor"
+group_id = &"trueshot_honor"
+title = "荣誉强击"
+modifiers = Array[ExtResource("4_1asdh")]([SubResource("Resource_d23yt"), SubResource("Resource_hp6g6")])
+lifetime_mode = 1
+tags = Array[StringName]([&"aura", &"buff"])
+
+[sub_resource type="Resource" id="Resource_xvo3c"]
+script = ExtResource("6_63e27")
+radius = 14.0
+ally_buff = SubResource("Resource_ln8ku")
+
+[sub_resource type="Resource" id="Resource_314cx"]
+script = ExtResource("1_r357v")
+phase_id = &"active"
+sustained = Array[ExtResource("3_g7kri")]([SubResource("Resource_xvo3c")])
+max_duration = 15.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_tsxpk")]([SubResource("Resource_ygu3j")])
+
+[sub_resource type="Resource" id="Resource_ppegg"]
+script = ExtResource("8_xmoth")
+ability_id = &"trueshot_honor_aura"
+phases = Array[ExtResource("1_r357v")]([SubResource("Resource_314cx")])
+entry_phase = &"active"
+
+[resource]
+script = ExtResource("9_twpb2")
+disable_check = 1
+code = "trueshot_honor_aura"
+title = "荣誉强击光环"
+desc = "展开绿色循环圈荣誉强击光环，14 米内友方防御塔攻击力 +18%、暴击率 +10%，持续 15 秒。"
+icon_path = "res://Asserts/Images/icon/skill/rage_power.png"
+cooldown = 16.0
+mana_cost = 18.0
+damage_range = 14.0
+match_range = 14.0
+range = 14.0
+release_distance = 14.0
+run_distance = 14.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = SubResource("Resource_ppegg")

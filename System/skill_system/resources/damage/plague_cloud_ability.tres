@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_aditq"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_axlpd"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_0gkbx"]
+[ext_resource type="Resource" path="res://Content/buffs/plague_blight.tres" id="4_kt6gs"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="5_l2c2c"]
+[ext_resource type="Script" path="res://System/combat/effects/spawn_zone_effect.gd" id="6_xb4ba"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_2svbd"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_scihv"]
+
+[sub_resource type="Resource" id="Resource_f7555"]
+script = ExtResource("2_axlpd")
+cue_id = &"plague_cloud.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_r2s0s"]
+script = ExtResource("5_l2c2c")
+damage_multiplier = 0.0
+flat_bonus = 22.0
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_fcxf4"]
+script = ExtResource("6_xb4ba")
+duration = 6.0
+radius = 6.0
+period = 0.9
+on_enter_buff = ExtResource("4_kt6gs")
+periodic_effects = Array[ExtResource("3_0gkbx")]([SubResource("Resource_r2s0s")])
+
+[sub_resource type="Resource" id="Resource_xrjrc"]
+script = ExtResource("1_aditq")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_0gkbx")]([SubResource("Resource_fcxf4")])
+max_duration = 6.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_axlpd")]([SubResource("Resource_f7555")])
+
+[resource]
+script = ExtResource("8_scihv")
+ability_id = &"plague_cloud"
+phases = Array[ExtResource("1_aditq")]([SubResource("Resource_xrjrc")])
+entry_phase = &"active"

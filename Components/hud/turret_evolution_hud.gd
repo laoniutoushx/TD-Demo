@@ -252,10 +252,14 @@ func trigger_sell() -> bool:
 		return false
 	var lvl := _get_level()
 	var tm: Variant = lvl.get(&"turret_manager") if is_instance_valid(lvl) else null
-	if is_instance_valid(tm) and tm.has_method(&"sell_prototype_tower"):
-		tm.call(&"sell_prototype_tower", _selected_turret)
+	if is_instance_valid(lvl) and SOS.main.level_controller.prototype_active:
+		if not is_instance_valid(tm) or not tm.sell_prototype_tower(_selected_turret):
+			return false
 	else:
-		var refund := int(round((float(_selected_turret.clazz.get(&"money_cost")) if _selected_turret.clazz != null else 60.0) * 0.5))
+		var ctx = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
+		var ratio := clampf(float(ctx.global_stats.get(&"sell_refund_ratio", 0.5)), 0.0, 1.0) if ctx != null else 0.5
+		var cost := float(_selected_turret.get_meta(&"paid_feathers", _selected_turret.clazz.money_cost if _selected_turret.clazz != null else 60))
+		var refund := roundi(cost * ratio)
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 			SOS.main.player_controller.set_money(self, SOS.main.player_controller.money + refund)
 		_selected_turret.do_logical_death(&"sold")

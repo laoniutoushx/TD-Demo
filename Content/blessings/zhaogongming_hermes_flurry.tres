@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_intlf"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_fhd7q"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_h5gxp"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_ukb3b"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_27ci1"]
+
+[sub_resource type="Resource" id="Resource_7k5wx"]
+script = ExtResource("3_h5gxp")
+attribute = &"attack_rate"
+op = 1
+value = 0.22
+
+[sub_resource type="Resource" id="Resource_jcj8p"]
+script = ExtResource("3_h5gxp")
+attribute = &"bounce_distance"
+op = 1
+value = 0.2
+
+[sub_resource type="Resource" id="Resource_vcjof"]
+script = ExtResource("2_fhd7q")
+bundle_id = &"b_hermes_flurry"
+stat_modifiers = Array[ExtResource("3_h5gxp")]([SubResource("Resource_7k5wx"), SubResource("Resource_jcj8p")])
+
+[resource]
+script = ExtResource("5_27ci1")
+card_id = &"zhaogongming_hermes_flurry"
+title = "玄坛·疾风连射"
+desc = "全局攻速 +22%、弹跳距离 +20%，并立即获得 1 次重抽机会。"
+bundle = SubResource("Resource_vcjof")
+pantheon = &"fate"
+rarity = 1
+reroll_bonus = 1

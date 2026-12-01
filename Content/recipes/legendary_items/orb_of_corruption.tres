@@ -1,0 +1,69 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_dc7tl"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_uclxx"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_fjgfg"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_0g2dp"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_w88d5"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_c3m1n"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_wauwo"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_e6eow"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="9_05600"]
+
+[sub_resource type="Resource" id="Resource_i4ow1"]
+script = ExtResource("3_fjgfg")
+attribute = &"armor_amount"
+op = 0
+value = -4.0
+
+[sub_resource type="Resource" id="Resource_oy81t"]
+script = ExtResource("7_wauwo")
+buff_id = &"corrosive_armor_shred"
+group_id = &"corrosive_shred"
+title = "腐蚀破甲"
+desc = "每层降低 4 点护甲（可穿透至负甲放大物理伤），最多 5 层。"
+modifiers = Array[ExtResource("3_fjgfg")]([SubResource("Resource_i4ow1")])
+duration = 6.0
+stacking = 2
+max_stacks = 5
+tags = Array[StringName]([&"curse", &"armor_shred"])
+refresh_all_stacks_on_apply = true
+
+[sub_resource type="Resource" id="Resource_d6aa8"]
+script = ExtResource("8_e6eow")
+buff_definition = SubResource("Resource_oy81t")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_5alqk"]
+script = ExtResource("4_0g2dp")
+rule_id = &"r_leg_corrupt"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_c3m1n")]([SubResource("Resource_d6aa8")])
+
+[sub_resource type="Resource" id="Resource_2j64o"]
+script = ExtResource("2_uclxx")
+bundle_id = &"leg_orb_corrupt"
+trigger_rules = Array[ExtResource("4_0g2dp")]([SubResource("Resource_5alqk")])
+
+[sub_resource type="Resource" id="Resource_a70to"]
+script = ExtResource("3_fjgfg")
+attribute = &"armor_pen"
+op = 0
+value = 0.25
+
+[resource]
+script = ExtResource("9_05600")
+recipe_id = &"orb_of_corruption"
+title = "暗灭·腐蚀之球"
+desc = "魔兽腐蚀之球：攻击力与护甲穿透大增，普攻叠加 5 层「腐蚀破甲」（可打负甲）。"
+dust_cost = 90
+affixes = {
+&"armor_pen": 0.25,
+&"attack_value": 0.32
+}
+stat_per_level = {
+"agi": 1.0,
+"str": 1.8
+}
+unique_modifiers = Array[ExtResource("3_fjgfg")]([SubResource("Resource_a70to")])
+modifier_bundle = SubResource("Resource_2j64o")

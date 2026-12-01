@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_nuinl"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_muk6m"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_kjhg1"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="4_pgciy"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_resource_effect.gd" id="5_ynke3"]
+[ext_resource type="Script" path="res://System/combat/effects/cooldown_accelerate_effect.gd" id="6_qbxb8"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_h5owu"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_cngba"]
+
+[sub_resource type="Resource" id="Resource_7uen7"]
+script = ExtResource("2_muk6m")
+cue_id = &"midas_transmute.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_236o6"]
+script = ExtResource("4_pgciy")
+damage_multiplier = 0.0
+flat_bonus = 240.0
+force_skill_source = true
+ignore_defense = true
+target_max_hp_ratio = 0.12
+
+[sub_resource type="Resource" id="Resource_4h5mq"]
+script = ExtResource("5_ynke3")
+feathers_delta = 35
+
+[sub_resource type="Resource" id="Resource_pgm2i"]
+script = ExtResource("6_qbxb8")
+reduce_seconds = 3.0
+affect_nearby_allies_radius = 12.0
+
+[sub_resource type="Resource" id="Resource_g4mib"]
+script = ExtResource("1_nuinl")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_kjhg1")]([SubResource("Resource_236o6"), SubResource("Resource_4h5mq"), SubResource("Resource_pgm2i")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_muk6m")]([SubResource("Resource_7uen7")])
+
+[resource]
+script = ExtResource("8_cngba")
+ability_id = &"midas_transmute"
+phases = Array[ExtResource("1_nuinl")]([SubResource("Resource_g4mib")])
+entry_phase = &"active"

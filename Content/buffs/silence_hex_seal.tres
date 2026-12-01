@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_jaewp"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_7q2bp"]
+
+[sub_resource type="Resource" id="Resource_5lrup"]
+script = ExtResource("1_jaewp")
+attribute = &"magic_resistance"
+op = 0
+value = -0.25
+
+[resource]
+script = ExtResource("2_7q2bp")
+buff_id = &"silence_hex_seal"
+group_id = &"silence_seal"
+title = "沉默封印"
+desc = "禁止敌方施放技能，同时魔抗 -25%。"
+modifiers = Array[ExtResource("1_jaewp")]([SubResource("Resource_5lrup")])
+controls = Array[StringName]([&"CanCast"])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"silence"])

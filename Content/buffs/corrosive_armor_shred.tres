@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_xjm1r"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_iy7g2"]
+
+[sub_resource type="Resource" id="Resource_i4ow1"]
+script = ExtResource("1_xjm1r")
+attribute = &"armor_amount"
+op = 0
+value = -4.0
+
+[resource]
+script = ExtResource("2_iy7g2")
+buff_id = &"corrosive_armor_shred"
+group_id = &"corrosive_shred"
+title = "腐蚀破甲"
+desc = "每层降低 4 点护甲（可穿透至负甲放大物理伤），最多 5 层。"
+modifiers = Array[ExtResource("1_xjm1r")]([SubResource("Resource_i4ow1")])
+duration = 6.0
+stacking = 2
+max_stacks = 5
+tags = Array[StringName]([&"curse", &"armor_shred"])
+refresh_all_stacks_on_apply = true

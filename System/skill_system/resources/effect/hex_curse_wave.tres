@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/hex_curse_wave_ability.tres" id="1_qw3wq"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_pl74i"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_41xip"]
+
+[resource]
+script = ExtResource("9_pl74i")
+disable_check = 1
+code = "hex_curse_wave"
+title = "暗影妖术·群咒"
+desc = "使 8.5 米内敌人变形受咒：移速 -55%、护甲 -10、承伤 +25% 且禁止施法。"
+icon_path = "res://Asserts/Images/icon/skill/missing.png"
+cooldown = 14.0
+mana_cost = 20.0
+damage_range = 8.5
+match_range = 10.0
+range = 10.0
+value = 30.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = ExtResource("1_qw3wq")

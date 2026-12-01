@@ -12,6 +12,10 @@ const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 @export var target_selector: TargetSelector = null
 @export var apply_source_modifiers := true
 @export var spread_buff_group: StringName = &""
+@export var ignore_defense: bool = false
+@export var target_max_hp_ratio: float = 0.0
+@export var boss_hp_ratio_scale: float = 0.25
+@export var scale_by_buff_stacks_group: StringName = &""
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -40,28 +44,45 @@ class _AoeBurstRuntime extends EffectRuntime:
 	func start(ctx: ExecutionContext) -> void:
 		var source := ctx.get_source()
 		var target := ctx.get_target()
-		if not is_instance_valid(target):
+		var origin := Vector3.ZERO
+		if ctx.target_pos != Vector3.ZERO:
+			origin = ctx.target_pos
+		elif is_instance_valid(target) and target is Node3D and (target as Node3D).is_inside_tree():
+			origin = (target as Node3D).global_position
+		elif is_instance_valid(source) and source is Node3D and (source as Node3D).is_inside_tree():
+			origin = (source as Node3D).global_position
+		if origin == Vector3.ZERO and not is_instance_valid(target):
 			return
-		var targets: Array = [target]
+		var targets: Array = []
 		var loop := Engine.get_main_loop()
 		var rad := float(_def.get(&"radius"))
-		if loop is SceneTree and target is Node3D and (target as Node3D).is_inside_tree():
-			var origin := ctx.target_pos
-			targets.clear()
+		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else null
+		if loop is SceneTree and origin != Vector3.ZERO:
 			for e in (loop as SceneTree).get_nodes_in_group("enemy"):
-				if is_instance_valid(e) and e is BaseUnit and e.is_alive():
+				if is_instance_valid(e) and e is BaseUnit and e.is_alive() and (e as Node3D).is_inside_tree():
+					if src_group != null and e.get(&"player_group") == src_group:
+						continue
 					if e.global_position.distance_to(origin) <= rad:
 						targets.append(e)
-			if targets.is_empty():
+		if targets.is_empty() and is_instance_valid(target) and target != source:
+			var tgt_is_enemy: bool = target.is_in_group(&"enemy") or (target.get_script() != null and String(target.get_script().resource_path).ends_with("/enemy.gd"))
+			var is_same_ally: bool = (not tgt_is_enemy) and src_group != null and target.get(&"player_group") == src_group
+			if not is_same_ally:
 				targets.append(target)
+		if targets.is_empty():
+			return
 
 		var base_atk := float(ctx.source_snapshot.get("base_damage", 20.0))
 		var dmg_val := base_atk * float(_def.get(&"damage_multiplier")) + float(_def.get(&"flat_bonus"))
+		var bs_scale_grp: StringName = _def.get(&"scale_by_buff_stacks_group")
+		var max_hp_r: float = float(_def.get(&"target_max_hp_ratio"))
+		var boss_hp_sc: float = float(_def.get(&"boss_hp_ratio_scale"))
+		var ign_def: bool = bool(_def.get(&"ignore_defense"))
 		var elem_ov := int(_def.get(&"attack_element_override"))
 		var role_name: StringName = _def.get(&"hit_role")
 		var sh_mult := float(_def.get(&"shell_multiplier"))
 		var buff_def: BuffDefinition = _def.get(&"on_hit_buff") as BuffDefinition
-		var bs := _resolve_buff_service(ctx) if buff_def != null else null
+		var bs := _resolve_buff_service(ctx) if (buff_def != null or bs_scale_grp != &"") else null
 		var spread_group: StringName = _def.get(&"spread_buff_group")
 		var stack_count := 1
 		if spread_group != &"":
@@ -79,12 +100,23 @@ class _AoeBurstRuntime extends EffectRuntime:
 		for e in targets:
 			if not is_instance_valid(e):
 				continue
-			if e.has_method(&"take_damage") and dmg_val > 0.0:
-				var f_ctx = DamageCtxScript.new(source if is_instance_valid(source) else null, e, dmg_val, DamageCtxScript.DamageType.NORMAL, DamageCtxScript.DamageSourceType.SKILL)
+			var per_target_dmg := dmg_val
+			if max_hp_r > 0.0 and e.get(&"max_health") != null:
+				var e_clz: Variant = e.get(&"clazz")
+				var is_b: bool = e_clz != null and e_clz.get(&"is_boss") == true
+				per_target_dmg += maxf(0.0, float(e.get(&"max_health"))) * max_hp_r * (boss_hp_sc if is_b else 1.0)
+			if bs != null and bs_scale_grp != &"":
+				var s_cnt: int = bs.get_group_stacks(e, bs_scale_grp)
+				if s_cnt > 0:
+					per_target_dmg *= float(s_cnt)
+			if e.has_method(&"take_damage") and per_target_dmg > 0.0:
+				var valid_src: Variant = source if (is_instance_valid(source) and source is BaseUnit) else null
+				var f_ctx = DamageCtxScript.new(valid_src, e, per_target_dmg, DamageCtxScript.DamageType.NORMAL, DamageCtxScript.DamageSourceType.SKILL)
 				f_ctx.shell_multiplier = sh_mult
 				if elem_ov >= 0:
 					f_ctx.attack_element_type = elem_ov
 				f_ctx.is_secondary = true
+				f_ctx.ignore_defense = ign_def
 				f_ctx.hit_role = role_name
 				ctx.apply_lineage_to_damage(f_ctx)
 				if not bool(_def.get(&"apply_source_modifiers")) and e.has_method(&"receive_damage"):

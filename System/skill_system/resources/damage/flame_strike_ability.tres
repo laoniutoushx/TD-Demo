@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_aslsc"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_vaaen"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_6vfhm"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_7dodk"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="5_1ne3j"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_agx1t"]
+[ext_resource type="Script" path="res://System/combat/effects/spawn_zone_effect.gd" id="7_ansr0"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="8_1ijie"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="9_ppuyf"]
+
+[sub_resource type="Resource" id="Resource_135lf"]
+script = ExtResource("2_vaaen")
+cue_id = &"flame_strike.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_mcmjh"]
+script = ExtResource("4_7dodk")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_xad25"]
+script = ExtResource("5_1ne3j")
+damage_multiplier = 0.0
+flat_bonus = 45.0
+hit_role = &"doom_expire"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_missing_hp_ratio = 0.22
+
+[sub_resource type="Resource" id="Resource_2bi71"]
+script = ExtResource("6_agx1t")
+buff_id = &"doom_execution_mark"
+group_id = &"doom_mark"
+title = "厄运印记"
+desc = "易伤 +15%；2.5 秒到期时引爆目标已损生命 22% 的纯粹斩杀伤害。"
+modifiers = Array[ExtResource("4_7dodk")]([SubResource("Resource_mcmjh")])
+duration = 2.5
+tags = Array[StringName]([&"curse", &"doom"])
+on_expire_effects = Array[Resource]([SubResource("Resource_xad25")])
+
+[sub_resource type="Resource" id="Resource_18br7"]
+script = ExtResource("5_1ne3j")
+damage_multiplier = 0.0
+flat_bonus = 70.0
+attack_element_override = 4
+force_skill_source = true
+
+[sub_resource type="Resource" id="Resource_a1q72"]
+script = ExtResource("7_ansr0")
+duration = 4.0
+radius = 6.5
+period = 0.75
+on_enter_buff = SubResource("Resource_2bi71")
+periodic_effects = Array[ExtResource("3_6vfhm")]([SubResource("Resource_18br7")])
+
+[sub_resource type="Resource" id="Resource_5qum7"]
+script = ExtResource("1_aslsc")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_6vfhm")]([SubResource("Resource_a1q72")])
+max_duration = 4.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_vaaen")]([SubResource("Resource_135lf")])
+
+[resource]
+script = ExtResource("9_ppuyf")
+ability_id = &"flame_strike"
+phases = Array[ExtResource("1_aslsc")]([SubResource("Resource_5qum7")])
+entry_phase = &"active"

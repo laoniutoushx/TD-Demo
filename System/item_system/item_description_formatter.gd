@@ -22,6 +22,9 @@ const ATTR_NAMES := {
 	&"bounce_times": "弹跳次数",
 	&"bounce_distance": "弹跳距离",
 	&"armor": "护甲",
+	&"armor_amount": "护甲",
+	&"armor_pen": "护甲穿透",
+	&"cooldown_scale": "冷却缩减",
 	&"magic_resistance": "魔抗",
 	&"move_speed": "移速",
 	&"str": "力量",
@@ -37,6 +40,8 @@ const PERCENT_KEYS := {
 	&"damage_dealt_mult": true,
 	&"shell_damage_mult": true,
 	&"boss_dmg": true,
+	&"armor_pen": true,
+	&"cooldown_scale": true,
 	&"magic_resistance": true,
 }
 

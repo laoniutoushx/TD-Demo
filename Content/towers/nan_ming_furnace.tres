@@ -1,23 +1,17 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_04bwy"]
 [ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_04bwy"]
 [ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_hly5l"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_wothm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/plague_cloud.tres" id="4_04bwy"]
 
 [resource]
 script = ExtResource("3_hly5l")
-targeting_mode = 0
 shell_damage_multiplier = 1.2
 tower_tier = 1
-archetype = &""
 max_instance_count = 2
-unlocked_by_default = true
 stage_names = Array[String](["凡器·丹火炉", "灵宝·八卦火炉", "仙器·离火焚天炉", "神器·南明离火鼎"])
-can_branch_element_at_star2 = false
-magic_forms = Array[Resource]([])
-wave_clear_gold_base = 0
-wave_clear_gold_per_star = 0
-initial_item_slots = 1
-max_item_slots = 3
 slot_unlock_stars = Array[int]([3])
 clz_name = "nan_ming_furnace"
 model_path = ExtResource("2_04bwy")
@@ -25,6 +19,8 @@ title = "南明离火炉"
 icon_path = "res://Asserts/Images/icon/turret/bomber2.png"
 attack_element_type = 4
 money_cost = 55.0
+max_health = 300.0
+max_mana = 100.0
 turn_speed = 10.0
 attack_speed = 2.0
 attack_range = 18.0
@@ -32,9 +28,11 @@ attack_value = 10.0
 strength_range = Vector2(3, 7)
 spirit_range = Vector2(12, 18)
 constitution_range = Vector2(6, 10)
+mana_recove_rate_factor = 2.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
+skill_metas = Array[ExtResource("3_wothm")]([ExtResource("4_04bwy")])

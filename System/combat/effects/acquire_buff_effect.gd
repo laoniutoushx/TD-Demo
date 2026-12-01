@@ -3,6 +3,7 @@ extends EffectDefinition
 
 @export var buff_definition: BuffDefinition
 @export var persist_after_phase: bool = false
+@export var apply_to_source: bool = false
 @export var target_selector: TargetSelector = null
 
 
@@ -41,7 +42,7 @@ class _AcquireBuffRuntime extends EffectRuntime:
 		var svc := _get_buff_service(ctx)
 		if _def.buff_definition == null or svc == null:
 			return
-		var target := ctx.get_target()
+		var target := ctx.get_source() if _def.apply_to_source else ctx.get_target()
 		if not is_instance_valid(target):
 			target = ctx.get_source()
 		if not is_instance_valid(target):

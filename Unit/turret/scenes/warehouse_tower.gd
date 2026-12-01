@@ -91,7 +91,7 @@ func _build_visual_model() -> void:
 
 
 func get_selection_aabb() -> AABB:
-	return AABB(global_position + Vector3(-1.4, 0.0, -1.4), Vector3(2.8, 3.6, 2.8))
+	return AABB(global_position + Vector3(-1.4, 0.0, -1.4), Vector3(2.8, 4.2, 2.8))
 
 
 func get_outline_meshes() -> Array[MeshInstance3D]:

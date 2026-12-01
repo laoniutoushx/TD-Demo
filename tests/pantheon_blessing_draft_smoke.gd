@@ -12,7 +12,7 @@ func _run() -> void:
 	var catalog = load("res://System/combat/pantheon_blessing_catalog.gd")
 
 	catalog.install_into(ctx)
-	assert(ctx.draft.pool.size() == 22, "Expected 22 pantheon cards")
+	assert(ctx.draft.pool.size() == 48, "Expected 48 pantheon cards")
 
 	var triggers: Array = []
 	ctx.blessing_draft_requested.connect(func(kind: StringName, count: int, min_rarity: int):

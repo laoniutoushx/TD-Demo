@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_he4c3"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_bls0l"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_xonvp"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_d6f0n"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_3lbsk"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_v4evd"]
+[ext_resource type="Resource" path="res://Content/buffs/plague_blight.tres" id="7_6dn2y"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_0taug"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_tisfv"]
+
+[sub_resource type="Resource" id="Resource_co8da"]
+script = ExtResource("8_0taug")
+buff_definition = ExtResource("7_6dn2y")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_6lc41"]
+script = ExtResource("4_d6f0n")
+rule_id = &"r_corpse_blast"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_v4evd")]([SubResource("Resource_co8da")])
+
+[sub_resource type="Resource" id="Resource_gix0y"]
+script = ExtResource("2_bls0l")
+bundle_id = &"b_corpse_blast"
+trigger_rules = Array[ExtResource("4_d6f0n")]([SubResource("Resource_6lc41")])
+
+[resource]
+script = ExtResource("9_tisfv")
+card_id = &"zhurong_corpse_blast"
+title = "祝融·炎狱尸爆"
+desc = "攻击附带「瘟疫毒蚀」亡语：目标死亡时爆发纯粹范围爆裂并传染周围 2 怪。"
+bundle = SubResource("Resource_gix0y")
+pantheon = &"flame"
+rarity = 1

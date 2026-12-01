@@ -1,30 +1,24 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_sdxun"]
 [ext_resource type="PackedScene" path="res://Unit/turret/scenes/Cannon_1.tscn" id="2_sdxun"]
 [ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_0i5f4"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_h12j2"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/flame_strike.tres" id="4_sdxun"]
 
 [resource]
 script = ExtResource("3_0i5f4")
-targeting_mode = 0
 shell_damage_multiplier = 2.6
-tower_tier = 0
-archetype = &""
-max_instance_count = 0
-unlocked_by_default = true
 stage_names = Array[String](["凡器·震山炮", "灵宝·破军重炮", "仙器·镇岳重炮", "神器·盘古开天炮"])
 can_branch_element_at_star2 = true
-magic_forms = Array[Resource]([])
-wave_clear_gold_base = 0
-wave_clear_gold_per_star = 0
-initial_item_slots = 1
-max_item_slots = 3
-slot_unlock_stars = Array[int]([2, 3])
 clz_name = "zhen_yue_cannon"
 model_path = ExtResource("2_sdxun")
 title = "镇岳破军炮"
 icon_path = "res://Asserts/Images/icon/turret/cannon.png"
 attack_element_type = 5
 money_cost = 100.0
+max_health = 300.0
+max_mana = 100.0
 turn_speed = 10.0
 attack_speed = 0.45
 attack_range = 18.0
@@ -33,9 +27,11 @@ strength_range = Vector2(12, 18)
 agility_range = Vector2(3, 6)
 spirit_range = Vector2(2, 6)
 constitution_range = Vector2(10, 15)
+mana_recove_rate_factor = 2.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
+skill_metas = Array[ExtResource("3_h12j2")]([ExtResource("4_sdxun")])

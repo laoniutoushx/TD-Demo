@@ -161,7 +161,8 @@ class _ActiveZone extends EffectRuntime:
 			if not _occupants.has(uid):
 				var lease: CombatTypes.Lease = null
 				if _def.on_enter_buff != null and buff_svc != null:
-					lease = buff_svc.acquire(_def.on_enter_buff, self, node, _snapshot)
+					var src_obj: Object = _source_ref.get_ref() if _source_ref != null else null
+					lease = buff_svc.acquire(_def.on_enter_buff, src_obj if is_instance_valid(src_obj) else null, node, _snapshot)
 				_occupants[uid] = lease
 		var should_release_on_exit: bool = _def.on_enter_buff != null and _def.on_enter_buff.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
 		for uid in _occupants.keys():

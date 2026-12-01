@@ -1,0 +1,78 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_vlx7n"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_jf0ju"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_n30dr"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_tcies"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_8pxrs"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_4saxr"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_ms2jo"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_l5r02"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_s432n"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_8nfnb"]
+
+[sub_resource type="Resource" id="Resource_1h5mf"]
+script = ExtResource("2_jf0ju")
+cue_id = &"faerie_fire_sunder.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_3mqlq"]
+script = ExtResource("4_tcies")
+attribute = &"armor_amount"
+op = 0
+value = -16.0
+
+[sub_resource type="Resource" id="Resource_3ld61"]
+script = ExtResource("4_tcies")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.2
+
+[sub_resource type="Resource" id="Resource_qo14j"]
+script = ExtResource("5_8pxrs")
+buff_id = &"faerie_fire_debuff"
+group_id = &"faerie_fire"
+title = "精灵之火"
+modifiers = Array[ExtResource("4_tcies")]([SubResource("Resource_3mqlq"), SubResource("Resource_3ld61")])
+duration = 7.0
+tags = Array[StringName]([&"curse", &"armor_shred"])
+
+[sub_resource type="Resource" id="Resource_cfm5j"]
+script = ExtResource("6_4saxr")
+radius = 10.0
+damage_multiplier = 0.0
+flat_bonus = 40.0
+attack_element_override = 2
+on_hit_buff = SubResource("Resource_qo14j")
+
+[sub_resource type="Resource" id="Resource_w72iw"]
+script = ExtResource("1_vlx7n")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_n30dr")]([SubResource("Resource_cfm5j")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_jf0ju")]([SubResource("Resource_1h5mf")])
+
+[sub_resource type="Resource" id="Resource_eh70a"]
+script = ExtResource("8_l5r02")
+ability_id = &"faerie_fire_sunder"
+phases = Array[ExtResource("1_vlx7n")]([SubResource("Resource_w72iw")])
+entry_phase = &"active"
+
+[resource]
+script = ExtResource("9_s432n")
+disable_check = 1
+code = "faerie_fire_sunder"
+title = "精灵之火·破防"
+desc = "对 10 米内敌人施加精灵之火，护甲 -16（可打入负甲）且承伤 +20%，持续 7 秒。"
+icon_path = "res://Asserts/Images/icon/skill/scream_pain.png"
+cooldown = 11.0
+mana_cost = 15.0
+damage_range = 10.0
+match_range = 10.0
+range = 10.0
+value = 40.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = SubResource("Resource_eh70a")

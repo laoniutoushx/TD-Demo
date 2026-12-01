@@ -1,0 +1,136 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_wkxps"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_jfek5"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_4iovq"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_wxbh3"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_aee8b"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_invrb"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_3x7kh"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_qu1vl"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_7u4lk"]
+
+[sub_resource type="Resource" id="Resource_xfme2"]
+script = ExtResource("5_aee8b")
+kind = 11
+tag_value = &"plague_blight"
+
+[sub_resource type="Resource" id="Resource_fnr6k"]
+script = ExtResource("7_3x7kh")
+radius = 4.0
+damage_multiplier = 0.0
+flat_bonus = 90.0
+attack_element_override = 3
+hit_role = &"winter_harvest"
+ignore_defense = true
+target_max_hp_ratio = 0.08
+
+[sub_resource type="Resource" id="Resource_e473m"]
+script = ExtResource("3_4iovq")
+op = 1
+value = -0.05
+
+[sub_resource type="Resource" id="Resource_dlyw3"]
+script = ExtResource("8_qu1vl")
+buff_id = &"chill_ten_stack"
+group_id = &"chill_ten"
+title = "极寒十层"
+desc = "每层降低 5% 移速，最多 10 层；满层触发冬日收割纯粹冰爆。"
+modifiers = Array[ExtResource("3_4iovq")]([SubResource("Resource_e473m")])
+duration = 6.0
+stacking = 2
+max_stacks = 10
+tags = Array[StringName]([&"curse", &"frost"])
+refresh_all_stacks_on_apply = true
+max_stack_effects = Array[Resource]([SubResource("Resource_fnr6k")])
+consume_on_max_stacks = true
+
+[sub_resource type="Resource" id="Resource_pqfib"]
+script = ExtResource("7_3x7kh")
+radius = 5.0
+damage_multiplier = 0.0
+flat_bonus = 75.0
+attack_element_override = 3
+on_hit_buff = SubResource("Resource_dlyw3")
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_ffs7y"]
+script = ExtResource("4_wxbh3")
+rule_id = &"r_duo_we"
+event_name = &"on_damage_dealt"
+cooldown = 0.9
+merge_group = &"duo_we_proc"
+conditions = Array[ExtResource("5_aee8b")]([SubResource("Resource_xfme2")])
+effects = Array[ExtResource("6_invrb")]([SubResource("Resource_pqfib")])
+
+[sub_resource type="Resource" id="Resource_wkxps"]
+script = ExtResource("5_aee8b")
+kind = 11
+tag_value = &"hangover_poison"
+
+[sub_resource type="Resource" id="Resource_jfek5"]
+script = ExtResource("7_3x7kh")
+radius = 4.0
+damage_multiplier = 0.0
+flat_bonus = 90.0
+attack_element_override = 3
+hit_role = &"winter_harvest"
+ignore_defense = true
+target_max_hp_ratio = 0.08
+
+[sub_resource type="Resource" id="Resource_4iovq"]
+script = ExtResource("3_4iovq")
+op = 1
+value = -0.05
+
+[sub_resource type="Resource" id="Resource_wxbh3"]
+script = ExtResource("8_qu1vl")
+buff_id = &"chill_ten_stack"
+group_id = &"chill_ten"
+title = "极寒十层"
+desc = "每层降低 5% 移速，最多 10 层；满层触发冬日收割纯粹冰爆。"
+modifiers = Array[ExtResource("3_4iovq")]([SubResource("Resource_4iovq")])
+duration = 6.0
+stacking = 2
+max_stacks = 10
+tags = Array[StringName]([&"curse", &"frost"])
+refresh_all_stacks_on_apply = true
+max_stack_effects = Array[Resource]([SubResource("Resource_jfek5")])
+consume_on_max_stacks = true
+
+[sub_resource type="Resource" id="Resource_aee8b"]
+script = ExtResource("7_3x7kh")
+radius = 5.0
+damage_multiplier = 0.0
+flat_bonus = 75.0
+attack_element_override = 3
+on_hit_buff = SubResource("Resource_wxbh3")
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_invrb"]
+script = ExtResource("4_wxbh3")
+rule_id = &"r_duo_we_wine"
+event_name = &"on_damage_dealt"
+cooldown = 0.9
+merge_group = &"duo_we_proc"
+conditions = Array[ExtResource("5_aee8b")]([SubResource("Resource_wkxps")])
+effects = Array[ExtResource("6_invrb")]([SubResource("Resource_aee8b")])
+
+[sub_resource type="Resource" id="Resource_ni2by"]
+script = ExtResource("2_jfek5")
+bundle_id = &"b_duo_we"
+trigger_rules = Array[ExtResource("4_wxbh3")]([SubResource("Resource_ffs7y"), SubResource("Resource_invrb")])
+
+[resource]
+script = ExtResource("9_7u4lk")
+card_id = &"duo_water_earth_ice_wine"
+title = "【双神】冰酿毒雾"
+desc = "（水+土）命中带有瘟疫或宿醉毒的敌人时，爆裂施加「极寒十层」并造成 75 点纯粹冰毒伤。"
+bundle = SubResource("Resource_ni2by")
+pantheon = &"frost"
+rarity = 3
+required_pantheons = {
+&"earth": 1,
+&"frost": 1
+}
+is_duo_boon = true

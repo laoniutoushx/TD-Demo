@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/chrono_rewind_ability.tres" id="1_idv4y"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="10_ji2dc"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="11_o454q"]
+
+[resource]
+script = ExtResource("10_ji2dc")
+disable_check = 1
+code = "chrono_rewind"
+title = "时光逆流·击退波"
+desc = "掀起时光逆流震荡波，击退 8 米内非首领敌人 3.5 米并重度减速 45% 持续 3 秒。"
+icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
+cooldown = 13.0
+mana_cost = 22.0
+damage_range = 10.0
+match_range = 10.0
+range = 10.0
+release_type = 2
+target_type = 10
+effect_type = 8
+ability_definition = ExtResource("1_idv4y")

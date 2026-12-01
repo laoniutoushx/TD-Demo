@@ -71,6 +71,8 @@ func get_outline_material_for_target(target: Variant) -> ShaderMaterial:
 	var category := "neutral"
 	if target is TreasureChest:
 		category = "chest"
+	elif target is Node and (target as Node).is_in_group("warehouse_towers"):
+		category = "chest"
 	elif target is BaseUnit:
 		if (target as BaseUnit).player_group == player_group_idx:
 			category = "ally"
@@ -239,10 +241,13 @@ func switch_cursor(cousor: Constants.CURSOR_STATUS) -> void:
 # 选中单位		
 # TODO click select && frame select (click select trigger when show circle, but unit will move out to candidate， how to stop it）
 func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_selected_player_status: PLAYER_STATUS) -> void:
+	_last_hover_mouse_pos = Vector2.INF
 	if unit_map.size() == 1:
 		var single: Variant = unit_map.values()[0]
 		if is_instance_valid(single) and single is Node and (single as Node).is_in_group("warehouse_towers"):
 			var active_lvl: Node = SOS.main.level_controller._cur_scene if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
+			if not is_instance_valid(active_lvl) or active_lvl.get(&"forge_overlay") == null:
+				active_lvl = (single as Node).get_parent()
 			if is_instance_valid(active_lvl) and active_lvl.get(&"forge_overlay") != null:
 				active_lvl.forge_overlay.open_forge()
 			return
@@ -317,24 +322,13 @@ func _unhandled_input(event):
 	if player_status != PLAYER_STATUS.DEFAULT: return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 		var target_unit = null
-		if cur_unit_map.size() > 0:
-			for cur_unit in cur_unit_map.values():
-				if not is_instance_valid(cur_unit):
-					continue
-				if ((cur_unit is BaseUnit and cur_unit.is_alive() and cur_unit.player_group != player_group_idx) or 
-					(cur_unit is TreasureChest and player_status == PLAYER_STATUS.DEFAULT)):
-					target_unit = cur_unit
-					break
-
-		if target_unit == null:
-			var camera = get_viewport().get_camera_3d()
-			if camera != null:
-				# 右键交互自动穿透己方单位（防御塔等），直达下方宝箱或重叠敌军
-				var context = RTSPicker.pick_action_context(camera, event.position, player_group_idx)
-				if context.target_type == RTSPicker.PickResult.TargetType.ENEMY:
-					target_unit = context.unit
-				elif context.target_type == RTSPicker.PickResult.TargetType.ITEM:
-					target_unit = context.item
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			var context := RTSPicker.pick_action_context(camera, event.position, player_group_idx)
+			if context.target_type == RTSPicker.PickResult.TargetType.ENEMY:
+				target_unit = context.unit
+			elif context.target_type == RTSPicker.PickResult.TargetType.ITEM:
+				target_unit = context.item
 
 		if target_unit:
 			if target_unit is TreasureChest:
@@ -368,7 +362,7 @@ func _resolve_hover_target(hits: Array) -> Node:
 			break
 	if has_selected_turret:
 		var top: Variant = hits[0]
-		if top is BaseUnit and (top as BaseUnit).player_group == player_group_idx and PlayerSelect.contains_unit(top):
+		if top is BaseUnit and (top as BaseUnit).player_group == player_group_idx:
 			for candidate in hits:
 				if candidate is TreasureChest:
 					return candidate
@@ -378,6 +372,7 @@ func _resolve_hover_target(hits: Array) -> Node:
 
 func update_hover_state(screen_pos: Vector2) -> void:
 	if PlayerSelect.is_selecting() or not BattleInput.pointer_available(get_viewport(), screen_pos):
+		_last_hover_mouse_pos = Vector2.INF
 		if is_instance_valid(_current_hovered_target):
 			CommonUtil.remove_outline_from_unit(_current_hovered_target)
 			_current_hovered_target = null

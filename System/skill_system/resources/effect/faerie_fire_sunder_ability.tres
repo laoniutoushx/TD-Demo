@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_tufrq"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_ifeiu"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_r4q70"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_tfwoq"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_a1ovi"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_s7odn"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_gdyde"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_d47v2"]
+
+[sub_resource type="Resource" id="Resource_1h5mf"]
+script = ExtResource("2_ifeiu")
+cue_id = &"faerie_fire_sunder.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_3mqlq"]
+script = ExtResource("4_tfwoq")
+attribute = &"armor_amount"
+op = 0
+value = -16.0
+
+[sub_resource type="Resource" id="Resource_3ld61"]
+script = ExtResource("4_tfwoq")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.2
+
+[sub_resource type="Resource" id="Resource_qo14j"]
+script = ExtResource("5_a1ovi")
+buff_id = &"faerie_fire_debuff"
+group_id = &"faerie_fire"
+title = "精灵之火"
+modifiers = Array[ExtResource("4_tfwoq")]([SubResource("Resource_3mqlq"), SubResource("Resource_3ld61")])
+duration = 7.0
+tags = Array[StringName]([&"curse", &"armor_shred"])
+
+[sub_resource type="Resource" id="Resource_cfm5j"]
+script = ExtResource("6_s7odn")
+radius = 10.0
+damage_multiplier = 0.0
+flat_bonus = 40.0
+attack_element_override = 2
+on_hit_buff = SubResource("Resource_qo14j")
+
+[sub_resource type="Resource" id="Resource_w72iw"]
+script = ExtResource("1_tufrq")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_r4q70")]([SubResource("Resource_cfm5j")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_ifeiu")]([SubResource("Resource_1h5mf")])
+
+[resource]
+script = ExtResource("8_d47v2")
+ability_id = &"faerie_fire_sunder"
+phases = Array[ExtResource("1_tufrq")]([SubResource("Resource_w72iw")])
+entry_phase = &"active"

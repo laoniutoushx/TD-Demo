@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_a5sju"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_r4ov4"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_w2l4f"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_pwdoj"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_k8cde"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_vwptm"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_diivh"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="8_u6s33"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_qv0ve"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="10_j3p1n"]
+
+[sub_resource type="Resource" id="Resource_wm8dv"]
+script = ExtResource("7_diivh")
+buff_id = &"frostbite_stun"
+group_id = &"frost_stun"
+title = "碎冰冻结"
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+duration = 1.2
+stacking = 1
+tags = Array[StringName]([&"control", &"stun"])
+
+[sub_resource type="Resource" id="Resource_08ap0"]
+script = ExtResource("8_u6s33")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 75.0
+attack_element_override = 3
+hit_role = &"frostbite_shatter"
+on_hit_buff = SubResource("Resource_wm8dv")
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_nj6n6"]
+script = ExtResource("3_w2l4f")
+op = 1
+value = -0.12
+
+[sub_resource type="Resource" id="Resource_lvngg"]
+script = ExtResource("7_diivh")
+buff_id = &"frostbite_shatter"
+group_id = &"frostbite_shatter"
+title = "霜蚀碎冰"
+desc = "每层降低 12% 移速；叠满 4 层触发范围纯粹冰爆并冻结 1.2 秒。"
+modifiers = Array[ExtResource("3_w2l4f")]([SubResource("Resource_nj6n6")])
+duration = 5.0
+stacking = 2
+max_stacks = 4
+tags = Array[StringName]([&"curse", &"frost"])
+refresh_all_stacks_on_apply = true
+max_stack_effects = Array[Resource]([SubResource("Resource_08ap0")])
+consume_on_max_stacks = true
+
+[sub_resource type="Resource" id="Resource_u40vb"]
+script = ExtResource("9_qv0ve")
+buff_definition = SubResource("Resource_lvngg")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_gy2rs"]
+script = ExtResource("4_pwdoj")
+rule_id = &"r_leg_skadi"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_vwptm")]([SubResource("Resource_u40vb")])
+
+[sub_resource type="Resource" id="Resource_jsf45"]
+script = ExtResource("2_r4ov4")
+bundle_id = &"leg_skadi"
+trigger_rules = Array[ExtResource("4_pwdoj")]([SubResource("Resource_gy2rs")])
+
+[resource]
+script = ExtResource("10_j3p1n")
+recipe_id = &"eye_of_skadi"
+title = "玄冥·冰霜之眼"
+desc = "魔兽冰球/冰眼：全四维均衡成长，普攻叠加「霜蚀碎冰」满 4 层冰爆冻结。"
+dust_cost = 90
+affixes = {
+&"attack_range": 2.5,
+&"attack_value": 0.2
+}
+stat_per_level = {
+"agi": 1.0,
+"con": 1.0,
+"spi": 1.2,
+"str": 1.0
+}
+modifier_bundle = SubResource("Resource_jsf45")

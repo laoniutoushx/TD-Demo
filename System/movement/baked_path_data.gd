@@ -139,3 +139,19 @@ func sample_steer_direction(
 	var fallback: Vector3 = tangents[clampi(int(ahead["seg"]), 0, tangents.size() - 1)]
 	fallback.y = 0.0
 	return fallback.normalized() if fallback.length_squared() > 0.0001 else Vector3.FORWARD
+
+
+func get_closest_distance(world_pos: Vector3) -> float:
+	if not is_valid_path():
+		return 0.0
+	var best_idx := 0
+	var best_d2 := INF
+	for i in points.size():
+		var p := points[i]
+		var dx := p.x - world_pos.x
+		var dz := p.z - world_pos.z
+		var d2 := dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			best_idx = i
+	return cum_lengths[best_idx]

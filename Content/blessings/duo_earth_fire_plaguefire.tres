@@ -1,0 +1,132 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_kxdlo"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_pq7l8"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_n8l3l"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_8y2mt"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_w46oc"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_k7prq"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_absgy"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_tlpee"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_4ivr5"]
+[ext_resource type="Resource" path="res://Content/buffs/plague_blight.tres" id="10_5mqda"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="11_aqb1e"]
+
+[sub_resource type="Resource" id="Resource_m4u25"]
+script = ExtResource("5_w46oc")
+kind = 11
+tag_value = &"corrosive_shred"
+
+[sub_resource type="Resource" id="Resource_mcmjh"]
+script = ExtResource("3_n8l3l")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_xad25"]
+script = ExtResource("7_absgy")
+damage_multiplier = 0.0
+flat_bonus = 45.0
+hit_role = &"doom_expire"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_missing_hp_ratio = 0.22
+
+[sub_resource type="Resource" id="Resource_2bi71"]
+script = ExtResource("8_tlpee")
+buff_id = &"doom_execution_mark"
+group_id = &"doom_mark"
+title = "厄运印记"
+desc = "易伤 +15%；2.5 秒到期时引爆目标已损生命 22% 的纯粹斩杀伤害。"
+modifiers = Array[ExtResource("3_n8l3l")]([SubResource("Resource_mcmjh")])
+duration = 2.5
+tags = Array[StringName]([&"curse", &"doom"])
+on_expire_effects = Array[Resource]([SubResource("Resource_xad25")])
+
+[sub_resource type="Resource" id="Resource_yt3qk"]
+script = ExtResource("9_4ivr5")
+buff_definition = SubResource("Resource_2bi71")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_w5ept"]
+script = ExtResource("9_4ivr5")
+buff_definition = ExtResource("10_5mqda")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_gkobh"]
+script = ExtResource("4_8y2mt")
+rule_id = &"r_duo_ef"
+event_name = &"on_primary_hit"
+merge_group = &"duo_ef_proc"
+conditions = Array[ExtResource("5_w46oc")]([SubResource("Resource_m4u25")])
+effects = Array[ExtResource("6_k7prq")]([SubResource("Resource_yt3qk"), SubResource("Resource_w5ept")])
+
+[sub_resource type="Resource" id="Resource_kxdlo"]
+script = ExtResource("5_w46oc")
+kind = 11
+tag_value = &"plague_blight"
+
+[sub_resource type="Resource" id="Resource_pq7l8"]
+script = ExtResource("3_n8l3l")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_n8l3l"]
+script = ExtResource("7_absgy")
+damage_multiplier = 0.0
+flat_bonus = 45.0
+hit_role = &"doom_expire"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_missing_hp_ratio = 0.22
+
+[sub_resource type="Resource" id="Resource_8y2mt"]
+script = ExtResource("8_tlpee")
+buff_id = &"doom_execution_mark"
+group_id = &"doom_mark"
+title = "厄运印记"
+desc = "易伤 +15%；2.5 秒到期时引爆目标已损生命 22% 的纯粹斩杀伤害。"
+modifiers = Array[ExtResource("3_n8l3l")]([SubResource("Resource_pq7l8")])
+duration = 2.5
+tags = Array[StringName]([&"curse", &"doom"])
+on_expire_effects = Array[Resource]([SubResource("Resource_n8l3l")])
+
+[sub_resource type="Resource" id="Resource_w46oc"]
+script = ExtResource("9_4ivr5")
+buff_definition = SubResource("Resource_8y2mt")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_k7prq"]
+script = ExtResource("9_4ivr5")
+buff_definition = ExtResource("10_5mqda")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_absgy"]
+script = ExtResource("4_8y2mt")
+rule_id = &"r_duo_ef_plague"
+event_name = &"on_primary_hit"
+merge_group = &"duo_ef_proc"
+conditions = Array[ExtResource("5_w46oc")]([SubResource("Resource_kxdlo")])
+effects = Array[ExtResource("6_k7prq")]([SubResource("Resource_w46oc"), SubResource("Resource_k7prq")])
+
+[sub_resource type="Resource" id="Resource_tb2f4"]
+script = ExtResource("2_pq7l8")
+bundle_id = &"b_duo_ef"
+trigger_rules = Array[ExtResource("4_8y2mt")]([SubResource("Resource_gkobh"), SubResource("Resource_absgy")])
+
+[resource]
+script = ExtResource("11_aqb1e")
+card_id = &"duo_earth_fire_plaguefire"
+title = "【双神】腐火炼狱"
+desc = "（土+火）命中带有腐蚀破甲或瘟疫的敌人时，附加「厄运印记」并传播「瘟疫毒蚀」。"
+bundle = SubResource("Resource_tb2f4")
+pantheon = &"flame"
+rarity = 3
+required_pantheons = {
+&"earth": 1,
+&"flame": 1
+}
+is_duo_boon = true

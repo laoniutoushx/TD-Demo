@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_oid06"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_84pye"]
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="3_84pye"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="3_c7yc1"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="4_ct4af"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="5_1h7vo"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="6_bsixl"]
+
+[sub_resource type="Resource" id="Resource_l4qo3"]
+script = ExtResource("1_oid06")
+op = 1
+value = -0.3
+
+[sub_resource type="Resource" id="Resource_ffv3y"]
+script = ExtResource("1_oid06")
+attribute = &"magic_resistance"
+op = 0
+value = -0.2
+
+[sub_resource type="Resource" id="Resource_sdcfw"]
+script = ExtResource("2_84pye")
+buff_id = &"shivas_guard_chill_aura"
+group_id = &"shiva_chill"
+title = "西瓦寒环"
+modifiers = Array[ExtResource("1_oid06")]([SubResource("Resource_l4qo3"), SubResource("Resource_ffv3y")])
+lifetime_mode = 1
+tags = Array[StringName]([&"curse", &"aura", &"frost"])
+
+[sub_resource type="Resource" id="Resource_84pye"]
+script = ExtResource("3_84pye")
+
+[sub_resource type="Resource" id="Resource_iutgx"]
+script = ExtResource("4_ct4af")
+bundle_id = &"leg_shiva"
+aura_buff = SubResource("Resource_sdcfw")
+aura_radius = 11.0
+aura_selector = SubResource("Resource_84pye")
+
+[resource]
+script = ExtResource("6_bsixl")
+recipe_id = &"shivas_guard"
+title = "西瓦·极寒冰甲"
+desc = "Dota 冰甲：常驻 11 米寒冰光环降低敌人 30% 移速与 20% 魔抗（可降为负魔抗）。"
+dust_cost = 90
+affixes = {
+&"boss_dmg": 0.2,
+&"damage_dealt_mult": 0.22
+}
+stat_per_level = {
+"con": 1.6,
+"spi": 1.8
+}
+modifier_bundle = SubResource("Resource_iutgx")

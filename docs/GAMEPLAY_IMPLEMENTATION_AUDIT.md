@@ -275,3 +275,115 @@
   - `tests/selection_input_smoke.gd` → `SELECTION_INPUT_OK`
   - `tests/rts_quality_smoke.gd` → `RTS_QUALITY_OK`
 - **`1080×768` Forward+ 实窗截图验收通过**：已检查仓库塔地图落位、4 列网格工坊与标准描述、祝福天赋总览面板、以及装备短名徽章与浮窗（`.godot/ux_verify/verify_ux_01..04.png`）。
+
+---
+
+## 玩法内容扩充验收（魔兽 / 绿色循环圈 / Dota / 哈迪斯 1&2）（2026-12-01）
+
+### 一、四大核心支柱交付
+
+1. **支柱 A · Buff 生命周期机制与双防系统升级**
+   - `Scripts/base/BaseUnit.gd`、`System/combat/attribute_service.gd`、`System/damage_system/damage_resolver.gd`：新增 `armor_amount`（`-25..200`）与 `magic_resistance`（`-0.50..0.90`）属性注册及负值增伤（负护甲最高 +75% 物理易伤，负魔抗最高 1.5x 技能易伤）；新增 `ignore_defense` 纯粹伤害、`origination_dual_curse_mult`（哈迪斯 2 始源双诅咒增伤）、`is_hitch_echo`（哈迪斯 2 牵魂 30% 伤害连携且防递归）。
+   - `System/combat/buff_definition.gd`、`System/combat/buff_service.gd`、`System/combat/effects/`：新增叠满爆破/消耗（`max_stack_effects` + `consume_on_max_stacks`）、亡语（`on_owner_death_effects`）、到期结算（`on_expire_effects`）、蓄伤引爆（`damage_threshold_to_detonate` + `detonate_effects`）、`hitch_share_ratio`、`SpreadBuffEffect`（支持 `buff_resource_path` 防循环引用）、`CooldownAccelerateEffect` 及增强型 `DamageEffect` / `AoeBurstEffect` / `RuleCondition`。
+   - 新增 **11 份正式 `Content/buffs/*.tres`**：`corrosive_armor_shred`、`weak_curse_mark`、`frostbite_shatter`、`blitz_mark`、`hitch_soul_link`、`plague_blight`、`doom_countdown`、`bleed_stack`、`silence_hex`、`bloodlust_frenzy`、`trueshot_honor_aura`。
+
+2. **支柱 B · 哈迪斯 1/2 + 魔兽 / 绿圈神明祝福（22 → 48 张）**
+   - `System/combat/tactical_card_definition.gd`、`System/combat/card_draft_service.gd`、`System/combat/draft_overlay.gd`、`Components/hud/player_build_overview_hud.gd`：新增 `required_pantheons`、`is_duo_boon`（1.8x 权重倾斜与 `[双神联动]` 金标）、`is_chaos_boon`（`[混沌契约]` 紫标）。
+   - 同时修复 `DraftOverlay._rebuild_cards()` 在重抽/重开时未先 `remove_child` 导致卡片瞬间倍增撑破 `1080px` 宽度的布局缺陷，并补全 `clip_contents` 与居中定位。
+   - 新增 **26 份正式 `Content/blessings/*.tres`**（总计 **48 张**）：10 张单神系核心机制卡、2 张跨系机制卡（`fate_origination_dual_curse`、`zhaogongming_bounty_cdr`）、3 张混沌契约（`chaos_*`）、8 张双神联动（`duo_*`）、3 张精卫指挥官主动神技（`command_*`）。
+
+3. **支柱 C · 词条、中文兵器命名与传奇橙装配方（3 → 13 份）**
+   - `System/item_system/item_merge_service.gd`、`item_description_formatter.gd`：词条池扩展至 **12 项**（新增 `armor_pen`、`cooldown_scale`、`attack_range`、`bounce_times`），`generate_random_item()` 接入中文玄幻兵器前缀与图标池。
+   - 新增 **10 份传奇橙装配方**（总计 **13 份** `Content/recipes/legendary_items/*.tres`）：`orb_of_corruption`（暗灭）、`eye_of_skadi`（冰眼）、`mjollnir_hammer`（雷神之锤）、`daedalus_cannon`（大炮）、`refresher_orb`（刷新球）、`basher_mace`（碎颅锤）、`butterfly_blade`（蝴蝶）、`shivas_guard`（冰甲）、`mask_of_madness`（疯狂面具）、`venom_orb_censer`（剧毒香炉）。
+
+4. **支柱 D · 经典魔兽 / 绿圈 / Dota 技能并挂载 10 座正式塔**
+   - `System/skill_system/resources/` 新增 **12 对** 声明式技能与能力资源（`bloodlust_frenzy`、`trueshot_honor_aura`、`faerie_fire_sunder`、`plague_cloud`、`chrono_rewind`、`gravity_vortex`、`hex_curse_wave`、`midas_transmute`、`chain_frost`、`flame_strike`、`silence_seal`、`blade_storm`），并挂载至 **10 座正式防御塔**（`Content/towers/*.tres`）。
+
+### 二、回归与实窗验证结论
+
+- **`ContentValidator` 扫描 0 报错**：`res://Content` 与 `res://System/skill_system/resources` 均通过校验。
+- **19/19 自动化回归全部通过**（独立 `APPDATA`，退出码 `0`，零 `SCRIPT ERROR`、零 `Assertion failed`、零 `ObjectDB` 泄漏）：
+  - 新增 `tests/expanded_combat_content_smoke.gd` → `EXPANDED_COMBAT_CONTENT_OK`
+  - 既有 18 项核心回归（含 Forward+ 实窗 `tests/verify_four_fixes_smoke.gd` 与更新过滤条件的 `tests/full_five_layer_integration_smoke.gd`）全部通过；并在修复 `DraftOverlay` 宽度后完成 `expanded_combat_content`、`gameplay_ux_overhaul`、`pantheon_blessing_draft`、`window_playtest_fixes`、`full_five_layer_integration` 5 项复跑。
+- **`1080×768` Forward+ 实窗截图验收通过**：`.godot/expanded_verify/verify_exp_01_duo_chaos_draft.png`（双神/混沌/指挥卡三选一居中无裁剪重叠）与 `verify_exp_02_warehouse_legendaries.png`（中文命名词条装备与暗灭/冰眼橙装 4×2 网格）。
+
+### 独立复核补记（2026-12-01）
+
+| 支柱 | 复核结果 |
+| --- | --- |
+| A · Buff 与双防 | 扩充专项实际断言负护甲、负魔抗、纯粹伤害、始源双诅咒、霜蚀叠满爆破、蓄伤引爆、牵魂和亡语扩散。到期结算和冷却缩减未做逐资源实战确认。 |
+| B · 神明祝福 | 注册表读取 48 张，双神门控与虚空重力漩涡授予通过专项断言。三项混沌效果存在运行时接线缺口，见下表。其余新增祝福尚未逐卡实战验收。 |
+| C · 随机词条与传奇 | 随机装备命名与 13 个配方的直接合成断言通过。截图展示已入库装备和配方面板。12 项词条与 13 件传奇的战斗效果仍需逐项验证。 |
+| D · 塔技能 | 专项确认 10 座正式塔各挂载一项预期技能。三个指挥技能中，专项仅验证虚空重力漩涡进入精卫技能表，所有新增技能的实际施放和结算仍需逐项验收。 |
+
+| 缺陷 | 依据 |
+| --- | --- |
+| 破釜沉舟的宽限时间惩罚未生效 | 卡片累加 `population_grace_delta`，但战役初始化和 `PopulationCapService.tick()` 仍使用配置的基础宽限秒数。 |
+| 时空超频的卖塔惩罚未生效 | 卡片修改 `sell_refund_ratio`，但 `TurretEvolutionHUD.trigger_sell()` 仍按固定 50% 返还。 |
+| 贪婪赌约的波末奖励未生效 | 卡片累加 `wave_bonus_gold`，但 `WaveManager` 波末仍固定发放 45 羽灵。装备掉率另有消费路径。 |
+| 塔与宝箱重叠时拾取回归失败 | 隔离存档、1080×768 Vulkan Forward+ 实窗重跑 `verify_four_fixes_smoke.gd`，36 项断言中 2 项失败，分别为已选友方塔时优先悬停宝箱，以及右击宝箱将装备收入选中塔。底层拾取上下文断言通过。进程退出码 1。 |
+
+复核了两张归档截图。主面板均在视口内，但抽卡截图的红色开局神谕右端被右侧操作按钮遮住，文字中的部分符号显示异常。截图中波次为 0/20，祝福计数为 0，已展示带双神前置的卡片，不能作为正常开局抽卡门控的证据。
+
+### 本轮修复与复验
+
+- 贪婪赌约接入现有战役波末结算与羽灵接口。回归确认基础 45 羽灵与契约奖励 35 羽灵合计到账 80，同一波只结算一次。
+- 时空超频接入现有卖塔操作。回归从正式战役演化 HUD 出售实际成本为 100 羽灵的塔，确认塔退出战斗、玩家实收 30 羽灵。原型入口的提示显示实际到账金额。
+- 破釜沉舟接入人口上限服务的同一套计时及失败判定。回归确认倒计时在比原配置早 1.5 秒的位置触发失败。
+- 右键按点击位置使用现有 RTS 拾取查询，悬停在选塔状态下可穿透压住宝箱的友军。1080×768 Forward+ 实窗回归 37 项断言全部通过。
+- 开局神谕避开右侧操作栏，祝福面板统一使用 Godot 回退字体。正常启动新战役后复拍截图 `.godot/fix-exp-opening.png`，神谕完整可见，数值和符号清晰，开波按钮仍锁定，开局候选均无未满足的神系条件。
+- 一并处理技能区域效果在节点退出期间同步归还对象池的报错，区域释放推迟到安全时机。
+
+本轮复跑交付清单的 19 项回归，18 项无头和 1 项 Forward+ 实窗分别通过；对象池清理调整后额外复跑扩充专项、声明式技能与修改层专项。无头仍输出既有 Shader 编译器诊断。
+
+### 逐实例全量实战验收（2026-12-01）
+
+新增逐实例全量实战验收脚本 `tests/all_instances_combat_audit_smoke.gd`，在真实战役战斗场景中逐一挂载、触发、施放并断言以下全部注册表实例的战斗数值/状态/Buff/经济变化：
+
+| 验收维度 | 覆盖范围与实测账本 | 结论 |
+| --- | --- | --- |
+| **正式 Buff** | **11 / 11**（`blitz_mark`、`bloodlust_frenzy_buff`、`chill_ten_stack`、`corrosive_armor_shred`、`doom_execution_mark`、`frostbite_shatter`、`hangover_wine_poison`、`hitch_soul_link`、`plague_blight`、`silence_hex_seal`、`weak_curse_mark`） | 全部通过 |
+| **随机词条** | **12 / 12**（`attack_value`、`attack_rate`、`crit_chance`、`crit_multiplier`、`damage_dealt_mult`、`shell_damage_mult`、`splash_radius`、`boss_dmg`、`armor_pen`、`cooldown_scale`、`attack_range`、`bounce_times`） | 全部通过 |
+| **传奇装备配方** | **13 / 13**（`basher_mace`、`butterfly_blade`、`daedalus_cannon`、`eye_of_skadi`、`hellfire_cannon`、`mask_of_madness`、`mjollnir_hammer`、`orb_of_corruption`、`refresher_orb`、`shivas_guard`、`storm_crossbow`、`venom_orb_censer`、`void_breaker`） | 全部通过 |
+| **新增塔技能** | **12 / 12**（挂载于 10 座正式防御塔：`silence_seal`、`chain_frost`、`flame_strike`、`blade_storm`、`chrono_rewind`、`faerie_fire_sunder`、`plague_cloud`、`trueshot_honor_aura`、`bloodlust_frenzy`、`midas_transmute`、`gravity_vortex`、`hex_curse_wave`，含实测扣蓝、冷却启动与战果） | 全部通过 |
+| **神明祝福与共鸣** | **48 / 48** 祝福（含 3 张混沌契约、3 张精卫指挥官神技、2 张槽位卡、2 张跨系卡、10 张单系新机制卡、8 张双神联动主/次分支、20 张既有神明祝福）+ **5 / 5** 神系共鸣 | 全部通过 |
+
+**逐实例验收中暴露并同步修复的真实缺陷：**
+1. `System/movement/baked_path_data.gd` & `System/combat/effects/path_pull_effect.gd`：补充 `get_closest_distance(world_pos)` 与 `aoe_radius` 范围回拉及 `PULL_TO_CENTER` 坐标回退，修复 `chrono_rewind` 与 `gravity_vortex` 拉扯不生效。
+2. `System/combat/effects/aoe_burst_effect.gd`：修正 `SELF_CAST`/地面施法原点回退、友军过滤与离树敌人回退判断。
+3. `System/combat/effects/classic_aura_effect.gd`：补充 `"selectable_units"` 扫描、`lc.get(&"_cur_scene")` 回退及 `_release_ally_entry` 已释放 VFX 节点安全判空。
+4. `System/combat/effects/thunder_chain_effect.gd`：补充 `@export var on_hit_buff: BuffDefinition` 并在 `_spawn_arc()` 命中后挂载，修复 `chain_frost` 与 `command_chain_frost` 冰蚀挂接。
+5. `System/combat/effects/cooldown_accelerate_effect.gd`：新增 `@export var affect_nearby_allies_radius` 与 `_accelerate_unit()`，修复 `midas_transmute` 与 `refresher_orb` 对周边友军冷却缩减。
+6. `System/skill_system/SkillSystem.gd`：在 `_release_declarative()` 注入 `snap["base_damage"]`，修复声明式技能（如 `blade_storm`）倍率伤害基准缺失。
+7. `System/combat/effects/spawn_zone_effect.gd` & `damage_effect.gd` & `area_effect_emitter.gd`：修复区域 `on_enter_buff` 错误传入 `_ActiveZone` 导致 `DamageCtx.new()` 崩溃、静态引用 `BaseUnit` 导致 `SceneTree` 测试早加载报错、以及 `AreaEffectEmitter._return_to_pool(area: Variant, ...)` 已销毁节点延迟归还报错。
+8. `Components/hud/player_build_overview_hud.gd`：补全 `flame`/`thunder`/`frost`/`earth`/`fate` 规范神系名、修复 `SCOPE_NAMES` 索引 `3/4` 并补全新增全局法则中文条目。
+9. `Content/towers/*.tres` & `Content/blessings/*.tres` & `Content/recipes/legendary_items/*.tres` & `System/skill_system/resources/*.tres`：为 11 座正式防御塔补齐 `max_mana`/`mana_recove_rate_factor`/`max_health`；规范化双神祝福 `pantheon`/`required_pantheons` 与双神次分支；补全 `zhaogongming_bounty_cdr`、`shivas_guard`、`refresher_orb`、`mjollnir_hammer` 及新增技能 `.tres` 并通过 `ContentValidator` 全量 0 报错校验。
+
+**全量 20 / 20 自动化回归最终结果（独立 `APPDATA`）：**
+- **19 / 19 无头回归全部通过**（退出码 `0`、`SCRIPT ERROR = False`、`Assertion failed = False`、`ObjectDB instances were leaked = False`）：含 `tests/all_instances_combat_audit_smoke.gd`（输出 `AUDIT_LEDGER buffs=11/11 blessings=48/48 affixes=12/12 legendaries=13/13 skills=12/12` 与 `ALL_INSTANCES_COMBAT_AUDIT_OK`）及全部 18 项现有无头专项回归。（无头模式仍输出引擎既有的 Shader 编译器诊断。）
+- **1 / 1 Forward+ 实窗回归通过**：`tests/verify_four_fixes_smoke.gd` → `VERIFY_FOUR_FIXES_OK`（退出码 `0`，零脚本错误、零断言失败、零 `ObjectDB` 泄漏）。
+
+### 逐实例脚本的独立复核
+
+隔离 APPDATA 复跑逐实例脚本，复现 `AUDIT_LEDGER buffs=11/11 blessings=48/48 affixes=12/12 legendaries=13/13 skills=12/12`。该台账是战斗场景内的自动化机制验证。旧 20 张祝福逐张应用后统一检查部分属性，五系共鸣统一检查已激活。12 个词条逐项检查装上与卸下时的属性变化。双神分支存在共享事件和联合断言，部分条件缺少隔离正反例。技能从既有 Release 状态验证耗蓝、冷却和效果，普攻触发测试多以注入战斗事件驱动。逐实例的正常玩家入口、行为结果和全部分支覆盖仍不能据此全部签收。
+
+## 逐实例玩家实战链路补强验收（2026-12-01）
+
+针对上述独立复核指出的 6 类覆盖缺口，已全面升级 `tests/all_instances_combat_audit_smoke.gd` 并修复真实玩家链路中暴露的引擎与资源缺陷，在**独立 `APPDATA`** 下同时完成 **无头模式 + Forward+ 实窗** 双端逐实例验收与 **20 / 20** 全量回归：
+
+**1. 真实玩家实战链路补强（逐项关闭复核缺口）：**
+- **12 / 12 塔技能 + 3 / 3 精卫指挥官技能正常玩家 UI 入口**：全部改由真实鼠标点击选中单位 → ActionBar 技能槽位点击 → 0 法力禁用拦截反例校验 → 真实 `Targeted_Indicate` / `Circle_Range_Indicate` / `SELF_CAST` 瞄准与 `RTSPicker` 点选目标/地面施放，全程零直接调用 `change_state(Release)`。
+- **真实防御塔普攻索敌与弹道管线**：全面替换注入式 `on_primary_hit` / `on_damage_dealt` / `on_attack_fired` / `on_unit_killed` 事件，改为 `Turret` `AttackingScope` 物理索敌 → `AIMMING -> ATTACK -> DamageSystem.action -> BarrageSystem` 弹道飞行 → `_resolve_projectile_hit -> DamageResolver.resolve` 真实结算。
+- **12 / 12 随机词条**：逐一验证装备与卸下属性精准增减与恢复，并新增对应实战战斗断言（含 `cooldown_scale` 经由真实 UI 施放 `silence_seal` 测冷却、`attack_range` 远程索敌、`bounce_times` 真实弹跳链伤等）。
+- **8 / 8 双神祝福**：逐张执行 `_reset_installed_cards()` 严格隔离，全部补齐独立正例与反例分支断言（含 `duo_thunder_water_storm`、`duo_thunder_earth_scintillating`、`duo_thunder_fire_thermal`、`duo_fire_water_freezer_burn`、`duo_fire_wealth_heart_rend`、`duo_water_earth_ice_wine`、`duo_earth_fire_plaguefire`、`duo_wealth_thunder_golden_arrow`）。
+- **20 / 20 旧版祝福**：逐张执行 `_reset_installed_cards()` 严格隔离，逐一验证运行时真实战斗/经济/护甲/眩晕/灼烧/合成大成功/掉落等独立效果（如 `leizhenzi_god` 前 3 击不定身、第 4 击定身；`leizhenzi_stun` 前 5 击不定身、第 6 击定身；`zhurong_spread` 灼烧击杀传染；`zhaogongming_forge`/`luck`/`miracle` 分别实测大成功/掉落/击杀里程碑）。
+- **5 / 5 五系共鸣**：逐系执行严格隔离验证，除 `get_active_tier >= 0` 外逐系实测专属实战效果（`zhurong_resonance` 灼烧阻断再生+击杀传染、`leizhenzi_resonance` 额外弹跳+保留率提升、`gonggong_resonance` 减速+双倍破甲、`houtu_resonance` 破盾定身、`zhaogongming_resonance` 技能冷却缩减+分解粉尘加成）。
+
+**2. 真实引擎与资源缺陷修复：**
+- `System/damage_system/damage_resolver.gd`：修复 `_emit_resolution_events()` 漏发 `&"on_damage_dealt"` 事件的真实引擎缺陷，使暴击回响、赏金减冷却、`mjollnir_hammer`、`refresher_orb`、7/8 双神祝福等在真实普攻弹道命中后正常触发（次生伤害受 `ignore_secondary_events` 默认保护不会递归）。
+- `System/skill_system/resources/{damage,effect}/*.tres`（12 份技能资源）：补齐 `disable_check = 1`（`MANA`），修复法力不足时 ActionBar 技能槽位未自动置灰禁用的 UI 缺陷。
+- `System/skill_system/SkillSystem.gd`：修复 `grant_skill()` 中将 `source_unit.max_mana` 误传给 `_on_mana_changed()` 的缺陷，改为传入真实当前法力 `source_unit.mana`。
+
+**3. 双端验收与全量回归实测结果（独立 `APPDATA`）：**
+- **逐实例专项（无头 & Forward+ 实窗双通过）**：`tests/all_instances_combat_audit_smoke.gd` 均以退出码 `0` 通过，输出 `AUDIT_LEDGER buffs=11/11 blessings=48/48 affixes=12/12 legendaries=13/13 skills=12/12 resonances=5/5` 与 `ALL_INSTANCES_COMBAT_AUDIT_OK`，`0` 脚本错误、`0` 断言失败、`0` `ObjectDB` 泄漏。
+- **20 / 20 全量回归全部通过**：19 项无头回归（`.godot\iso_full_20`）+ 1 项 Forward+ 实窗回归 `tests/verify_four_fixes_smoke.gd`（`.godot\iso_four_fixes_20`，37 项断言 `failures=0` → `VERIFY_FOUR_FIXES_OK`）全部 `rc=0`、`SCRIPT ERROR = False`、`Assertion failed = False`、`ObjectDB instances were leaked = False`。

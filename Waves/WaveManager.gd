@@ -182,14 +182,16 @@ func schedule_auto_wave(delay_sec: float) -> void:
 func _process(delta: float) -> void:
 	if is_game_over:
 		return
+	var lvl := get_parent() as Level
+	var ctx = lvl.combat_context if lvl != null else null
 	if use_population_cap_mode:
-		if population_service.tick(delta):
+		var grace_delta := float(ctx.global_stats.get(&"population_grace_delta", 0.0)) if ctx != null else 0.0
+		if population_service.tick(delta, grace_delta):
 			is_game_over = true
 			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
 				SOS.main.level_controller.finish_battle(false)
 			return
 	if auto_start_waves and ready_for_wave and auto_wave_countdown >= 0.0:
-		var lvl := get_parent() as Level
 		if lvl != null and is_instance_valid(lvl.draft_overlay) and lvl.draft_overlay.visible:
 			return
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
@@ -203,13 +205,18 @@ func _process(delta: float) -> void:
 
 func _check_clear() -> void:
 	if is_game_over or not is_inside_tree(): return
+	var level := get_parent() as Level
+	var ctx = level.combat_context if level != null else null
 	for index in generated_waves:
 		if wave_live_counts.get(index, 0) == 0 and not cleared_waves.has(index):
 			cleared_waves[index] = true
 			if manual_waves:
-				var player := SOS.main.player_controller
-				player.set_money(self, player.money + 45)
-			var level := get_parent() as Level
+				if ctx != null:
+					var reward := float(ctx.global_stats.get(&"wave_reward_base", 45.0)) + float(ctx.global_stats.get(&"wave_bonus_gold", 0.0))
+					ctx.grant_feathers(maxi(0, roundi(reward)))
+				else:
+					var player := SOS.main.player_controller
+					player.set_money(self, player.money + 45)
 			if level != null and level.combat_context != null:
 				level.combat_context.emit_combat_event(&"on_wave_clear", CombatEventPayload.create(&"on_wave_clear", "", null, null, 0, {"wave_index": index}))
 				level.combat_context.triggers.advance()

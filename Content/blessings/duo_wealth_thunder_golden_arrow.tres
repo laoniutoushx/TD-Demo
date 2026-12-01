@@ -1,0 +1,59 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_ykn3t"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_68iqt"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_b3wig"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_j61bk"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_gndsc"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_p30h5"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_ms6lm"]
+[ext_resource type="Script" path="res://System/combat/effects/cooldown_accelerate_effect.gd" id="8_1kjyp"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_resource_effect.gd" id="9_rkifg"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_e6brf"]
+
+[sub_resource type="Resource" id="Resource_7vx03"]
+script = ExtResource("5_gndsc")
+kind = 9
+
+[sub_resource type="Resource" id="Resource_g2ryr"]
+script = ExtResource("7_ms6lm")
+damage_multiplier = 0.0
+flat_bonus = 55.0
+force_skill_source = true
+is_secondary = true
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_pkdgc"]
+script = ExtResource("8_1kjyp")
+reduce_seconds = 0.6
+
+[sub_resource type="Resource" id="Resource_hlkrq"]
+script = ExtResource("9_rkifg")
+feathers_delta = 2
+
+[sub_resource type="Resource" id="Resource_lqu5g"]
+script = ExtResource("4_j61bk")
+rule_id = &"r_duo_wt"
+event_name = &"on_damage_dealt"
+cooldown = 0.7
+conditions = Array[ExtResource("5_gndsc")]([SubResource("Resource_7vx03")])
+effects = Array[ExtResource("6_p30h5")]([SubResource("Resource_g2ryr"), SubResource("Resource_pkdgc"), SubResource("Resource_hlkrq")])
+
+[sub_resource type="Resource" id="Resource_4in6v"]
+script = ExtResource("2_68iqt")
+bundle_id = &"b_duo_wt"
+trigger_rules = Array[ExtResource("4_j61bk")]([SubResource("Resource_lqu5g")])
+
+[resource]
+script = ExtResource("10_e6brf")
+card_id = &"duo_wealth_thunder_golden_arrow"
+title = "【双神】金雷追魂"
+desc = "（财+雷）暴击时追射纯粹金雷、缩减技能冷却 0.6 秒并额外获得 2 羽灵。"
+bundle = SubResource("Resource_4in6v")
+pantheon = &"fate"
+rarity = 3
+required_pantheons = {
+&"fate": 1,
+&"thunder": 1
+}
+is_duo_boon = true

@@ -1,0 +1,63 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_r3ao6"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_j064m"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_gldye"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_s34mo"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_cscym"]
+[ext_resource type="Script" path="res://System/combat/effects/path_pull_effect.gd" id="6_iecua"]
+[ext_resource type="Script" path="res://System/combat/effects/spawn_zone_effect.gd" id="7_tmw8v"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="8_21je3"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="9_jn076"]
+
+[sub_resource type="Resource" id="Resource_j0vro"]
+script = ExtResource("2_j064m")
+cue_id = &"gravity_vortex.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_r7coo"]
+script = ExtResource("4_s34mo")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.22
+
+[sub_resource type="Resource" id="Resource_wnwa1"]
+script = ExtResource("4_s34mo")
+attribute = &"magic_resistance"
+op = 0
+value = -0.18
+
+[sub_resource type="Resource" id="Resource_p0rgd"]
+script = ExtResource("5_cscym")
+buff_id = &"weak_curse_mark"
+group_id = &"weak_curse"
+title = "虚弱诅咒"
+desc = "承伤 +22%，魔抗 -18%（可降至负魔抗）。"
+modifiers = Array[ExtResource("4_s34mo")]([SubResource("Resource_r7coo"), SubResource("Resource_wnwa1")])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"weak"])
+
+[sub_resource type="Resource" id="Resource_ew015"]
+script = ExtResource("6_iecua")
+distance_m = 2.6
+
+[sub_resource type="Resource" id="Resource_7iuq2"]
+script = ExtResource("7_tmw8v")
+duration = 3.5
+radius = 7.5
+on_enter_buff = SubResource("Resource_p0rgd")
+periodic_effects = Array[ExtResource("3_gldye")]([SubResource("Resource_ew015")])
+
+[sub_resource type="Resource" id="Resource_vbn6p"]
+script = ExtResource("1_r3ao6")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_gldye")]([SubResource("Resource_7iuq2")])
+max_duration = 3.6
+timeout_target = &"end"
+cues = Array[ExtResource("2_j064m")]([SubResource("Resource_j0vro")])
+
+[resource]
+script = ExtResource("9_jn076")
+ability_id = &"gravity_vortex"
+phases = Array[ExtResource("1_r3ao6")]([SubResource("Resource_vbn6p")])
+entry_phase = &"active"

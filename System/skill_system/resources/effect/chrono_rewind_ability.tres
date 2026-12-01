@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_ox4p0"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_ybqbh"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_8cdnv"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_p6w35"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_c56c5"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_pftf8"]
+[ext_resource type="Script" path="res://System/combat/effects/path_pull_effect.gd" id="7_ywovd"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="8_0jdp2"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="9_os0of"]
+
+[sub_resource type="Resource" id="Resource_mwbod"]
+script = ExtResource("2_ybqbh")
+cue_id = &"chrono_rewind.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_3ysmi"]
+script = ExtResource("4_p6w35")
+op = 1
+value = -0.45
+
+[sub_resource type="Resource" id="Resource_ovmlc"]
+script = ExtResource("5_c56c5")
+buff_id = &"chrono_rewind_slow"
+group_id = &"chrono_slow"
+title = "时光迟滞"
+modifiers = Array[ExtResource("4_p6w35")]([SubResource("Resource_3ysmi")])
+duration = 3.0
+tags = Array[StringName]([&"curse", &"slow"])
+
+[sub_resource type="Resource" id="Resource_x2lhc"]
+script = ExtResource("6_pftf8")
+radius = 8.0
+damage_multiplier = 0.0
+flat_bonus = 85.0
+attack_element_override = 3
+on_hit_buff = SubResource("Resource_ovmlc")
+
+[sub_resource type="Resource" id="Resource_3kmk8"]
+script = ExtResource("7_ywovd")
+mode = 1
+distance_m = 3.5
+aoe_radius = 8.0
+
+[sub_resource type="Resource" id="Resource_fhwlq"]
+script = ExtResource("1_ox4p0")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_8cdnv")]([SubResource("Resource_x2lhc"), SubResource("Resource_3kmk8")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_ybqbh")]([SubResource("Resource_mwbod")])
+
+[resource]
+script = ExtResource("9_os0of")
+ability_id = &"chrono_rewind"
+phases = Array[ExtResource("1_ox4p0")]([SubResource("Resource_fhwlq")])
+entry_phase = &"active"

@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_58rvy"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_sy8wk"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_ukcf6"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_4iq3n"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_4viwl"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_nbcet"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_jlmmw"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="8_22e0s"]
+
+[sub_resource type="Resource" id="Resource_dkgms"]
+script = ExtResource("5_4viwl")
+kind = 9
+
+[sub_resource type="Resource" id="Resource_efxam"]
+script = ExtResource("7_jlmmw")
+radius = 5.5
+flat_bonus = 55.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_q42es"]
+script = ExtResource("4_4iq3n")
+rule_id = &"r_leg_mjollnir"
+event_name = &"on_damage_dealt"
+cooldown = 0.5
+conditions = Array[ExtResource("5_4viwl")]([SubResource("Resource_dkgms")])
+effects = Array[ExtResource("6_nbcet")]([SubResource("Resource_efxam")])
+
+[sub_resource type="Resource" id="Resource_58rvy"]
+script = ExtResource("5_4viwl")
+kind = 8
+int_value = 4
+
+[sub_resource type="Resource" id="Resource_sy8wk"]
+script = ExtResource("7_jlmmw")
+radius = 5.5
+flat_bonus = 55.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_ukcf6"]
+script = ExtResource("4_4iq3n")
+rule_id = &"r_leg_mjollnir_round"
+event_name = &"on_primary_hit"
+cooldown = 0.5
+conditions = Array[ExtResource("5_4viwl")]([SubResource("Resource_58rvy")])
+effects = Array[ExtResource("6_nbcet")]([SubResource("Resource_sy8wk")])
+
+[sub_resource type="Resource" id="Resource_f3oe0"]
+script = ExtResource("2_sy8wk")
+bundle_id = &"leg_mjollnir"
+trigger_rules = Array[ExtResource("4_4iq3n")]([SubResource("Resource_q42es"), SubResource("Resource_ukcf6")])
+
+[sub_resource type="Resource" id="Resource_edudk"]
+script = ExtResource("3_ukcf6")
+attribute = &"bounce_times"
+op = 0
+value = 2.0
+
+[resource]
+script = ExtResource("8_22e0s")
+recipe_id = &"mjollnir_hammer"
+title = "九霄·雷神之锤"
+desc = "Dota 雷神之锤：高攻速与暴击，暴击或攻击触发范围连锁纯粹天雷。"
+dust_cost = 95
+affixes = {
+&"attack_rate": 0.35,
+&"crit_chance": 0.14
+}
+stat_per_level = {
+"agi": 2.0,
+"spi": 1.2
+}
+unique_modifiers = Array[ExtResource("3_ukcf6")]([SubResource("Resource_edudk")])
+modifier_bundle = SubResource("Resource_f3oe0")

@@ -1,0 +1,88 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_6q1h7"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_qnjph"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_ib23w"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_mct0r"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_7yba8"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_w7brq"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_0bpcl"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="8_8npl5"]
+
+[sub_resource type="Resource" id="Resource_c6aew"]
+script = ExtResource("3_ib23w")
+attribute = &"crit_multiplier"
+op = 0
+value = 0.45
+
+[sub_resource type="Resource" id="Resource_a1oqr"]
+script = ExtResource("5_7yba8")
+kind = 9
+
+[sub_resource type="Resource" id="Resource_svh1s"]
+script = ExtResource("5_7yba8")
+kind = 11
+tag_value = &"weak_curse"
+
+[sub_resource type="Resource" id="Resource_quf0p"]
+script = ExtResource("7_0bpcl")
+damage_multiplier = 0.0
+flat_bonus = 65.0
+force_skill_source = true
+is_secondary = true
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_x8lmk"]
+script = ExtResource("4_mct0r")
+rule_id = &"r_duo_fw2"
+event_name = &"on_damage_dealt"
+cooldown = 0.6
+merge_group = &"duo_fw2_proc"
+conditions = Array[ExtResource("5_7yba8")]([SubResource("Resource_a1oqr"), SubResource("Resource_svh1s")])
+effects = Array[ExtResource("6_w7brq")]([SubResource("Resource_quf0p")])
+
+[sub_resource type="Resource" id="Resource_6q1h7"]
+script = ExtResource("5_7yba8")
+kind = 9
+
+[sub_resource type="Resource" id="Resource_qnjph"]
+script = ExtResource("5_7yba8")
+kind = 11
+tag_value = &"doom_mark"
+
+[sub_resource type="Resource" id="Resource_ib23w"]
+script = ExtResource("7_0bpcl")
+damage_multiplier = 0.0
+flat_bonus = 65.0
+force_skill_source = true
+is_secondary = true
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_mct0r"]
+script = ExtResource("4_mct0r")
+rule_id = &"r_duo_fw2_doom"
+event_name = &"on_damage_dealt"
+cooldown = 0.6
+merge_group = &"duo_fw2_proc"
+conditions = Array[ExtResource("5_7yba8")]([SubResource("Resource_6q1h7"), SubResource("Resource_qnjph")])
+effects = Array[ExtResource("6_w7brq")]([SubResource("Resource_ib23w")])
+
+[sub_resource type="Resource" id="Resource_au8xg"]
+script = ExtResource("2_qnjph")
+bundle_id = &"b_duo_fw2"
+stat_modifiers = Array[ExtResource("3_ib23w")]([SubResource("Resource_c6aew")])
+trigger_rules = Array[ExtResource("4_mct0r")]([SubResource("Resource_x8lmk"), SubResource("Resource_mct0r")])
+
+[resource]
+script = ExtResource("8_8npl5")
+card_id = &"duo_fire_wealth_heart_rend"
+title = "【双神】碎心灼魂"
+desc = "（火+财）暴击伤害 +45%；对带有虚弱或厄运的敌人必定触发额外纯粹爆伤。"
+bundle = SubResource("Resource_au8xg")
+pantheon = &"flame"
+rarity = 3
+required_pantheons = {
+&"fate": 1,
+&"flame": 1
+}
+is_duo_boon = true

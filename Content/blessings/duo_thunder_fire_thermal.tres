@@ -1,0 +1,115 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_wunot"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_s1p02"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_fl46v"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_f2yku"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_x5xbb"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_112es"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_o8n6p"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_qyfys"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_ridvg"]
+
+[sub_resource type="Resource" id="Resource_l3fpw"]
+script = ExtResource("5_x5xbb")
+kind = 9
+
+[sub_resource type="Resource" id="Resource_p47ao"]
+script = ExtResource("7_o8n6p")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 95.0
+attack_element_override = 6
+hit_role = &"blitz_detonate"
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_geqrf"]
+script = ExtResource("8_qyfys")
+buff_id = &"blitz_mark"
+group_id = &"blitz_mark"
+title = "霹雳滞雷"
+desc = "蓄积伤害达 80 点立即引爆天雷，造成范围纯粹雷伤。"
+duration = 4.0
+tags = Array[StringName]([&"curse", &"blitz"])
+damage_threshold_to_detonate = 80.0
+detonate_effects = Array[Resource]([SubResource("Resource_p47ao")])
+
+[sub_resource type="Resource" id="Resource_rlybr"]
+script = ExtResource("7_o8n6p")
+radius = 4.8
+damage_multiplier = 0.4
+flat_bonus = 55.0
+attack_element_override = 4
+on_hit_buff = SubResource("Resource_geqrf")
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_5qr0f"]
+script = ExtResource("4_f2yku")
+rule_id = &"r_duo_tf"
+event_name = &"on_damage_dealt"
+cooldown = 0.8
+merge_group = &"duo_tf_proc"
+conditions = Array[ExtResource("5_x5xbb")]([SubResource("Resource_l3fpw")])
+effects = Array[ExtResource("6_112es")]([SubResource("Resource_rlybr")])
+
+[sub_resource type="Resource" id="Resource_wunot"]
+script = ExtResource("5_x5xbb")
+kind = 8
+int_value = 3
+
+[sub_resource type="Resource" id="Resource_s1p02"]
+script = ExtResource("7_o8n6p")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 95.0
+attack_element_override = 6
+hit_role = &"blitz_detonate"
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_fl46v"]
+script = ExtResource("8_qyfys")
+buff_id = &"blitz_mark"
+group_id = &"blitz_mark"
+title = "霹雳滞雷"
+desc = "蓄积伤害达 80 点立即引爆天雷，造成范围纯粹雷伤。"
+duration = 4.0
+tags = Array[StringName]([&"curse", &"blitz"])
+damage_threshold_to_detonate = 80.0
+detonate_effects = Array[Resource]([SubResource("Resource_s1p02")])
+
+[sub_resource type="Resource" id="Resource_f2yku"]
+script = ExtResource("7_o8n6p")
+radius = 4.8
+damage_multiplier = 0.4
+flat_bonus = 55.0
+attack_element_override = 4
+on_hit_buff = SubResource("Resource_fl46v")
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_x5xbb"]
+script = ExtResource("4_f2yku")
+rule_id = &"r_duo_tf_round"
+event_name = &"on_primary_hit"
+cooldown = 0.8
+merge_group = &"duo_tf_proc"
+conditions = Array[ExtResource("5_x5xbb")]([SubResource("Resource_wunot")])
+effects = Array[ExtResource("6_112es")]([SubResource("Resource_f2yku")])
+
+[sub_resource type="Resource" id="Resource_oomym"]
+script = ExtResource("2_s1p02")
+bundle_id = &"b_duo_tf"
+trigger_rules = Array[ExtResource("4_f2yku")]([SubResource("Resource_5qr0f"), SubResource("Resource_x5xbb")])
+
+[resource]
+script = ExtResource("9_ridvg")
+card_id = &"duo_thunder_fire_thermal"
+title = "【双神】雷火天劫"
+desc = "（雷+火）每第 3 击或暴击命中时，对目标周围引发雷火双系爆裂并施加「霹雳滞雷」。"
+bundle = SubResource("Resource_oomym")
+pantheon = &"thunder"
+rarity = 3
+required_pantheons = {
+&"flame": 1,
+&"thunder": 1
+}
+is_duo_boon = true

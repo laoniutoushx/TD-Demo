@@ -308,7 +308,10 @@ func upgrade_prototype_tower(tower: Turret) -> bool:
 func sell_prototype_tower(tower: Turret) -> bool:
 	if not _can_manage_prototype_tower(tower):
 		return false
-	var refund := floori(float(tower.get_meta(&"paid_feathers")) * 0.5)
+	var level := get_parent() as Level
+	var ctx = level.combat_context if level != null else null
+	var ratio := clampf(float(ctx.global_stats.get(&"sell_refund_ratio", 0.5)), 0.0, 1.0) if ctx != null else 0.5
+	var refund := floori(float(tower.get_meta(&"paid_feathers")) * ratio)
 	_remove_prototype_gear(tower)
 	tower.do_logical_death("sold")
 	var player := SOS.main.player_controller

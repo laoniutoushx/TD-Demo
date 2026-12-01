@@ -1,0 +1,70 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_r0eni"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_xlywe"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_qrb7j"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_rbkrg"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_njucd"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_dal31"]
+[ext_resource type="Script" path="res://System/combat/effects/path_pull_effect.gd" id="7_drx7j"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_od3lm"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_hokif"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_fhicl"]
+
+[sub_resource type="Resource" id="Resource_nehgy"]
+script = ExtResource("5_njucd")
+kind = 8
+int_value = 4
+
+[sub_resource type="Resource" id="Resource_v7b1k"]
+script = ExtResource("7_drx7j")
+mode = 1
+distance_m = 2.5
+
+[sub_resource type="Resource" id="Resource_r7coo"]
+script = ExtResource("3_qrb7j")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.22
+
+[sub_resource type="Resource" id="Resource_wnwa1"]
+script = ExtResource("3_qrb7j")
+attribute = &"magic_resistance"
+op = 0
+value = -0.18
+
+[sub_resource type="Resource" id="Resource_p0rgd"]
+script = ExtResource("8_od3lm")
+buff_id = &"weak_curse_mark"
+group_id = &"weak_curse"
+title = "虚弱诅咒"
+desc = "承伤 +22%，魔抗 -18%（可降至负魔抗）。"
+modifiers = Array[ExtResource("3_qrb7j")]([SubResource("Resource_r7coo"), SubResource("Resource_wnwa1")])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"weak"])
+
+[sub_resource type="Resource" id="Resource_4i7fj"]
+script = ExtResource("9_hokif")
+buff_definition = SubResource("Resource_p0rgd")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_4nfw6"]
+script = ExtResource("4_rbkrg")
+rule_id = &"r_wave_rewind"
+event_name = &"on_primary_hit"
+conditions = Array[ExtResource("5_njucd")]([SubResource("Resource_nehgy")])
+effects = Array[ExtResource("6_dal31")]([SubResource("Resource_v7b1k"), SubResource("Resource_4i7fj")])
+
+[sub_resource type="Resource" id="Resource_bfbpj"]
+script = ExtResource("2_xlywe")
+bundle_id = &"b_wave_rewind"
+trigger_rules = Array[ExtResource("4_rbkrg")]([SubResource("Resource_4nfw6")])
+
+[resource]
+script = ExtResource("10_fhicl")
+card_id = &"gonggong_wave_rewind"
+title = "共工·怒涛回溯"
+desc = "每第 4 次攻击掀起怒涛，将非首领目标击退 2.5 米并附加「虚弱诅咒」（减魔抗）。"
+bundle = SubResource("Resource_bfbpj")
+pantheon = &"frost"
+rarity = 2

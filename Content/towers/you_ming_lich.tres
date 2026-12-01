@@ -1,33 +1,29 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_rm541"]
 [ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_tv7qv"]
 [ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_rm541"]
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_lxniv"]
 [ext_resource type="Resource" path="res://System/skill_system/resources/damage/frost_nova.tres" id="5_exwal"]
 [ext_resource type="Resource" path="res://System/skill_system/resources/damage/scream_pain.tres" id="6_jp1tm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/gravity_vortex.tres" id="6_tv7qv"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/hex_curse_wave.tres" id="7_rm541"]
 
 [resource]
 script = ExtResource("3_rm541")
-targeting_mode = 0
 shell_damage_multiplier = 1.1
-tower_tier = 0
-archetype = &""
 max_instance_count = 1
 unlocked_by_default = false
 stage_names = Array[String](["凡器·魂坛", "灵宝·幽冥巫塔", "仙器·九幽祭坛", "神器·轮回巫妖塔"])
 can_branch_element_at_star2 = true
-magic_forms = Array[Resource]([])
-wave_clear_gold_base = 0
-wave_clear_gold_per_star = 0
-initial_item_slots = 1
-max_item_slots = 3
-slot_unlock_stars = Array[int]([2, 3])
 clz_name = "you_ming_lich"
 model_path = ExtResource("2_tv7qv")
 title = "幽冥巫妖塔"
 icon_path = "res://Asserts/Images/icon/turret/queen.png"
 attack_element_type = 3
 money_cost = 110.0
+max_health = 300.0
+max_mana = 120.0
 turn_speed = 10.0
 attack_speed = 1.1
 attack_range = 18.0
@@ -36,10 +32,11 @@ attack_value = 20.0
 strength_range = Vector2(4, 7)
 agility_range = Vector2(6, 10)
 spirit_range = Vector2(14, 20)
+mana_recove_rate_factor = 2.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("4_lxniv")]([ExtResource("5_exwal"), ExtResource("6_jp1tm")])
+skill_metas = Array[ExtResource("4_lxniv")]([ExtResource("5_exwal"), ExtResource("6_jp1tm"), ExtResource("6_tv7qv"), ExtResource("7_rm541")])

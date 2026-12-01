@@ -1,0 +1,69 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_v50g0"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_yfn5o"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_feptq"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_s1rjd"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_uy8ki"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_1jq23"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_v5ydl"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="8_vcjwv"]
+
+[sub_resource type="Resource" id="Resource_v50g0"]
+script = ExtResource("5_uy8ki")
+kind = 11
+tag_value = &"frostbite_shatter"
+
+[sub_resource type="Resource" id="Resource_yfn5o"]
+script = ExtResource("5_uy8ki")
+kind = 11
+tag_value = &"burn"
+
+[sub_resource type="Resource" id="Resource_qrnao"]
+script = ExtResource("7_v5ydl")
+radius = 5.5
+damage_multiplier = 0.0
+flat_bonus = 140.0
+attack_element_override = 4
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_feptq"]
+script = ExtResource("4_s1rjd")
+rule_id = &"r_duo_fw_burn"
+event_name = &"on_damage_dealt"
+cooldown = 1.0
+merge_group = &"duo_fw_proc"
+conditions = Array[ExtResource("5_uy8ki")]([SubResource("Resource_v50g0"), SubResource("Resource_yfn5o")])
+effects = Array[ExtResource("6_1jq23")]([SubResource("Resource_qrnao")])
+
+[sub_resource type="Resource" id="Resource_s1rjd"]
+script = ExtResource("5_uy8ki")
+kind = 1
+
+[sub_resource type="Resource" id="Resource_uy8ki"]
+script = ExtResource("4_s1rjd")
+rule_id = &"r_duo_fw_shell"
+event_name = &"on_damage_dealt"
+cooldown = 1.0
+merge_group = &"duo_fw_proc"
+conditions = Array[ExtResource("5_uy8ki")]([SubResource("Resource_v50g0"), SubResource("Resource_s1rjd")])
+effects = Array[ExtResource("6_1jq23")]([SubResource("Resource_qrnao")])
+
+[sub_resource type="Resource" id="Resource_xqxlw"]
+script = ExtResource("2_yfn5o")
+bundle_id = &"b_duo_fw"
+trigger_rules = Array[ExtResource("4_s1rjd")]([SubResource("Resource_feptq"), SubResource("Resource_uy8ki")])
+
+[resource]
+script = ExtResource("8_vcjwv")
+card_id = &"duo_fire_water_freezer_burn"
+title = "【双神】冰火核爆"
+desc = "（火+水）命中同时带有霜蚀且处于破壳或灼烧中的目标，引发 140 点纯粹热震爆裂。"
+bundle = SubResource("Resource_xqxlw")
+pantheon = &"flame"
+rarity = 3
+required_pantheons = {
+&"flame": 1,
+&"frost": 1
+}
+is_duo_boon = true

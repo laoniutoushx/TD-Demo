@@ -62,9 +62,10 @@ func _run() -> void:
 	# Apply 3 flame cards -> unlocks zhurong_resonance (tier 0)
 	var flame_cards := 0
 	for c in bctx.draft.pool:
-		if c.pantheon == &"flame" and flame_cards < 3:
+		if c.card_id in [&"zhurong_ember", &"zhurong_inferno", &"zhurong_melt"] and flame_cards < 3:
 			assert(bctx.draft.apply_card(c, bctx, null, null, true))
 			flame_cards += 1
+	assert(flame_cards == 3)
 	assert(bctx.synergies.get_active_tier(&"zhurong_resonance") == 0)
 	assert(is_equal_approx(float(bctx.global_stats.get(&"burn_blocks_regen", 0.0)), 1.0))
 
@@ -82,7 +83,7 @@ func _run() -> void:
 	assert(caster.bounce_times == bounce_before + 2)
 	var thunder_extra := 0
 	for c in bctx.draft.pool:
-		if c.pantheon == &"thunder" and c.card_id != &"leizhenzi_chain" and thunder_extra < 1:
+		if c.pantheon == &"thunder" and c.card_id != &"leizhenzi_chain" and bctx.draft.is_card_eligible(c, {}) and c.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE and thunder_extra < 1:
 			assert(bctx.draft.apply_card(c, bctx, null, null, true))
 			thunder_extra += 1
 	assert(bctx.synergies.get_active_tier(&"leizhenzi_resonance") == 0)

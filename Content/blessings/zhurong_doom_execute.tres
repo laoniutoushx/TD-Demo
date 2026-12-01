@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_sc274"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_gx50g"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_w61gv"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_auban"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_jme4f"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_jcjjq"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_v78yh"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_ms6ts"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_of3vk"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_8mlhd"]
+
+[sub_resource type="Resource" id="Resource_mcmjh"]
+script = ExtResource("3_w61gv")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_xad25"]
+script = ExtResource("7_v78yh")
+damage_multiplier = 0.0
+flat_bonus = 45.0
+hit_role = &"doom_expire"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_missing_hp_ratio = 0.22
+
+[sub_resource type="Resource" id="Resource_2bi71"]
+script = ExtResource("8_ms6ts")
+buff_id = &"doom_execution_mark"
+group_id = &"doom_mark"
+title = "厄运印记"
+desc = "易伤 +15%；2.5 秒到期时引爆目标已损生命 22% 的纯粹斩杀伤害。"
+modifiers = Array[ExtResource("3_w61gv")]([SubResource("Resource_mcmjh")])
+duration = 2.5
+tags = Array[StringName]([&"curse", &"doom"])
+on_expire_effects = Array[Resource]([SubResource("Resource_xad25")])
+
+[sub_resource type="Resource" id="Resource_bo85f"]
+script = ExtResource("9_of3vk")
+buff_definition = SubResource("Resource_2bi71")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_47pgh"]
+script = ExtResource("4_auban")
+rule_id = &"r_doom_apply"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_jcjjq")]([SubResource("Resource_bo85f")])
+
+[sub_resource type="Resource" id="Resource_ayqa0"]
+script = ExtResource("5_jme4f")
+kind = 10
+float_value = 0.35
+
+[sub_resource type="Resource" id="Resource_kwpox"]
+script = ExtResource("7_v78yh")
+damage_multiplier = 0.0
+flat_bonus = 25.0
+force_skill_source = true
+is_secondary = true
+ignore_defense = true
+target_missing_hp_ratio = 0.18
+
+[sub_resource type="Resource" id="Resource_i0qtr"]
+script = ExtResource("4_auban")
+rule_id = &"r_doom_exec"
+event_name = &"on_damage_dealt"
+cooldown = 0.5
+conditions = Array[ExtResource("5_jme4f")]([SubResource("Resource_ayqa0")])
+effects = Array[ExtResource("6_jcjjq")]([SubResource("Resource_kwpox")])
+
+[sub_resource type="Resource" id="Resource_5g50i"]
+script = ExtResource("2_gx50g")
+bundle_id = &"b_doom_exec"
+trigger_rules = Array[ExtResource("4_auban")]([SubResource("Resource_47pgh"), SubResource("Resource_i0qtr")])
+
+[resource]
+script = ExtResource("10_8mlhd")
+card_id = &"zhurong_doom_execute"
+title = "祝融·厄运斩魂"
+desc = "攻击施加「厄运印记」；对生命低于 35% 的敌人额外造成已损生命 18% 的纯粹斩杀伤。"
+bundle = SubResource("Resource_5g50i")
+pantheon = &"flame"
+rarity = 2

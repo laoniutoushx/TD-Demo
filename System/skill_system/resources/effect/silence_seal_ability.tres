@@ -1,0 +1,54 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_wid7i"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_r63hf"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_mg4y6"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_i5fd4"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_2dbrd"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_hjtov"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_riuvy"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_k3j0m"]
+
+[sub_resource type="Resource" id="Resource_v11tg"]
+script = ExtResource("2_r63hf")
+cue_id = &"silence_seal.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_5lrup"]
+script = ExtResource("4_i5fd4")
+attribute = &"magic_resistance"
+op = 0
+value = -0.25
+
+[sub_resource type="Resource" id="Resource_5saug"]
+script = ExtResource("5_2dbrd")
+buff_id = &"silence_hex_seal"
+group_id = &"silence_seal"
+title = "沉默封印"
+desc = "禁止敌方施放技能，同时魔抗 -25%。"
+modifiers = Array[ExtResource("4_i5fd4")]([SubResource("Resource_5lrup")])
+controls = Array[StringName]([&"CanCast"])
+duration = 5.0
+tags = Array[StringName]([&"curse", &"silence"])
+
+[sub_resource type="Resource" id="Resource_pelog"]
+script = ExtResource("6_hjtov")
+radius = 11.0
+damage_multiplier = 0.0
+flat_bonus = 90.0
+attack_element_override = 1
+on_hit_buff = SubResource("Resource_5saug")
+
+[sub_resource type="Resource" id="Resource_k3v8r"]
+script = ExtResource("1_wid7i")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_mg4y6")]([SubResource("Resource_pelog")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_r63hf")]([SubResource("Resource_v11tg")])
+
+[resource]
+script = ExtResource("8_k3j0m")
+ability_id = &"silence_seal"
+phases = Array[ExtResource("1_wid7i")]([SubResource("Resource_k3v8r")])
+entry_phase = &"active"

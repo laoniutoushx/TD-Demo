@@ -473,6 +473,16 @@ static func _validate_buff_res(
 				])
 		else:
 			buff_group_policies[gkey] = {"policy": int(buff.stacking), "path": path}
+	for arr_name in [&"periodic_effects", &"max_stack_effects", &"on_owner_death_effects", &"on_expire_effects", &"detonate_effects"]:
+		var arr: Variant = buff.get(arr_name)
+		if arr is Array:
+			for i in arr.size():
+				var sub_eff: Variant = arr[i]
+				if sub_eff is Object:
+					for p_name in [&"buff_definition", &"on_hit_buff", &"stun_buff"]:
+						var nb: Variant = sub_eff.get(p_name)
+						if nb is BuffDefinition:
+							_validate_buff_res(nb as BuffDefinition, "%s::%s[%d].%s" % [path, String(arr_name), i, String(p_name)], buff_group_policies, diag)
 
 
 static func validate_card(

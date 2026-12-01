@@ -80,11 +80,13 @@ static func _run_prototype_tower_action(turret_manager: Variant, action: Callabl
 		SOS.main.message_bar.set_message("请先选中一座己方防御塔")
 		return
 	var tower := selection.values()[0] as Turret
+	var player := SOS.main.player_controller
+	var money_before := player.money
 	if action.call(tower):
 		if action == turret_manager.upgrade_prototype_tower:
 			SOS.main.message_bar.set_message("升级成功：基础攻击 +30%")
 		elif action == turret_manager.sell_prototype_tower:
-			SOS.main.message_bar.set_message("已出售防御塔并返还 50% 羽灵")
+			SOS.main.message_bar.set_message("已出售防御塔，返还 %d 羽灵" % (player.money - money_before))
 		elif action == turret_manager.toggle_prototype_gear:
 			SOS.main.message_bar.set_message("已切换连射机括装配状态")
 		return

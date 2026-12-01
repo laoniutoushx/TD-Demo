@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_6rhi8"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="2_kh26c"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="3_twafb"]
+
+[sub_resource type="Resource" id="Resource_mcmjh"]
+script = ExtResource("1_6rhi8")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_xad25"]
+script = ExtResource("2_kh26c")
+damage_multiplier = 0.0
+flat_bonus = 45.0
+hit_role = &"doom_expire"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+target_missing_hp_ratio = 0.22
+
+[resource]
+script = ExtResource("3_twafb")
+buff_id = &"doom_execution_mark"
+group_id = &"doom_mark"
+title = "厄运印记"
+desc = "易伤 +15%；2.5 秒到期时引爆目标已损生命 22% 的纯粹斩杀伤害。"
+modifiers = Array[ExtResource("1_6rhi8")]([SubResource("Resource_mcmjh")])
+duration = 2.5
+tags = Array[StringName]([&"curse", &"doom"])
+on_expire_effects = Array[Resource]([SubResource("Resource_xad25")])

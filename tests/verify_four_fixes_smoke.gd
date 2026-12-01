@@ -22,6 +22,7 @@ func _process(_delta: float) -> bool:
 	return false
 
 func run() -> void:
+	root.size = Vector2i(1080, 768)
 	print("[VERIFY_FOUR_FIXES] Starting integrated Forward+ verification...")
 	var main_scene = load("res://Main.tscn").instantiate()
 	main_scene.settings_path = "user://verify_four_fixes_settings.cfg"
@@ -67,6 +68,9 @@ func run() -> void:
 	# Select cannon and verify smart hover + right-click pickup bypasses friendly turret
 	pc.refresh_selection_units({cannon.get_instance_id(): cannon}, cannon.global_position, 0)
 	await process_frame
+	var battle_input = load("res://Scripts/utils/BattleInput.gd")
+	check(battle_input.pointer_available(root, overlap_screen),
+		"Overlap fixture has a free viewport point (%s, block=%s)" % [overlap_screen, battle_input.interaction_block_reason(root)])
 	pc.update_hover_state(overlap_screen)
 	check(pc._current_hovered_target == chest, "Hover with friendly turret selected prioritizes overlapped TreasureChest")
 

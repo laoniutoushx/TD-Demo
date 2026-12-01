@@ -9,6 +9,7 @@ enum Mode {
 @export var mode: Mode = Mode.PULL_TO_CENTER
 @export var distance_m: float = 2.0
 @export var boss_immune: bool = true
+@export var aoe_radius: float = 0.0
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -22,7 +23,27 @@ class _PathPullRuntime extends EffectRuntime:
 		_def = p_def
 
 	func start(ctx: ExecutionContext) -> void:
-		var target := ctx.get_target()
+		if _def.aoe_radius > 0.0:
+			var loop := Engine.get_main_loop()
+			if not (loop is SceneTree):
+				return
+			var origin: Vector3 = ctx.target_pos
+			var src := ctx.get_source()
+			if origin == Vector3.ZERO and is_instance_valid(src) and src is Node3D and (src as Node3D).is_inside_tree():
+				origin = (src as Node3D).global_position
+			var r_sq := _def.aoe_radius * _def.aoe_radius
+			for e in (loop as SceneTree).get_nodes_in_group("enemy"):
+				if not is_instance_valid(e) or not (e is Node3D) or not (e as Node3D).is_inside_tree():
+					continue
+				var pos: Vector3 = (e as Node3D).global_position
+				var dx := pos.x - origin.x
+				var dz := pos.z - origin.z
+				if dx * dx + dz * dz <= r_sq:
+					_apply_to_target(e, ctx)
+			return
+		_apply_to_target(ctx.get_target(), ctx)
+
+	func _apply_to_target(target: Object, ctx: ExecutionContext) -> void:
 		if not is_instance_valid(target):
 			return
 		if target.has_method(&"is_alive") and not target.call(&"is_alive"):
@@ -37,7 +58,13 @@ class _PathPullRuntime extends EffectRuntime:
 		if _def.mode == Mode.PUSH_BACK:
 			new_dist = maxf(0.0, current_dist - _def.distance_m)
 		else:
-			var center_dist: float = float(ctx.source_snapshot.get("pull_center_progress", current_dist))
+			var center_dist: float = current_dist
+			if ctx.source_snapshot.has("pull_center_progress"):
+				center_dist = float(ctx.source_snapshot["pull_center_progress"])
+			elif ctx.target_pos != Vector3.ZERO and mover.has_method(&"get_baked_path"):
+				var bp: Variant = mover.call(&"get_baked_path")
+				if bp != null and bp.has_method(&"get_closest_distance"):
+					center_dist = float(bp.call(&"get_closest_distance", ctx.target_pos))
 			var diff: float = center_dist - current_dist
 			new_dist = current_dist + clampf(diff, -_def.distance_m, _def.distance_m)
 		mover.call(&"set_progress_distance", maxf(0.0, new_dist))

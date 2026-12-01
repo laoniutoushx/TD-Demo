@@ -34,3 +34,6 @@ enum CardScope {
 @export var max_stacks: int = 1
 @export var global_stat_deltas: Dictionary = {}
 @export var reroll_bonus: int = 0
+@export var required_pantheons: Dictionary = {}
+@export var is_duo_boon: bool = false
+@export var is_chaos_boon: bool = false

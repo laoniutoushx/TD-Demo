@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/chain_frost.tres" id="1_ygnsg"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="2_httt4"]
+
+[resource]
+script = ExtResource("2_httt4")
+card_id = &"command_chain_frost"
+title = "神技·巫妖连环霜冻"
+desc = "授予精卫主动指挥技「巫妖连环霜冻」：释放 7 弹冰球并叠加霜蚀碎冰。"
+card_scope = 5
+grant_skill_meta = ExtResource("1_ygnsg")
+pantheon = &"thunder"
+rarity = 2

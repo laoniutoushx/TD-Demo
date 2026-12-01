@@ -10,9 +10,11 @@ extends EffectDefinition
 @export var reconcile_interval: float = 0.5
 
 static var _area_pool: Array[Area3D] = []
+static var _pool_generation := 0
 
 
 static func clear_pool() -> void:
+	_pool_generation += 1
 	for a in _area_pool:
 		if is_instance_valid(a):
 			a.free()
@@ -46,9 +48,19 @@ static func release_pooled_area(area: Area3D) -> void:
 	if not is_instance_valid(area):
 		return
 	area.set_deferred(&"monitoring", false)
-	if area.get_parent() != null:
-		area.get_parent().remove_child(area)
-	_area_pool.append(area)
+	_return_to_pool.call_deferred(area, _pool_generation)
+
+
+static func _return_to_pool(area: Variant, generation: int) -> void:
+	if not is_instance_valid(area) or not (area is Area3D) or (area as Area3D).is_queued_for_deletion():
+		return
+	var a3 := area as Area3D
+	if generation != _pool_generation:
+		a3.queue_free()
+		return
+	if a3.get_parent() != null:
+		a3.get_parent().remove_child(a3)
+	_area_pool.append(a3)
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:

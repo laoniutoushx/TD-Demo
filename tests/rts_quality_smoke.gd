@@ -22,6 +22,7 @@ func check(condition: bool, message: String) -> void:
 		push_error("RTS_QUALITY_FAILED: " + message)
 
 func run() -> void:
+	root.size = Vector2i(1080, 768)
 	main_scene = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
 	main_scene.settings_path = "user://demo_quality_settings.cfg"
 	root.add_child(main_scene)
@@ -154,19 +155,26 @@ func run() -> void:
 			await process_frame
 	# Exercise the actual right-click input path, not only ItemSystem.pick_up().
 	player.refresh_selection_units({source.get_instance_id(): source}, source.global_position, 0)
-	var motion := InputEventMouseMotion.new()
-	motion.position = Vector2(540, 230)
-	Input.parse_input_event(motion)
-	await process_frame
 	var chest = main_scene.item_system._chest.instantiate()
 	chest.drop_item = load("res://System/item_system/domain/DropItem.gd").new()
 	chest.drop_item.item_name = "axe"
-	main_scene.item_system.add_child(chest)
-	player.cur_unit_map = {chest.get_instance_id(): chest}
+	level.add_child(chest)
+	var pickup_point := Vector2(540.0, 230.0)
+	var camera: Camera3D = camera_controller.cam
+	var chest_center: Vector3 = chest.get_selection_aabb().get_center()
+	var on_ray: Variant = Plane(Vector3.UP, chest_center.y).intersects_ray(
+		camera.project_ray_origin(pickup_point), camera.project_ray_normal(pickup_point))
+	check(on_ray != null, "pickup fixture projects onto the battlefield")
+	if on_ray == null:
+		call_deferred("finish")
+		return
+	chest.global_position += (on_ray as Vector3) - chest_center
+	await physics_frame
+	await process_frame
 	player.set_process_unhandled_input(true)
 	var right_click := InputEventMouseButton.new()
 	right_click.button_index = MOUSE_BUTTON_RIGHT
-	right_click.position = motion.position
+	right_click.position = pickup_point
 	right_click.pressed = true
 	root.push_input(right_click, true)
 	if not source.item_map.has("axe"):

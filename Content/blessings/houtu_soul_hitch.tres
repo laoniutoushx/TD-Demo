@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_igrda"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_0ic1i"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_i6d35"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_6tnxy"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_iqemg"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_ymnx5"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_2huoj"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_ipqfy"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_vqngo"]
+
+[sub_resource type="Resource" id="Resource_u2low"]
+script = ExtResource("7_2huoj")
+buff_id = &"hitch_soul_link"
+group_id = &"hitch_link"
+title = "灵链共伤"
+desc = "受到伤害时，将 30% 伤害以纯粹伤害传导给其他所有被连结敌人。"
+duration = 6.0
+tags = Array[StringName]([&"curse", &"hitch"])
+hitch_share_ratio = 0.3
+
+[sub_resource type="Resource" id="Resource_trn0d"]
+script = ExtResource("8_ipqfy")
+buff_definition = SubResource("Resource_u2low")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_pugua"]
+script = ExtResource("4_6tnxy")
+rule_id = &"r_soul_hitch"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_ymnx5")]([SubResource("Resource_trn0d")])
+
+[sub_resource type="Resource" id="Resource_lq1vi"]
+script = ExtResource("2_0ic1i")
+bundle_id = &"b_soul_hitch"
+trigger_rules = Array[ExtResource("4_6tnxy")]([SubResource("Resource_pugua")])
+
+[resource]
+script = ExtResource("9_vqngo")
+card_id = &"houtu_soul_hitch"
+title = "后土·幽冥灵链"
+desc = "攻击施加「灵链共伤」：被连结的敌人受到伤害时，30% 伤害纯粹传导给其他连结目标。"
+bundle = SubResource("Resource_lq1vi")
+pantheon = &"earth"
+rarity = 2

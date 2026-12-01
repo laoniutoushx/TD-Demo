@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_lcs41"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_dlg4o"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_4k5ps"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_7gngb"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_npntg"]
+[ext_resource type="Script" path="res://System/combat/effects/classic_aura_effect.gd" id="6_encvt"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_83c2r"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_aisdp"]
+
+[sub_resource type="Resource" id="Resource_ygu3j"]
+script = ExtResource("2_dlg4o")
+cue_id = &"trueshot_honor_aura.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_d23yt"]
+script = ExtResource("4_7gngb")
+attribute = &"attack_value"
+op = 1
+value = 0.18
+
+[sub_resource type="Resource" id="Resource_hp6g6"]
+script = ExtResource("4_7gngb")
+attribute = &"crit_chance"
+op = 0
+value = 0.1
+
+[sub_resource type="Resource" id="Resource_ln8ku"]
+script = ExtResource("5_npntg")
+buff_id = &"trueshot_honor"
+group_id = &"trueshot_honor"
+title = "荣誉强击"
+modifiers = Array[ExtResource("4_7gngb")]([SubResource("Resource_d23yt"), SubResource("Resource_hp6g6")])
+lifetime_mode = 1
+tags = Array[StringName]([&"aura", &"buff"])
+
+[sub_resource type="Resource" id="Resource_xvo3c"]
+script = ExtResource("6_encvt")
+radius = 14.0
+ally_buff = SubResource("Resource_ln8ku")
+
+[sub_resource type="Resource" id="Resource_314cx"]
+script = ExtResource("1_lcs41")
+phase_id = &"active"
+sustained = Array[ExtResource("3_4k5ps")]([SubResource("Resource_xvo3c")])
+max_duration = 15.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_dlg4o")]([SubResource("Resource_ygu3j")])
+
+[resource]
+script = ExtResource("8_aisdp")
+ability_id = &"trueshot_honor_aura"
+phases = Array[ExtResource("1_lcs41")]([SubResource("Resource_314cx")])
+entry_phase = &"active"

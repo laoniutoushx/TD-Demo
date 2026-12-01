@@ -1,0 +1,95 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_t0jqh"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_vd38x"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_ptc6s"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_d418a"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_texfq"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_vklbj"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_cs0uk"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="8_xi87b"]
+
+[sub_resource type="Resource" id="Resource_emubv"]
+script = ExtResource("5_texfq")
+kind = 11
+tag_value = &"frostbite_shatter"
+
+[sub_resource type="Resource" id="Resource_jvmwl"]
+script = ExtResource("7_cs0uk")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 65.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_ad6td"]
+script = ExtResource("4_d418a")
+rule_id = &"r_duo_tw"
+event_name = &"on_damage_dealt"
+cooldown = 0.6
+merge_group = &"duo_tw_proc"
+conditions = Array[ExtResource("5_texfq")]([SubResource("Resource_emubv")])
+effects = Array[ExtResource("6_vklbj")]([SubResource("Resource_jvmwl")])
+
+[sub_resource type="Resource" id="Resource_t0jqh"]
+script = ExtResource("5_texfq")
+kind = 11
+tag_value = &"move_slow"
+
+[sub_resource type="Resource" id="Resource_vd38x"]
+script = ExtResource("7_cs0uk")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 65.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_ptc6s"]
+script = ExtResource("4_d418a")
+rule_id = &"r_duo_tw_slow"
+event_name = &"on_damage_dealt"
+cooldown = 0.6
+merge_group = &"duo_tw_proc"
+conditions = Array[ExtResource("5_texfq")]([SubResource("Resource_t0jqh")])
+effects = Array[ExtResource("6_vklbj")]([SubResource("Resource_vd38x")])
+
+[sub_resource type="Resource" id="Resource_d418a"]
+script = ExtResource("5_texfq")
+kind = 11
+tag_value = &"frost_stun"
+
+[sub_resource type="Resource" id="Resource_texfq"]
+script = ExtResource("7_cs0uk")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 65.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_vklbj"]
+script = ExtResource("4_d418a")
+rule_id = &"r_duo_tw_stun"
+event_name = &"on_damage_dealt"
+cooldown = 0.6
+merge_group = &"duo_tw_proc"
+conditions = Array[ExtResource("5_texfq")]([SubResource("Resource_d418a")])
+effects = Array[ExtResource("6_vklbj")]([SubResource("Resource_texfq")])
+
+[sub_resource type="Resource" id="Resource_cwgeu"]
+script = ExtResource("2_vd38x")
+bundle_id = &"b_duo_tw"
+trigger_rules = Array[ExtResource("4_d418a")]([SubResource("Resource_ad6td"), SubResource("Resource_ptc6s"), SubResource("Resource_vklbj")])
+
+[resource]
+script = ExtResource("8_xi87b")
+card_id = &"duo_thunder_water_storm"
+title = "【双神】雷海惊涛"
+desc = "（雷+水）命中带有霜蚀/冻结/冰缓的目标时，天降纯粹连锁雷击（65 点范围雷伤）。"
+bundle = SubResource("Resource_cwgeu")
+pantheon = &"thunder"
+rarity = 3
+required_pantheons = {
+&"frost": 1,
+&"thunder": 1
+}
+is_duo_boon = true

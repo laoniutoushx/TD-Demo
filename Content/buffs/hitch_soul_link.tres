@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_uqkcq"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_w5o5f"]
+
+[resource]
+script = ExtResource("2_w5o5f")
+buff_id = &"hitch_soul_link"
+group_id = &"hitch_link"
+title = "灵链共伤"
+desc = "受到伤害时，将 30% 伤害以纯粹伤害传导给其他所有被连结敌人。"
+duration = 6.0
+tags = Array[StringName]([&"curse", &"hitch"])
+hitch_share_ratio = 0.3

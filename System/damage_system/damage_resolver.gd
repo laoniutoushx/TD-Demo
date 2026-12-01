@@ -58,22 +58,34 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL
 
 
+	var active_level := _get_active_level()
+	var buff_service: BuffService = null
+	if is_instance_valid(active_level) and active_level.get(&"combat_context") != null:
+		buff_service = active_level.get(&"combat_context").resolve_buff_service()
+
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
 	var boss_mult := 1.0
 	var is_boss_or_elite: bool = target.clazz != null and (target.clazz.get(&"is_boss") == true or (target.clazz.get(&"population_weight") != null and int(target.clazz.get(&"population_weight")) >= 2))
 	if is_instance_valid(ctx.source) and is_boss_or_elite and ctx.source.get(&"boss_dmg") != null:
 		boss_mult += maxf(0.0, float(ctx.source.get(&"boss_dmg")))
-	var remaining: float = maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult * boss_mult
+	var orig_mult := 1.0
+	if is_instance_valid(active_level) and active_level.get(&"combat_context") != null and buff_service != null:
+		var o_bonus: float = float(active_level.get(&"combat_context").global_stats.get(&"origination_dual_curse_mult", 0.0))
+		if o_bonus > 0.0 and buff_service.count_distinct_curse_groups(target) >= 2:
+			orig_mult += o_bonus
+	var remaining: float = maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult * boss_mult * orig_mult
 	if target.get(&"_boss_enraged_flag") == true:
 		remaining *= 0.45
-	if target_modifiers and target.use_layered_defense:
+	if target_modifiers and target.use_layered_defense and not ctx.ignore_defense:
 		if ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
-			remaining *= 1.0 - clampf(target.magic_resistance, 0.0, 1.0)
+			remaining *= clampf(1.0 - clampf(target.magic_resistance, -0.50, 0.95), 0.05, 1.50)
 		else:
 			var pen := clampf(float(ctx.source.get(&"armor_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"armor_pen") != null) else 0.0
-			var eff_armor := target.armor_amount * (1.0 - pen)
-			if ctx.armor_min_damage_ratio > 0.0:
+			var eff_armor := target.armor_amount * (1.0 - pen) if target.armor_amount >= 0.0 else target.armor_amount
+			if eff_armor < 0.0:
+				remaining *= 1.0 + minf(0.75, absf(eff_armor) * 0.03)
+			elif ctx.armor_min_damage_ratio > 0.0:
 				remaining = maxf(remaining * ctx.armor_min_damage_ratio, remaining - eff_armor)
 			else:
 				remaining = maxf(0.0, remaining - eff_armor)
@@ -94,18 +106,20 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
 	var target_buff_tags: Array[StringName] = []
 	var target_buff_stacks: Dictionary = {}
-	if result.shell_broken or (result.health_damage > 0.0 and result.health_damage >= target.health):
-		var active_level := _get_active_level()
-		if is_instance_valid(active_level) and active_level.get(&"combat_context") != null:
-			var buff_service: BuffService = active_level.get(&"combat_context").resolve_buff_service()
-			if buff_service != null:
-				for buff in buff_service.get_active_buff_snapshots(target):
-					var group := StringName(buff["group_key"])
-					target_buff_tags.append(group)
-					target_buff_stacks[group] = int(buff["stacks"])
-					for tag in buff.get("tags", []):
-						if tag not in target_buff_tags:
-							target_buff_tags.append(tag)
+	if (result.shell_broken or (result.health_damage > 0.0 and result.health_damage >= target.health)) and buff_service != null:
+		for buff in buff_service.get_active_buff_snapshots(target):
+			var group := StringName(buff["group_key"])
+			target_buff_tags.append(group)
+			target_buff_stacks[group] = int(buff["stacks"])
+			for tag in buff.get("tags", []):
+				if tag not in target_buff_tags:
+					target_buff_tags.append(tag)
+	var hitch_ratio := 0.0
+	var hitch_targets: Array = []
+	if target_modifiers and not ctx.is_hitch_echo and result.health_damage > 0.0 and buff_service != null:
+		hitch_ratio = buff_service.get_hitch_share_ratio(target)
+		if hitch_ratio > 0.0:
+			hitch_targets = buff_service.get_hitch_targets(target)
 	if result.health_damage > 0.0:
 		target.health -= result.health_damage
 		if target.health <= 0.0:
@@ -113,6 +127,20 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 			result.target_alive = false
 			target._last_fatal_damage_ctx = ctx
 			target.do_logical_death()
+		elif buff_service != null and target_modifiers:
+			buff_service.notify_damage_taken(target, result.health_damage, ctx.source)
+		if hitch_ratio > 0.0 and not hitch_targets.is_empty():
+			var echo_dmg := result.health_damage * hitch_ratio
+			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+			for ht in hitch_targets:
+				if is_instance_valid(ht) and ht.has_method(&"is_alive") and ht.call(&"is_alive") and ht.has_method(&"receive_damage"):
+					var h_ctx = dmg_ctx_cls.new(ctx.source if is_instance_valid(ctx.source) else null, ht, echo_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
+					h_ctx.ignore_defense = true
+					h_ctx.is_hitch_echo = true
+					h_ctx.is_secondary = true
+					h_ctx.hit_role = &"hitch_echo"
+					h_ctx.proc_depth = ctx.proc_depth + 1
+					ht.call(&"receive_damage", h_ctx, false, true)
 	target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.health_damage)
 	_emit_resolution_events(ctx, result, target_buff_tags, target_buff_stacks)
 	return result
@@ -165,6 +193,18 @@ static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target
 	if not is_instance_valid(level) or level.get(&"combat_context") == null:
 		return
 	var root_id := ctx.attack_uid
+	var total_dmg: float = result.shell_damage + result.shield_damage + result.health_damage
+	if not result.missed and total_dmg > 0.0 and is_instance_valid(ctx.source) and is_instance_valid(ctx.target):
+		var dealt_payload := CombatEventPayload.create(&"on_damage_dealt", root_id, ctx.source, ctx.target, ctx.proc_depth, {
+			"attack_round": ctx.attack_round,
+			"is_secondary": ctx.is_secondary,
+			"tags": target_buff_tags,
+			"buff_stacks": target_buff_stacks,
+		})
+		dealt_payload.parent_event_id = ctx.parent_event_id
+		dealt_payload.damage_ctx = ctx
+		dealt_payload.damage_result = result
+		level.combat_context.emit_combat_event(&"on_damage_dealt", dealt_payload)
 	if result.shell_broken:
 		var shell_payload := CombatEventPayload.create(&"on_shell_broken", root_id, ctx.source, ctx.target, ctx.proc_depth, {"tags": target_buff_tags})
 		shell_payload.parent_event_id = ctx.parent_event_id

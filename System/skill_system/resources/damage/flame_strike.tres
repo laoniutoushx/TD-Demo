@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/flame_strike_ability.tres" id="1_qrfsb"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="10_d4nrv"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="11_aco4h"]
+
+[resource]
+script = ExtResource("10_d4nrv")
+disable_check = 1
+code = "flame_strike"
+title = "血法·烈焰风暴"
+desc = "召唤持续 4 秒的烈焰风暴灼烧 6.5 米内敌人，并附加到期斩杀的「厄运印记」。"
+icon_path = "res://Asserts/Images/icon/skill/fire_rain.png"
+cooldown = 12.0
+mana_cost = 24.0
+damage_range = 6.5
+match_range = 13.0
+range = 13.0
+release_distance = 13.0
+run_distance = 13.0
+release_type = 16
+target_type = 33
+ability_definition = ExtResource("1_qrfsb")

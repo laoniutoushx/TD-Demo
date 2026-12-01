@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_a0qg0"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_07vfq"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_dsp3i"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_a3se6"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_o6lha"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_1ecwe"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_wxmjr"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_bmidb"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_4km2n"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="10_yfuqd"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="11_qkxs6"]
+
+[sub_resource type="Resource" id="Resource_245cs"]
+script = ExtResource("7_wxmjr")
+damage_multiplier = 0.0
+flat_bonus = 9.0
+hit_role = &"hangover_tick"
+force_skill_source = true
+apply_source_modifiers = false
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_j1j4a"]
+script = ExtResource("8_bmidb")
+buff_id = &"hangover_wine_poison"
+group_id = &"hangover_poison"
+title = "醉酒宿醉毒"
+desc = "可叠加 8 层，每层每 0.6 秒造成 9 点纯粹毒伤。"
+duration = 4.5
+period = 0.6
+stacking = 2
+max_stacks = 8
+tags = Array[StringName]([&"curse", &"poison"])
+periodic_effects = Array[Resource]([SubResource("Resource_245cs")])
+
+[sub_resource type="Resource" id="Resource_q3k5d"]
+script = ExtResource("9_4km2n")
+buff_definition = SubResource("Resource_j1j4a")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_ssjbt"]
+script = ExtResource("4_a3se6")
+rule_id = &"r_duo_te_apply"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_1ecwe")]([SubResource("Resource_q3k5d")])
+
+[sub_resource type="Resource" id="Resource_j5fky"]
+script = ExtResource("5_o6lha")
+kind = 12
+int_value = 2
+
+[sub_resource type="Resource" id="Resource_0037u"]
+script = ExtResource("10_yfuqd")
+radius = 4.0
+damage_multiplier = 0.0
+flat_bonus = 48.0
+attack_element_override = 6
+ignore_defense = true
+
+[sub_resource type="Resource" id="Resource_vcox4"]
+script = ExtResource("4_a3se6")
+rule_id = &"r_duo_te_zap"
+event_name = &"on_damage_dealt"
+cooldown = 0.7
+conditions = Array[ExtResource("5_o6lha")]([SubResource("Resource_j5fky")])
+effects = Array[ExtResource("6_1ecwe")]([SubResource("Resource_0037u")])
+
+[sub_resource type="Resource" id="Resource_agc8n"]
+script = ExtResource("2_07vfq")
+bundle_id = &"b_duo_te"
+trigger_rules = Array[ExtResource("4_a3se6")]([SubResource("Resource_ssjbt"), SubResource("Resource_vcox4")])
+
+[resource]
+script = ExtResource("11_qkxs6")
+card_id = &"duo_thunder_earth_scintillating"
+title = "【双神】雷瘟盛宴"
+desc = "（雷+土）攻击施加「醉酒宿醉毒」；目标身中 >=2 诅咒时每次受击触发纯粹落雷。"
+bundle = SubResource("Resource_agc8n")
+pantheon = &"thunder"
+rarity = 3
+required_pantheons = {
+&"earth": 1,
+&"thunder": 1
+}
+is_duo_boon = true

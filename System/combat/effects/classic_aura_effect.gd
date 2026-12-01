@@ -97,7 +97,7 @@ class _ClassicAuraRuntime extends EffectRuntime:
 			for child in parent_node.get_children():
 				add_candidate.call(child)
 		var tree := loop as SceneTree
-		for grp_name in ["turret", "turrets", "player", "enemy", "unit"]:
+		for grp_name in ["turret", "turrets", "player", "enemy", "unit", "selectable_units"]:
 			for n in tree.get_nodes_in_group(grp_name):
 				add_candidate.call(n)
 		var sos := _get_autoload(^"SOS")
@@ -105,7 +105,9 @@ class _ClassicAuraRuntime extends EffectRuntime:
 			var main_node: Object = sos.get(&"main") as Object
 			if is_instance_valid(main_node):
 				var lc: Object = main_node.get(&"level_controller") as Object
-				var cur_lvl: Object = lc.get(&"cur_level") as Object if is_instance_valid(lc) else null
+				var cur_lvl: Object = null
+				if is_instance_valid(lc):
+					cur_lvl = (lc.get(&"_cur_scene") if lc.get(&"_cur_scene") != null else lc.get(&"cur_level")) as Object
 				var tm: Node = cur_lvl.get(&"turret_manager") as Node if is_instance_valid(cur_lvl) else null
 				if is_instance_valid(tm):
 					for child in tm.get_children():
@@ -152,8 +154,9 @@ class _ClassicAuraRuntime extends EffectRuntime:
 		var lease: CombatTypes.Lease = entry.get("lease")
 		if lease != null and buff_svc != null:
 			buff_svc.release(lease)
-		var avfx: Node3D = entry.get("vfx") as Node3D
-		if is_instance_valid(avfx):
+		var raw_vfx: Variant = entry.get("vfx")
+		if is_instance_valid(raw_vfx):
+			var avfx: Node3D = raw_vfx as Node3D
 			if avfx.has_method(&"stop_and_fade"):
 				avfx.call(&"stop_and_fade")
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"recycle_vfx"):

@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_40o58"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_ac5a8"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_2ipcd"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_5nbdr"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_hm7md"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_luo6b"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_x5cqh"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_yadig"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="9_euqic"]
+
+[sub_resource type="Resource" id="Resource_ei8jt"]
+script = ExtResource("3_2ipcd")
+attribute = &"attack_rate"
+op = 1
+value = 0.1
+
+[sub_resource type="Resource" id="Resource_5myqj"]
+script = ExtResource("3_2ipcd")
+attribute = &"crit_chance"
+op = 0
+value = 0.05
+
+[sub_resource type="Resource" id="Resource_e48kv"]
+script = ExtResource("7_x5cqh")
+buff_id = &"bloodlust_frenzy_buff"
+group_id = &"bloodlust_frenzy"
+title = "嗜血狂热"
+desc = "每层 +10% 攻速与 +5% 暴击率，最多叠加 5 层。"
+modifiers = Array[ExtResource("3_2ipcd")]([SubResource("Resource_ei8jt"), SubResource("Resource_5myqj")])
+duration = 6.0
+stacking = 2
+max_stacks = 5
+tags = Array[StringName]([&"buff", &"frenzy"])
+refresh_all_stacks_on_apply = true
+
+[sub_resource type="Resource" id="Resource_7g375"]
+script = ExtResource("8_yadig")
+buff_definition = SubResource("Resource_e48kv")
+persist_after_phase = true
+apply_to_source = true
+
+[sub_resource type="Resource" id="Resource_vektj"]
+script = ExtResource("4_5nbdr")
+rule_id = &"r_leg_mom"
+event_name = &"on_attack_fired"
+effects = Array[ExtResource("6_luo6b")]([SubResource("Resource_7g375")])
+
+[sub_resource type="Resource" id="Resource_jr80j"]
+script = ExtResource("2_ac5a8")
+bundle_id = &"leg_mom"
+trigger_rules = Array[ExtResource("4_5nbdr")]([SubResource("Resource_vektj")])
+
+[resource]
+script = ExtResource("9_euqic")
+recipe_id = &"mask_of_madness"
+title = "狂战·疯狂面具"
+desc = "魔兽疯狂面具：极高攻速，每次攻击叠加「嗜血狂热」（越打越快）。"
+affixes = {
+&"attack_rate": 0.45,
+&"crit_chance": 0.1
+}
+stat_per_level = {
+"agi": 2.4,
+"str": 0.8
+}
+modifier_bundle = SubResource("Resource_jr80j")

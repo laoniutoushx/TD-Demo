@@ -27,11 +27,11 @@ func _run() -> void:
 	assert(registry.get_towers().size() == 11)
 	assert(registry.get_bosses().size() == 4)
 	assert(registry.get_tower_fusion_recipes().size() == 3)
-	assert(registry.get_legendary_item_recipes().size() == 3)
-	assert(registry.get_blessings().size() == 22)
+	assert(registry.get_legendary_item_recipes().size() == 13)
+	assert(registry.get_blessings().size() == 48)
 	assert(registry.get_resonances().size() == 5)
 	var catalog_cls = load("res://System/combat/pantheon_blessing_catalog.gd")
-	assert(catalog_cls.build_cards().size() == 22 and catalog_cls.build_resonances().size() == 5)
+	assert(catalog_cls.build_cards().size() == 48 and catalog_cls.build_resonances().size() == 5)
 
 	# 2. Invalid definitions must be rejected with path + field error and blocked from registry
 	var bad_leg = leg_cls.new()
@@ -200,7 +200,7 @@ func _run() -> void:
 	ext_card.card_scope = card_cls.CardScope.GLOBAL_RULE
 	ext_card.global_stat_deltas = {&"drop_rate_mult": 0.15}
 	assert(registry.register_blessing(ext_card, "res://Content/blessings/ext_wind_blessing.tres").is_ok())
-	assert(catalog_cls.build_cards().size() == 23)
+	assert(catalog_cls.build_cards().size() == 49)
 
 	# Now reset slot 2 and run Stage 1 full 20-wave single-session campaign victory
 	lc.save_service.create_or_reset_slot(2, "20波架构验收档")

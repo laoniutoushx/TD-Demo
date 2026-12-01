@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_50gkj"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_58shh"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_x4m0e"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_ccuk4"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_mw75l"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_wbfx3"]
+[ext_resource type="Resource" path="res://Content/buffs/plague_blight.tres" id="7_v7w2w"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_5xjev"]
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="9_8pxf2"]
+
+[sub_resource type="Resource" id="Resource_ke6w0"]
+script = ExtResource("8_5xjev")
+buff_definition = ExtResource("7_v7w2w")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_ye3xy"]
+script = ExtResource("4_ccuk4")
+rule_id = &"r_leg_venom"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_wbfx3")]([SubResource("Resource_ke6w0")])
+
+[sub_resource type="Resource" id="Resource_ahp2a"]
+script = ExtResource("2_58shh")
+bundle_id = &"leg_venom"
+trigger_rules = Array[ExtResource("4_ccuk4")]([SubResource("Resource_ye3xy")])
+
+[resource]
+script = ExtResource("9_8pxf2")
+recipe_id = &"venom_orb_censer"
+title = "万毒·腐尸宝炉"
+desc = "绿圈毒鼎法球：大溅射范围，普攻施加可死亡传染的「瘟疫毒蚀」。"
+dust_cost = 85
+affixes = {
+&"damage_dealt_mult": 0.18,
+&"splash_radius": 1.8
+}
+stat_per_level = {
+"con": 0.8,
+"spi": 2.2
+}
+modifier_bundle = SubResource("Resource_ahp2a")

@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_lof0q"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_boaxa"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_a45ur"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_hhnsh"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="5_thv72"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="6_scs0y"]
+[ext_resource type="Script" path="res://System/combat/transition_definition.gd" id="7_o4mhl"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="8_nwprt"]
+
+[sub_resource type="Resource" id="Resource_jaco5"]
+script = ExtResource("2_boaxa")
+cue_id = &"hex_curse_wave.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_ywqa3"]
+script = ExtResource("4_hhnsh")
+op = 1
+value = -0.55
+
+[sub_resource type="Resource" id="Resource_juvxq"]
+script = ExtResource("4_hhnsh")
+attribute = &"armor_amount"
+op = 0
+value = -10.0
+
+[sub_resource type="Resource" id="Resource_i1xh3"]
+script = ExtResource("4_hhnsh")
+attribute = &"damage_taken_mult"
+op = 0
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_j5g3x"]
+script = ExtResource("5_thv72")
+buff_id = &"hex_polymorph_debuff"
+group_id = &"hex_curse"
+title = "暗影妖术"
+modifiers = Array[ExtResource("4_hhnsh")]([SubResource("Resource_ywqa3"), SubResource("Resource_juvxq"), SubResource("Resource_i1xh3")])
+controls = Array[StringName]([&"CanCast"])
+duration = 4.5
+tags = Array[StringName]([&"curse", &"hex"])
+
+[sub_resource type="Resource" id="Resource_fhb2y"]
+script = ExtResource("6_scs0y")
+radius = 8.5
+damage_multiplier = 0.0
+flat_bonus = 30.0
+attack_element_override = 5
+on_hit_buff = SubResource("Resource_j5g3x")
+
+[sub_resource type="Resource" id="Resource_7mqx8"]
+script = ExtResource("1_lof0q")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_a45ur")]([SubResource("Resource_fhb2y")])
+max_duration = 0.5
+timeout_target = &"end"
+cues = Array[ExtResource("2_boaxa")]([SubResource("Resource_jaco5")])
+
+[resource]
+script = ExtResource("8_nwprt")
+ability_id = &"hex_curse_wave"
+phases = Array[ExtResource("1_lof0q")]([SubResource("Resource_7mqx8")])
+entry_phase = &"active"

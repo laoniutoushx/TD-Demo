@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="1_hhkru"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_htcec"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="3_ptqph"]
+
+[sub_resource type="Resource" id="Resource_p47ao"]
+script = ExtResource("1_hhkru")
+radius = 4.5
+damage_multiplier = 0.0
+flat_bonus = 95.0
+attack_element_override = 6
+hit_role = &"blitz_detonate"
+ignore_defense = true
+
+[resource]
+script = ExtResource("3_ptqph")
+buff_id = &"blitz_mark"
+group_id = &"blitz_mark"
+title = "霹雳滞雷"
+desc = "蓄积伤害达 80 点立即引爆天雷，造成范围纯粹雷伤。"
+duration = 4.0
+tags = Array[StringName]([&"curse", &"blitz"])
+damage_threshold_to_detonate = 80.0
+detonate_effects = Array[Resource]([SubResource("Resource_p47ao")])

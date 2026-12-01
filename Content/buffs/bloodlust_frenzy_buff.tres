@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="1_ifnva"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="2_ou81x"]
+
+[sub_resource type="Resource" id="Resource_ei8jt"]
+script = ExtResource("1_ifnva")
+attribute = &"attack_rate"
+op = 1
+value = 0.1
+
+[sub_resource type="Resource" id="Resource_5myqj"]
+script = ExtResource("1_ifnva")
+attribute = &"crit_chance"
+op = 0
+value = 0.05
+
+[resource]
+script = ExtResource("2_ou81x")
+buff_id = &"bloodlust_frenzy_buff"
+group_id = &"bloodlust_frenzy"
+title = "嗜血狂热"
+desc = "每层 +10% 攻速与 +5% 暴击率，最多叠加 5 层。"
+modifiers = Array[ExtResource("1_ifnva")]([SubResource("Resource_ei8jt"), SubResource("Resource_5myqj")])
+duration = 6.0
+stacking = 2
+max_stacks = 5
+tags = Array[StringName]([&"buff", &"frenzy"])
+refresh_all_stacks_on_apply = true

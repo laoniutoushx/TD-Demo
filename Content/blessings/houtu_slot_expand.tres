@@ -17,5 +17,5 @@ card_id = &"houtu_slot_expand"
 title = "后土载物·扩容"
 desc = "全局所有友方防御塔额外解锁 +1 装备栏（不超过该塔上限）。"
 bundle = SubResource("Resource_l2nyo")
-pantheon = &"wealth"
+pantheon = &"earth"
 rarity = 2

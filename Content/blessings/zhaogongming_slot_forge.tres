@@ -19,6 +19,6 @@ desc = "选择一座友方防御塔，立即解锁其全部可用装备栏。"
 card_scope = 1
 unique_per_run = false
 bundle = SubResource("Resource_f1nup")
-pantheon = &"wealth"
+pantheon = &"fate"
 rarity = 2
 max_stacks = 3

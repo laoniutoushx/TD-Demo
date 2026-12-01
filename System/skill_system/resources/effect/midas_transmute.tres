@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/midas_transmute_ability.tres" id="1_ty1kc"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="9_lavnt"]
+[ext_resource type="Script" path="res://System/buff_system/domain/buff_resource.gd" id="10_q7mp7"]
+
+[resource]
+script = ExtResource("9_lavnt")
+disable_check = 1
+code = "midas_transmute"
+title = "点金手·玄坛炼金"
+desc = "对 12 米内敌人造成 240+12% 最大生命的纯粹炼金重击，直接获取 35 羽灵，并缩减周围 12 米友方塔技能冷却 3 秒。"
+icon_path = "res://Asserts/Images/icon/talent/greedy_talent.png"
+cooldown = 14.0
+mana_cost = 10.0
+damage_range = 12.0
+match_range = 12.0
+range = 12.0
+release_distance = 12.0
+run_distance = 12.0
+target_type = 34
+effect_type = 8
+ability_definition = ExtResource("1_ty1kc")

@@ -161,7 +161,7 @@ func _open_opening_deity_blessing() -> void:
 		draft_overlay.call(&"set_allow_skip", false)
 	on_blessing_draft_requested(&"opening_blessing", 3, 0)
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-		var msg := "开局神谕：请先从随机神明祝福中选择 1 项，随后建塔迎敌"
+		var msg := "开局神谕：先选一项神明祝福，再建塔迎敌。"
 		if _opening_withdrawn_count > 0:
 			msg += "（已从局外仓库携带 %d 件装备入背包）" % _opening_withdrawn_count
 		SOS.main.message_bar.set_message(msg)

@@ -27,11 +27,13 @@ var allow_skip: bool = true
 func _ready() -> void:
 	visible = false
 	theme = HudPanelStyleScript.make_compact_theme(15)
+	theme.default_font = ThemeDB.fallback_font
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	SignalBus.player_selected_units.connect(_on_target_selected)
 	add_to_group("blocks_world_input")
 	custom_minimum_size = Vector2(720.0, 320.0)
 	size = Vector2(720.0, 320.0)
+	clip_contents = true
 	_center_in_viewport()
 
 	var margin := MarginContainer.new()
@@ -75,14 +77,20 @@ func _ready() -> void:
 
 func _center_in_viewport() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
-	var target_sz := Vector2(720.0, 340.0)
+	var card_count := maxi(3, _cards_box.get_child_count()) if is_instance_valid(_cards_box) else 3
+	var target_sz := Vector2(740.0 if card_count <= 3 else 820.0, 340.0)
 	var vp := get_viewport_rect().size
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		vp = Vector2(1080.0, 768.0)
-	size = Vector2(minf(target_sz.x, vp.x - 32.0), minf(target_sz.y, vp.y - 32.0))
+	reset_size()
+	var min_sz := get_combined_minimum_size()
+	size = Vector2(
+		clampf(maxf(target_sz.x, min_sz.x), target_sz.x, vp.x - 32.0),
+		clampf(maxf(target_sz.y, min_sz.y), target_sz.y, vp.y - 32.0)
+	)
 	position = Vector2(
 		clampf((vp.x - size.x) * 0.5, 16.0, maxf(16.0, vp.x - size.x - 16.0)),
-		clampf((vp.y - size.y) * 0.5, 16.0, maxf(16.0, vp.y - size.y - 16.0))
+		clampf((vp.y - size.y) * 0.5 + 32.0, 240.0, maxf(16.0, vp.y - size.y - 16.0))
 	)
 
 
@@ -123,6 +131,7 @@ func close_draft() -> void:
 
 func _rebuild_cards(offer: Array) -> void:
 	for child in _cards_box.get_children():
+		_cards_box.remove_child(child)
 		child.queue_free()
 	var ctx = _level.get(&"combat_context")
 	var rerolls: int = ctx.draft.rerolls_remaining if ctx != null else 0
@@ -133,6 +142,7 @@ func _rebuild_cards(offer: Array) -> void:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		panel.custom_minimum_size = Vector2(180.0, 220.0)
+		panel.clip_contents = true
 		_cards_box.add_child(panel)
 
 		var card_margin := MarginContainer.new()
@@ -147,13 +157,24 @@ func _rebuild_cards(offer: Array) -> void:
 		card_margin.add_child(vbox)
 
 		var badge := Label.new()
-		badge.text = "[%s]" % SCOPE_LABELS.get(card.card_scope, "战术")
+		var scope_txt := str(SCOPE_LABELS.get(card.card_scope, "战术"))
+		if card.is_duo_boon:
+			badge.text = "[双神联动 · %s]" % scope_txt
+			badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.32, 1.0))
+		elif card.is_chaos_boon:
+			badge.text = "[混沌契约 · %s]" % scope_txt
+			badge.add_theme_color_override("font_color", Color(0.85, 0.55, 1.0, 1.0))
+		else:
+			badge.text = "[%s]" % scope_txt
 		badge.add_theme_font_size_override("font_size", 13)
+		badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		badge.clip_text = true
 		vbox.add_child(badge)
 
 		var name_lbl := Label.new()
 		name_lbl.text = card.title if not card.title.is_empty() else String(card.card_id)
 		name_lbl.custom_minimum_size = Vector2(160.0, 24.0)
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.add_theme_font_size_override("font_size", 16)
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(name_lbl)
@@ -161,6 +182,7 @@ func _rebuild_cards(offer: Array) -> void:
 		var desc_lbl := Label.new()
 		desc_lbl.text = card.desc
 		desc_lbl.custom_minimum_size = Vector2(160.0, 80.0)
+		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		desc_lbl.add_theme_font_size_override("font_size", 14)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -172,6 +194,9 @@ func _rebuild_cards(offer: Array) -> void:
 		pick_btn.add_theme_font_size_override("font_size", 15)
 		pick_btn.pressed.connect(_on_pick_card.bind(card))
 		vbox.add_child(pick_btn)
+
+	_center_in_viewport()
+	call_deferred(&"_center_in_viewport")
 
 
 func _on_reroll_pressed() -> void:

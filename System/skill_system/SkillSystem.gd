@@ -172,7 +172,7 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 		skill._prob_controller = ProbabilityController.new(skill.probability)
 	if SystemUtil.unit_system.is_player_unit(source_unit):
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MANA, skill.disable_check):
-			skill._on_mana_changed(source_unit, source_unit.max_mana)
+			skill._on_mana_changed(source_unit, source_unit.mana)
 			skill.skill_released.connect(source_unit._on_skill_released)
 			source_unit.mana_changed.connect(skill._on_mana_changed)
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.WOOD, skill.disable_check):
@@ -380,6 +380,8 @@ func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, s
 		snap["skill"] = skill_context.skill
 		snap["building"] = skill_context.building
 		snap["callback"] = skill_context.callback
+		if is_instance_valid(skill_context.source) and skill_context.source.get(&"attack_value") != null:
+			snap["base_damage"] = float(skill_context.source.get(&"attack_value"))
 		var sk: Skill = skill_context.skill
 		if is_instance_valid(sk):
 			snap["skill_code"] = sk.code
