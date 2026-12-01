@@ -50,6 +50,7 @@ signal buff_cooldown_extend(buff: Buff, _ref: Variant)    # buff 延长
 # Item
 signal unit_item_added(unit: BaseUnit, item: Item)
 signal unit_item_removed(unit: BaseUnit, item: Item)
+signal unit_item_slots_changed(unit: BaseUnit)
 
 
 # UI

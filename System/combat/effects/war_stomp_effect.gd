@@ -106,9 +106,12 @@ class _WarStompRuntime extends EffectRuntime:
 						var stars: Node3D = vfx_sys.call(&"create_vfx", "stun_stars", VFXSystem.VFX_TYPE.RUNNING) as Node3D
 						if is_instance_valid(stars):
 							enemy.add_child(stars)
-							stars.position = Vector3(0.0, maxf(1.8, enemy._height + 0.45), 0.0)
-							if stars.has_method(&"play_for"):
-								stars.call(&"play_for", _def.stun_duration)
+							if stars.has_method(&"attach_above_unit"):
+								stars.call(&"attach_above_unit", enemy, _def.stun_duration)
+							else:
+								stars.position = Vector3(0.0, maxf(1.8, enemy._height + 0.55), 0.0)
+								if stars.has_method(&"play_for"):
+									stars.call(&"play_for", _def.stun_duration)
 
 		RTS_CTRL.add_trauma(0.32, _center)
 

@@ -57,6 +57,7 @@ class_name SkillMetaResource extends Resource
 
 # 技能伤害值
 @export var value: float = 0.0
+@export_enum("INHERIT", "METAL", "WOOD", "WATER", "FIRE", "EARTH", "DIVINE") var attack_element_type: int = 0
 
 # 技能伤害值（动态扩展）
 @export var value_ext: Dictionary = {

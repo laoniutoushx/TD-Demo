@@ -139,7 +139,12 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		buff_updated.emit(target, definition.buff_id, group_key)
 		return CombatTypes.Lease.create(new_lid, new_gen, &"buff")
 
-	# STACK cap check: refresh oldest stack instead of exceeding max_stacks
+	# STACK cap check: refresh oldest stack (or all stacks if configured) instead of exceeding max_stacks
+	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.refresh_all_stacks_on_apply and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
+		for existing_lid in lease_ids:
+			var e_id: int = int(existing_lid)
+			if _leases.has(e_id):
+				_leases[e_id]["remaining"] = maxf(float(_leases[e_id]["remaining"]), definition.duration)
 	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks:
 		var oldest_lid: int = int(lease_ids[0])
 		for lid in lease_ids:
@@ -204,8 +209,12 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		group["source_map"][source_key] = lid
 
 	if is_new_group:
+		if definition.status_meta_flag != &"" and is_instance_valid(target):
+			target.set_meta(definition.status_meta_flag, true)
 		buff_applied.emit(target, definition.buff_id, group_key)
 	else:
+		if definition.status_meta_flag != &"" and is_instance_valid(target):
+			target.set_meta(definition.status_meta_flag, true)
 		buff_updated.emit(target, definition.buff_id, group_key)
 
 	return CombatTypes.Lease.create(lid, gen, &"buff")
@@ -235,6 +244,8 @@ func advance(delta: float) -> void:
 		return
 	var expired_lids: Array[int] = []
 	for lid in _leases.keys():
+		if not _leases.has(lid):
+			continue
 		var entry: Dictionary = _leases[lid]
 		var def: BuffDefinition = entry["definition"]
 
@@ -263,7 +274,11 @@ func advance(delta: float) -> void:
 				if is_instance_valid(target):
 					periodic_triggered.emit(target, def, entry["context"])
 					_execute_periodic_effects(target, def, entry)
+					if not _leases.has(lid):
+						break
 
+		if not _leases.has(lid):
+			continue
 		if def.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 			entry["remaining"] = float(entry["remaining"]) - delta
 			if float(entry["remaining"]) <= 0.0:
@@ -321,6 +336,22 @@ func has_active_group(target: Object, group_key: StringName) -> bool:
 		return false
 	var target_id: int = target.get_instance_id()
 	return _groups.has(target_id) and _groups[target_id].has(group_key) and not _groups[target_id][group_key]["lease_ids"].is_empty()
+
+
+func remove_group(target: Object, group_key: StringName) -> int:
+	if not is_instance_valid(target):
+		return 0
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id):
+		return 0
+	var target_groups: Dictionary = _groups[target_id]
+	if not target_groups.has(group_key):
+		return 0
+	var grp: Dictionary = target_groups[group_key]
+	var ids: Array = (grp.get("lease_ids", []) as Array).duplicate()
+	for lid in ids:
+		_remove_lease_entry(int(lid))
+	return ids.size()
 
 
 func get_group_snapshot(target: Object, group_key: StringName) -> Dictionary:
@@ -508,9 +539,26 @@ func _remove_lease_entry(lid: int) -> void:
 			if _groups[target_id].is_empty():
 				_groups.erase(target_id)
 			if is_instance_valid(target):
+				if def.status_meta_flag != &"" and not _has_active_status_meta_flag(target_id, def.status_meta_flag):
+					target.set_meta(def.status_meta_flag, false)
 				buff_removed.emit(target, def.buff_id, group_key)
 		elif is_instance_valid(target):
 			buff_updated.emit(target, def.buff_id, group_key)
+
+
+func _has_active_status_meta_flag(target_id: int, flag: StringName) -> bool:
+	if flag == &"" or not _groups.has(target_id):
+		return false
+	for group in _groups[target_id].values():
+		var lease_ids: Array = group.get("lease_ids", [])
+		for lid in lease_ids:
+			var e_id: int = int(lid)
+			if _leases.has(e_id):
+				var entry: Dictionary = _leases[e_id]
+				var d: BuffDefinition = entry.get("definition") as BuffDefinition
+				if d != null and d.status_meta_flag == flag:
+					return true
+	return false
 
 
 func _alloc_lease_id() -> int:

@@ -160,10 +160,13 @@ func _on_slot_right_clicked(slot: BaseSlot) -> void:
 				print("自动施法 %s %s" % [reference.title, reference.auto_release])
 		
 		elif slot_type == SLOT_TYPE.ITEM:
-			# print("slot right clicked %s" % reference.title)
 			if SOS.main.player_controller.player_status == SOS.main.player_controller.PLAYER_STATUS.DEFAULT and reference:
-
-				# 切换玩家状态
+				var active_lvl: Node = SOS.main.level_controller._cur_scene if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
+				var transfer_ctrl: Variant = active_lvl.get(&"item_transfer_controller") if is_instance_valid(active_lvl) else null
+				if is_instance_valid(transfer_ctrl) and reference is Item:
+					if transfer_ctrl.begin_transfer_from_unit(reference.unit, reference):
+						return
+				# Fallback: legacy ground drop preview
 				SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DROPING_ITEM
 
 				# 3D 场景创建 chest 实例
@@ -280,6 +283,52 @@ func custome_init(ref: Variant, icon_path: String, type: SLOT_TYPE = SLOT_TYPE.D
 	reset_level(level)
 	if is_instance_valid(talent_title_label) and is_instance_valid(ref) and ref.get("title") != null:
 		talent_title_label.text = str(ref.get("title"))
+	if type == SLOT_TYPE.SKILL and is_instance_valid(ref) and ref is Skill:
+		var sm: SkillMetaResource = (ref as Skill).skill_meta_res
+		if sm != null and sm.building_res != null:
+			var badge: Label = get_node_or_null("BuildingNameBadge") as Label
+			if not is_instance_valid(badge):
+				badge = Label.new()
+				badge.name = "BuildingNameBadge"
+				badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				badge.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+				badge.add_theme_font_size_override("font_size", 11)
+				badge.add_theme_color_override("font_outline_color", Color.BLACK)
+				badge.add_theme_constant_override("outline_size", 3)
+				badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+				badge.offset_bottom = -14.0
+				add_child(badge)
+			var raw_title := str(sm.building_res.title)
+			badge.text = raw_title.substr(0, mini(4, raw_title.length()))
+
+	if type == SLOT_TYPE.ITEM:
+		var item_badge: Label = get_node_or_null("ItemNameBadge") as Label
+		if is_instance_valid(ref):
+			if not is_instance_valid(item_badge):
+				item_badge = Label.new()
+				item_badge.name = "ItemNameBadge"
+				item_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				item_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				item_badge.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+				item_badge.add_theme_font_size_override("font_size", 10)
+				item_badge.add_theme_color_override("font_outline_color", Color.BLACK)
+				item_badge.add_theme_constant_override("outline_size", 3)
+				var bg := StyleBoxFlat.new()
+				bg.bg_color = Color(0.05, 0.06, 0.08, 0.72)
+				bg.set_corner_radius_all(3)
+				item_badge.add_theme_stylebox_override("normal", bg)
+				item_badge.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+				item_badge.offset_top = -16.0
+				item_badge.offset_bottom = -1.0
+				add_child(item_badge)
+			var fmt := load("res://System/item_system/item_description_formatter.gd")
+			item_badge.text = fmt.get_short_name(ref, 5)
+			var tier_c := Color.from_string(fmt.get_rarity_color(fmt.get_rarity_tier(ref)), Color.WHITE)
+			item_badge.add_theme_color_override("font_color", tier_c)
+			item_badge.visible = true
+		elif is_instance_valid(item_badge):
+			item_badge.visible = false
 
 	
 	slot_type = type

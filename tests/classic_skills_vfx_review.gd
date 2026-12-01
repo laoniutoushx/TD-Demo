@@ -190,8 +190,8 @@ func _run() -> void:
 	ws.seek_preview(0.52)
 	await create_timer(0.08).timeout
 	await _save_shot("05_war_stomp_s2_impact")
-	var st1: Node3D = vfx_sys.create_vfx("stun_stars", 1); e1.add_child(st1); st1.position = Vector3(0, 2.3, 0); st1.play_for(3.0)
-	var st2: Node3D = vfx_sys.create_vfx("stun_stars", 1); e2.add_child(st2); st2.position = Vector3(0, 2.3, 0); st2.play_for(3.0)
+	var st1: Node3D = vfx_sys.create_vfx("stun_stars", 1); e1.add_child(st1); st1.attach_above_unit(e1, 3.0)
+	var st2: Node3D = vfx_sys.create_vfx("stun_stars", 1); e2.add_child(st2); st2.attach_above_unit(e2, 3.0)
 	ws.seek_preview(0.85)
 	await create_timer(0.10).timeout
 	await _save_shot("05_war_stomp_s3_peak_stun")

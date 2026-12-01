@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_5y0c8"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_esm3q"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_o3p24"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_bcj53"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_gujxy"]
+
+[sub_resource type="Resource" id="Resource_ot64e"]
+script = ExtResource("3_o3p24")
+attribute = &"shell_damage_mult"
+op = 0
+value = 0.5
+
+[sub_resource type="Resource" id="Resource_ci856"]
+script = ExtResource("2_esm3q")
+stat_modifiers = Array[ExtResource("3_o3p24")]([SubResource("Resource_ot64e")])
+
+[resource]
+script = ExtResource("5_gujxy")
+card_id = &"houtu_shell"
+title = "后土·裂岳碎壳"
+desc = "所有塔对护壳倍率(shell_damage_mult) +0.5。"
+unique_per_run = false
+bundle = SubResource("Resource_ci856")
+pantheon = &"earth"
+max_stacks = 3

@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_ujgy5"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_idvq3"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_a75xr"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_g2ls1"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_u6wyl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_mjg21"]
+
+[sub_resource type="Resource" id="Resource_ywrdf"]
+script = ExtResource("4_g2ls1")
+use_layered_defense = true
+armor_shell = 60.0
+affixes = Array[StringName]([&"swift"])
+clz_name = "orc_wave_04"
+model_path = ExtResource("3_a75xr")
+title = "西方兽人军团"
+defense_element_type = 3
+unit_move_type = 1
+armor_amount = 7.0
+magic_resistance = 0.05
+money_reward = 6
+max_health = 210.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_a8snw"]
+script = ExtResource("1_ujgy5")
+enemy_res_name = "orc_wave_04"
+enemy_resource = SubResource("Resource_ywrdf")
+spawn_interval = 0.8
+enemy_amount = 26
+
+[sub_resource type="Resource" id="Resource_m4duu"]
+script = ExtResource("4_g2ls1")
+use_layered_defense = true
+armor_shell = 96.0
+population_weight = 2
+affixes = Array[StringName]([&"swift"])
+clz_name = "orc_elite_w04"
+model_path = ExtResource("3_a75xr")
+title = "西方兽人精锐"
+defense_element_type = 3
+unit_move_type = 1
+armor_amount = 13.799999999999999
+magic_resistance = 0.05
+money_reward = 18
+max_health = 462.00000000000006
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_b1ddc"]
+script = ExtResource("1_ujgy5")
+enemy_res_name = "orc_elite_w04"
+enemy_resource = SubResource("Resource_m4duu")
+spawn_start_delay = 1.5
+spawn_interval = 2.4000000000000004
+enemy_amount = 1
+
+[resource]
+script = ExtResource("6_mjg21")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w04"
+enemy_spawner_resource = Array[ExtResource("1_ujgy5")]([SubResource("Resource_a8snw"), SubResource("Resource_b1ddc")])

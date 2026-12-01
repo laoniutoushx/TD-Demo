@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_0lhik"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="2_8vtpa"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_5ygc2"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_5kh68"]
+
+[resource]
+script = ExtResource("3_5ygc2")
+use_layered_defense = true
+armor_shell = 14500.0
+population_weight = 7
+is_boss = true
+enrage_seconds = 85.0
+summon_interval = 13.0
+summon_count = 4
+shield_interval = 16.0
+jam_interval = 16.0
+jam_count = 2
+clz_name = "ymir_giant"
+model_path = ExtResource("2_8vtpa")
+title = "冰霜巨神·尤弥尔"
+defense_element_type = 6
+unit_move_type = 1
+armor_amount = 85.0
+magic_resistance = 0.2
+money_reward = 80
+max_health = 58000.0
+move_speed = 3.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"

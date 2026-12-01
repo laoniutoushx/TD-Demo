@@ -1,0 +1,72 @@
+{
+  "bosses": [
+    {
+      "id": "corrupted_treant",
+      "name": "兽人督军·碎颅者",
+      "hp": 6500,
+      "armor": 30,
+      "population_weight": 5,
+      "gold_reward": 130,
+      "enrage_seconds": 75,
+      "summon_interval": 16,
+      "summon_count": 3,
+      "summon_hp": 220,
+      "shield_interval": 22,
+      "shield_hp_pct": 0.12,
+      "jam_interval": 0,
+      "jam_count": 0,
+      "jam_duration": 0
+    },
+    {
+      "id": "thunder_lord",
+      "name": "西方雷神·索尔化身",
+      "hp": 22000,
+      "armor": 55,
+      "population_weight": 6,
+      "gold_reward": 180,
+      "enrage_seconds": 80,
+      "summon_interval": 14,
+      "summon_count": 4,
+      "summon_hp": 520,
+      "shield_interval": 18,
+      "shield_hp_pct": 0.15,
+      "jam_interval": 20,
+      "jam_count": 1,
+      "jam_duration": 4.0
+    },
+    {
+      "id": "frost_golem",
+      "name": "冰霜巨神·尤弥尔",
+      "hp": 58000,
+      "armor": 85,
+      "population_weight": 7,
+      "gold_reward": 240,
+      "enrage_seconds": 85,
+      "summon_interval": 13,
+      "summon_count": 4,
+      "summon_hp": 1150,
+      "shield_interval": 16,
+      "shield_hp_pct": 0.18,
+      "jam_interval": 16,
+      "jam_count": 2,
+      "jam_duration": 4.5
+    },
+    {
+      "id": "void_dragon",
+      "name": "西方神王·奥丁投影",
+      "hp": 145000,
+      "armor": 120,
+      "population_weight": 8,
+      "gold_reward": 400,
+      "enrage_seconds": 90,
+      "summon_interval": 11,
+      "summon_count": 5,
+      "summon_hp": 2400,
+      "shield_interval": 15,
+      "shield_hp_pct": 0.20,
+      "jam_interval": 14,
+      "jam_count": 2,
+      "jam_duration": 5.0
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_4ywki"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_d0tt4"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_b21bk"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_yknjy"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_x47c6"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_euqbb"]
+
+[sub_resource type="Resource" id="Resource_xt30h"]
+script = ExtResource("4_yknjy")
+clz_name = "ember_orc_w02"
+model_path = ExtResource("3_b21bk")
+title = "余烬兽人军团"
+defense_element_type = 2
+unit_move_type = 1
+armor_amount = 6.0
+money_reward = 5
+max_health = 138.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_pgues"]
+script = ExtResource("1_4ywki")
+enemy_res_name = "ember_orc_w02"
+enemy_resource = SubResource("Resource_xt30h")
+spawn_interval = 0.9
+enemy_amount = 20
+
+[resource]
+script = ExtResource("6_euqbb")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign2_w02"
+enemy_spawner_resource = Array[ExtResource("1_4ywki")]([SubResource("Resource_pgues")])

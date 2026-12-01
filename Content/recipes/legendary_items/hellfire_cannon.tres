@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_dt6wf"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_u4erp"]
+
+[sub_resource type="Resource" id="Resource_0yhky"]
+script = ExtResource("2_u4erp")
+attribute = &"splash_radius"
+op = 0
+value = 2.5
+
+[resource]
+script = ExtResource("1_dt6wf")
+recipe_id = &"hellfire_cannon"
+title = "炼狱火炮"
+desc = "传奇成长装备：炼狱火炮"
+affixes = {
+&"attack_value": 0.3,
+&"splash_radius": 1.2
+}
+stat_per_level = {
+"spi": 1.6,
+"str": 0.8
+}
+unique_modifiers = Array[ExtResource("2_u4erp")]([SubResource("Resource_0yhky")])

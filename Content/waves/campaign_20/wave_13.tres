@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_vwk80"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_kfhpo"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_i1ayr"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_siv2l"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_5arx6"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_f3hma"]
+
+[sub_resource type="Resource" id="Resource_ju7jd"]
+script = ExtResource("4_siv2l")
+use_layered_defense = true
+armor_shell = 740.0
+affixes = Array[StringName]([&"splitter", &"regen"])
+clz_name = "orc_wave_13"
+model_path = ExtResource("3_i1ayr")
+title = "西方兽人军团"
+defense_element_type = 4
+unit_move_type = 1
+armor_amount = 32.0
+magic_resistance = 0.2
+money_reward = 8
+max_health = 2250.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_im5e5"]
+script = ExtResource("1_vwk80")
+enemy_res_name = "orc_wave_13"
+enemy_resource = SubResource("Resource_ju7jd")
+spawn_interval = 0.5
+enemy_amount = 46
+
+[sub_resource type="Resource" id="Resource_ikbtf"]
+script = ExtResource("4_siv2l")
+use_layered_defense = true
+armor_shell = 1184.0
+population_weight = 2
+affixes = Array[StringName]([&"splitter", &"regen"])
+clz_name = "orc_elite_w13"
+model_path = ExtResource("3_i1ayr")
+title = "西方兽人精锐"
+defense_element_type = 4
+unit_move_type = 1
+armor_amount = 48.8
+magic_resistance = 0.2
+money_reward = 24
+max_health = 4950.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_4e0lg"]
+script = ExtResource("1_vwk80")
+enemy_res_name = "orc_elite_w13"
+enemy_resource = SubResource("Resource_ikbtf")
+spawn_start_delay = 1.5
+spawn_interval = 1.5
+enemy_amount = 4
+
+[resource]
+script = ExtResource("6_f3hma")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w13"
+enemy_spawner_resource = Array[ExtResource("1_vwk80")]([SubResource("Resource_im5e5"), SubResource("Resource_4e0lg")])

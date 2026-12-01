@@ -45,10 +45,11 @@ func start():
 		if is_game_over:
 			return 
 			
-		# enemy res name
-		var enemy_res_name = _enemy_spawner_res.enemy_res_name
-		# load enemy resource file
-		var enemy_resource:EnemyResource = load("res://Unit/enemy/resources/%s.tres" % enemy_res_name)
+		# enemy res name / direct resource
+		var enemy_resource: EnemyResource = _enemy_spawner_res.enemy_resource
+		if enemy_resource == null:
+			var enemy_res_name = _enemy_spawner_res.enemy_res_name
+			enemy_resource = load("res://Unit/enemy/resources/%s.tres" % enemy_res_name)
 		
 		# generate enemy instance
 		var enemy_instance: Enemy = SystemUtil.unit_system.create_unit(enemy_resource, 1)

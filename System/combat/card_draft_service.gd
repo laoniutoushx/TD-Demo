@@ -7,7 +7,11 @@ signal card_applied(card: TacticalCardDefinition, target: Object)
 var rng: RandomNumberGenerator = null
 var pool: Array[TacticalCardDefinition] = []
 var taken_card_ids: Dictionary[StringName, bool] = {}
+var card_stacks: Dictionary[StringName, int] = {}
+var pantheon_counts: Dictionary[StringName, int] = {}
 var current_offer: Array[TacticalCardDefinition] = []
+var active_offer_meta: Dictionary = {}
+var offer_queue: Array[Dictionary] = []
 var rerolls_remaining: int = 1
 var fallback_feathers := 0
 
@@ -27,9 +31,13 @@ func is_card_eligible(card: TacticalCardDefinition, deployed_tower_types: Dictio
 		return false
 	if card.unique_per_run and taken_card_ids.has(card.card_id):
 		return false
+	if not card.unique_per_run and card.max_stacks > 0 and int(card_stacks.get(card.card_id, 0)) >= card.max_stacks:
+		return false
 	if card.required_tower_type != &"":
 		if not deployed_tower_types.has(card.required_tower_type):
 			return false
+	if card.card_scope == TacticalCardDefinition.CardScope.TARGET_UNIT and deployed_tower_types.is_empty():
+		return false
 	return true
 
 
@@ -177,7 +185,11 @@ func apply_card(
 		TacticalCardDefinition.CardScope.TOWER_TYPE, TacticalCardDefinition.CardScope.GLOBAL_RULE:
 			var tower_type := card.affected_tower_type
 			if card.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE or tower_type != &"":
-				ok = battle_ctx.install_scoped_bundle(card.bundle, "card:%s" % String(card.card_id), tower_type)
+				if card.bundle != null:
+					var stack_idx := int(card_stacks.get(card.card_id, 0))
+					ok = battle_ctx.install_scoped_bundle(card.bundle, "card:%s#%d" % [String(card.card_id), stack_idx], tower_type)
+				if not card.global_stat_deltas.is_empty() or card.reroll_bonus > 0:
+					ok = true
 		TacticalCardDefinition.CardScope.SYNERGY_BOOST:
 			if card.synergy_id != &"":
 				battle_ctx.synergies.add_count_bonus(card.synergy_id, card.synergy_count_delta)
@@ -191,11 +203,119 @@ func apply_card(
 				ok = true
 
 	if ok:
+		card_stacks[card.card_id] = int(card_stacks.get(card.card_id, 0)) + 1
+		if card.pantheon != &"":
+			pantheon_counts[card.pantheon] = int(pantheon_counts.get(card.pantheon, 0)) + 1
+		if card.reroll_bonus > 0:
+			rerolls_remaining += card.reroll_bonus
+		if not card.global_stat_deltas.is_empty() and battle_ctx != null:
+			for k in card.global_stat_deltas.keys():
+				var sk := StringName(str(k))
+				battle_ctx.global_stats[sk] = float(battle_ctx.global_stats.get(sk, 0.0)) + float(card.global_stat_deltas[k])
+		if card.pantheon != &"" and battle_ctx != null:
+			battle_ctx.recompute_synergies()
 		if card.unique_per_run:
 			taken_card_ids[card.card_id] = true
 		current_offer.clear()
 		card_applied.emit(card, target_unit if is_instance_valid(target_unit) else builder_unit)
 	return ok
+
+
+func enqueue_offer(kind: StringName, count: int, min_rarity: int, current_wave: int) -> void:
+	offer_queue.append({
+		"kind": kind,
+		"count": count,
+		"min_rarity": min_rarity,
+		"current_wave": current_wave,
+	})
+
+
+func pop_next_offer(deployed_tower_types: Dictionary = {}) -> Array[TacticalCardDefinition]:
+	if offer_queue.is_empty():
+		return []
+	var req: Dictionary = offer_queue.pop_front()
+	active_offer_meta = req
+	return roll_weighted_offer(
+		int(req.get("count", 3)),
+		int(req.get("current_wave", 1)),
+		int(req.get("min_rarity", 0)),
+		deployed_tower_types
+	)
+
+
+func reroll_current(deployed_tower_types: Dictionary = {}) -> Array[TacticalCardDefinition]:
+	if rerolls_remaining <= 0 or active_offer_meta.is_empty():
+		return reroll(3, deployed_tower_types)
+	var exclude: Dictionary = {}
+	for c in current_offer:
+		exclude[c.card_id] = true
+	var prev_offer: Array[TacticalCardDefinition] = current_offer.duplicate()
+	var count := int(active_offer_meta.get("count", 3))
+	var wave := int(active_offer_meta.get("current_wave", 1))
+	var min_rar := int(active_offer_meta.get("min_rarity", 0))
+	var next_offer := roll_weighted_offer(count, wave, min_rar, deployed_tower_types, exclude)
+	if next_offer.size() < count or (min_rar > 0 and next_offer[0].rarity < min_rar):
+		current_offer = prev_offer
+		return current_offer
+	rerolls_remaining -= 1
+	return next_offer
+
+
+func roll_weighted_offer(
+	count: int = 3,
+	current_wave: int = 1,
+	min_rarity: int = 0,
+	deployed_tower_types: Dictionary = {},
+	exclude_ids: Dictionary = {}
+) -> Array[TacticalCardDefinition]:
+	var candidates: Array[TacticalCardDefinition] = []
+	for card in pool:
+		if is_card_eligible(card, deployed_tower_types) and not exclude_ids.has(card.card_id):
+			candidates.append(card)
+	var rw: Array[float] = [65.0, 28.0, 6.0, 1.0]
+	if current_wave >= 13:
+		rw = [20.0, 42.0, 28.0, 10.0]
+	elif current_wave >= 6:
+		rw = [40.0, 40.0, 16.0, 4.0]
+	var picked: Array[TacticalCardDefinition] = []
+	for slot in count:
+		var slot_min := min_rarity if slot == 0 else 0
+		var slot_cands: Array[TacticalCardDefinition] = []
+		for c in candidates:
+			if c.rarity >= slot_min:
+				slot_cands.append(c)
+		if slot_cands.is_empty() and slot_min > 0 and not exclude_ids.is_empty():
+			for c in pool:
+				if is_card_eligible(c, deployed_tower_types) and c.rarity >= slot_min and not (c in picked):
+					slot_cands.append(c)
+		if slot_cands.is_empty():
+			if slot == 0 and slot_min > 0:
+				return []
+			slot_cands = candidates.duplicate()
+		if slot_cands.is_empty():
+			break
+		var total_w := 0.0
+		var weights: Array[float] = []
+		for c in slot_cands:
+			var r_idx := clampi(c.rarity, 0, 3)
+			var p_cnt := int(pantheon_counts.get(c.pantheon, 0)) if c.pantheon != &"" else 0
+			var bias := 1.0 + minf(1.40, float(p_cnt) * 0.35)
+			var w := rw[r_idx] * bias
+			weights.append(w)
+			total_w += w
+		var roll := rng.randf() * maxf(0.001, total_w)
+		var acc := 0.0
+		var chosen: TacticalCardDefinition = slot_cands[slot_cands.size() - 1]
+		for i in slot_cands.size():
+			acc += weights[i]
+			if roll <= acc:
+				chosen = slot_cands[i]
+				break
+		picked.append(chosen)
+		candidates.erase(chosen)
+	current_offer = picked
+	offer_generated.emit(picked)
+	return picked
 
 
 func _pick_index(candidates: Array[TacticalCardDefinition], used_scopes: Dictionary, prefer_new_scope: bool) -> int:
@@ -230,5 +350,9 @@ func _get_item_system() -> Object:
 func clear() -> void:
 	pool.clear()
 	taken_card_ids.clear()
+	card_stacks.clear()
+	pantheon_counts.clear()
 	current_offer.clear()
+	active_offer_meta.clear()
+	offer_queue.clear()
 	rerolls_remaining = 1

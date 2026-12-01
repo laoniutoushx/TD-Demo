@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_ubr8f"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_cm03b"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_qobre"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_wqixi"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_ebjao"]
+
+[sub_resource type="Resource" id="Resource_1xc5o"]
+script = ExtResource("2_cm03b")
+
+[resource]
+script = ExtResource("5_ebjao")
+card_id = &"zhaogongming_forge"
+title = "赵公明·聚宝炼器"
+desc = "装备三合一升品时跳阶大成功概率 +25%。"
+bundle = SubResource("Resource_1xc5o")
+pantheon = &"fate"
+rarity = 2
+global_stat_deltas = {
+&"merge_great_bonus": 0.25
+}

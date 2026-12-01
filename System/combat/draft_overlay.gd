@@ -3,6 +3,8 @@ extends PanelContainer
 
 signal draft_closed()
 
+const HudPanelStyleScript = preload("res://Components/hud/hud_panel_style.gd")
+
 const SCOPE_LABELS := {
 	TacticalCardDefinition.CardScope.GRANT_TOWER: "解锁新塔",
 	TacticalCardDefinition.CardScope.TARGET_UNIT: "单位改造",
@@ -16,45 +18,79 @@ const SCOPE_LABELS := {
 var _level: Node = null
 var _cards_box: HBoxContainer
 var _reroll_button: Button
+var _skip_button: Button
 var _title_label: Label
 var _pending_card: TacticalCardDefinition
+var allow_skip: bool = true
 
 
 func _ready() -> void:
 	visible = false
+	theme = HudPanelStyleScript.make_compact_theme(15)
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	SignalBus.player_selected_units.connect(_on_target_selected)
 	add_to_group("blocks_world_input")
-	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	custom_minimum_size = Vector2(680.0, 280.0)
-	offset_left = -340.0
-	offset_right = 340.0
-	offset_top = -140.0
-	offset_bottom = 140.0
+	custom_minimum_size = Vector2(720.0, 320.0)
+	size = Vector2(720.0, 320.0)
+	_center_in_viewport()
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	add_child(margin)
 
 	var root_box := VBoxContainer.new()
-	root_box.add_theme_constant_override("separation", 12)
-	add_child(root_box)
+	root_box.add_theme_constant_override("separation", 10)
+	margin.add_child(root_box)
 
 	var header := HBoxContainer.new()
 	root_box.add_child(header)
 	_title_label = Label.new()
 	_title_label.text = "战术补给 · 三选一"
+	_title_label.add_theme_font_size_override("font_size", 18)
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 
 	_reroll_button = Button.new()
+	_reroll_button.add_theme_font_size_override("font_size", 15)
 	_reroll_button.pressed.connect(_on_reroll_pressed)
 	header.add_child(_reroll_button)
 
-	var skip_btn := Button.new()
-	skip_btn.text = "跳过"
-	skip_btn.pressed.connect(close_draft)
-	header.add_child(skip_btn)
+	_skip_button = Button.new()
+	_skip_button.text = "跳过"
+	_skip_button.add_theme_font_size_override("font_size", 15)
+	_skip_button.pressed.connect(func() -> void:
+		if allow_skip:
+			close_draft()
+	)
+	header.add_child(_skip_button)
 
 	_cards_box = HBoxContainer.new()
 	_cards_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_cards_box.add_theme_constant_override("separation", 12)
+	_cards_box.add_theme_constant_override("separation", 10)
 	root_box.add_child(_cards_box)
+
+
+func _center_in_viewport() -> void:
+	set_anchors_preset(Control.PRESET_TOP_LEFT)
+	var target_sz := Vector2(720.0, 340.0)
+	var vp := get_viewport_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		vp = Vector2(1080.0, 768.0)
+	size = Vector2(minf(target_sz.x, vp.x - 32.0), minf(target_sz.y, vp.y - 32.0))
+	position = Vector2(
+		clampf((vp.x - size.x) * 0.5, 16.0, maxf(16.0, vp.x - size.x - 16.0)),
+		clampf((vp.y - size.y) * 0.5, 16.0, maxf(16.0, vp.y - size.y - 16.0))
+	)
+
+
+func set_allow_skip(allowed: bool) -> void:
+	allow_skip = allowed
+	if is_instance_valid(_skip_button):
+		_skip_button.visible = allowed
+		_skip_button.disabled = not allowed
 
 
 func open_draft(level: Node, offer_count: int = 3) -> bool:
@@ -71,6 +107,8 @@ func open_draft(level: Node, offer_count: int = 3) -> bool:
 		return false
 	_rebuild_cards(offer)
 	visible = true
+	_center_in_viewport()
+	call_deferred(&"_center_in_viewport")
 	return true
 
 
@@ -94,28 +132,44 @@ func _rebuild_cards(offer: Array) -> void:
 	for card in offer:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		panel.custom_minimum_size = Vector2(180.0, 220.0)
 		_cards_box.add_child(panel)
 
+		var card_margin := MarginContainer.new()
+		card_margin.add_theme_constant_override("margin_left", 8)
+		card_margin.add_theme_constant_override("margin_right", 8)
+		card_margin.add_theme_constant_override("margin_top", 8)
+		card_margin.add_theme_constant_override("margin_bottom", 8)
+		panel.add_child(card_margin)
+
 		var vbox := VBoxContainer.new()
-		vbox.add_theme_constant_override("separation", 8)
-		panel.add_child(vbox)
+		vbox.add_theme_constant_override("separation", 6)
+		card_margin.add_child(vbox)
 
 		var badge := Label.new()
 		badge.text = "[%s]" % SCOPE_LABELS.get(card.card_scope, "战术")
+		badge.add_theme_font_size_override("font_size", 13)
 		vbox.add_child(badge)
 
 		var name_lbl := Label.new()
 		name_lbl.text = card.title if not card.title.is_empty() else String(card.card_id)
+		name_lbl.custom_minimum_size = Vector2(160.0, 24.0)
+		name_lbl.add_theme_font_size_override("font_size", 16)
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(name_lbl)
 
 		var desc_lbl := Label.new()
 		desc_lbl.text = card.desc
+		desc_lbl.custom_minimum_size = Vector2(160.0, 80.0)
+		desc_lbl.add_theme_font_size_override("font_size", 14)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vbox.add_child(desc_lbl)
 
 		var pick_btn := Button.new()
+		pick_btn.name = "PickCardButton"
 		pick_btn.text = "选择"
+		pick_btn.add_theme_font_size_override("font_size", 15)
 		pick_btn.pressed.connect(_on_pick_card.bind(card))
 		vbox.add_child(pick_btn)
 
@@ -125,7 +179,7 @@ func _on_reroll_pressed() -> void:
 		return
 	if not is_instance_valid(_level) or _level.get(&"combat_context") == null:
 		return
-	var next_offer: Array = _level.get(&"combat_context").draft.reroll(3)
+	var next_offer: Array = _level.get(&"combat_context").draft.reroll_current()
 	if not next_offer.is_empty():
 		_rebuild_cards(next_offer)
 

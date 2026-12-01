@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_paj75"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_elll0"]
+
+[resource]
+script = ExtResource("1_paj75")
+recipe_id = &"storm_crossbow"
+title = "风暴连弩"
+desc = "传奇成长装备：风暴连弩"
+guaranteed_crit_interval = 5
+affixes = {
+&"attack_rate": 0.25,
+&"crit_chance": 0.15
+}
+stat_per_level = {
+"agi": 1.5,
+"str": 0.5
+}

@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="AreaSelector"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_y5u5y"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_o4anm"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_j7rw0"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_a6r65"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_t1jjl"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_yd26e"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="7_eq4re"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="8_iq04h"]
+
+[sub_resource type="Resource" id="AreaEnemyTargets"]
+script = ExtResource("AreaSelector")
+
+[sub_resource type="Resource" id="Resource_m4tai"]
+script = ExtResource("7_eq4re")
+damage_multiplier = 0.0
+flat_bonus = 220.0
+apply_source_modifiers = false
+target_selector = SubResource("AreaEnemyTargets")
+
+[sub_resource type="Resource" id="Resource_geadp"]
+script = ExtResource("4_a6r65")
+event_name = &"on_shell_broken"
+effects = Array[ExtResource("6_yd26e")]([SubResource("Resource_m4tai")])
+
+[sub_resource type="Resource" id="Resource_5qvv4"]
+script = ExtResource("2_o4anm")
+trigger_rules = Array[ExtResource("4_a6r65")]([SubResource("Resource_geadp")])
+
+[resource]
+script = ExtResource("8_iq04h")
+card_id = &"zhurong_melt"
+title = "祝融·熔壳爆破"
+desc = "目标护壳破碎(on_shell_broken)时触发固定技能爆破。"
+bundle = SubResource("Resource_5qvv4")
+pantheon = &"flame"
+rarity = 2

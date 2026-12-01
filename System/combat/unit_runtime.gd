@@ -34,6 +34,191 @@ var attack_counter := 0
 var focus_target_id := 0
 var focus_elapsed := 0.0
 var wave_flags: Dictionary[StringName, int] = {}
+var _guaranteed_crit_leases: Dictionary = {}  # lease_key -> {"interval": int, "count": int}
+var _guaranteed_crit_uid: String = ""
+
+
+func register_guaranteed_crit_interval(lease_key: String, interval: int) -> void:
+	if lease_key.is_empty() or interval <= 0:
+		return
+	_guaranteed_crit_leases[lease_key] = {"interval": interval, "count": 0}
+
+
+func unregister_guaranteed_crit_interval(lease_key: String) -> void:
+	if _guaranteed_crit_leases.has(lease_key):
+		_guaranteed_crit_leases.erase(lease_key)
+	if _guaranteed_crit_leases.is_empty():
+		_guaranteed_crit_uid = ""
+
+
+func record_primary_attack_round(attack_uid: String) -> bool:
+	if _guaranteed_crit_leases.is_empty():
+		return false
+	var triggered := false
+	for k in _guaranteed_crit_leases.keys():
+		var entry: Dictionary = _guaranteed_crit_leases[k]
+		var interval: int = int(entry.get("interval", 0))
+		if interval <= 0:
+			continue
+		var next_cnt: int = int(entry.get("count", 0)) + 1
+		entry["count"] = next_cnt
+		if next_cnt % interval == 0:
+			triggered = true
+	if triggered:
+		_guaranteed_crit_uid = attack_uid
+	elif _guaranteed_crit_uid == attack_uid:
+		_guaranteed_crit_uid = ""
+	return triggered
+
+
+func is_guaranteed_crit_round(attack_uid: String) -> bool:
+	return not attack_uid.is_empty() and not _guaranteed_crit_leases.is_empty() and _guaranteed_crit_uid == attack_uid
+
+
+func clear_guaranteed_crit_leases() -> void:
+	_guaranteed_crit_leases.clear()
+	_guaranteed_crit_uid = ""
+
+# Unit 4-attribute & level growth (力量 / 敏捷 / 灵性 / 根骨)
+var unit_level := 1
+var unit_exp := 0.0
+var star_level := 1
+var equip_slots_unlocked := 2
+var base_item_slots := 2
+var max_item_slots := 3
+var slot_unlock_stars: Array[int] = [3]
+var _slot_bonus_leases: Dictionary = {}
+var _unlock_all_slots_leases: Dictionary = {}
+var strength := 0.0
+var agility := 0.0
+var spirit := 0.0
+var constitution := 0.0
+var growth_rates: Dictionary = {"str": 1.0, "agi": 1.0, "spi": 1.0, "con": 1.0}
+var _stat_leases: Array[CombatTypes.Lease] = []
+
+
+func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null) -> void:
+	if clazz == null:
+		return
+	var r: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		r.randomize()
+	var sr: Variant = clazz.get(&"strength_range")
+	var ar: Variant = clazz.get(&"agility_range")
+	var spr: Variant = clazz.get(&"spirit_range")
+	var cr: Variant = clazz.get(&"constitution_range")
+	if sr is Vector2:
+		strength = snappedf(r.randf_range(sr.x, sr.y), 0.1)
+	if ar is Vector2:
+		agility = snappedf(r.randf_range(ar.x, ar.y), 0.1)
+	if spr is Vector2:
+		spirit = snappedf(r.randf_range(spr.x, spr.y), 0.1)
+	if cr is Vector2:
+		constitution = snappedf(r.randf_range(cr.x, cr.y), 0.1)
+	var grr: Variant = clazz.get(&"growth_rate_ranges")
+	if grr is Dictionary:
+		for k in ["str", "agi", "spi", "con"]:
+			var v: Variant = grr.get(k)
+			if v is Vector2:
+				growth_rates[k] = snappedf(r.randf_range(v.x, v.y), 0.05)
+	if clazz.get(&"initial_item_slots") != null:
+		base_item_slots = clampi(int(clazz.get(&"initial_item_slots")), 0, 3)
+		var max_v: Variant = clazz.get(&"max_item_slots")
+		max_item_slots = clampi(int(max_v) if max_v != null else 3, base_item_slots, 3)
+		var sus: Variant = clazz.get(&"slot_unlock_stars")
+		slot_unlock_stars = []
+		if sus is Array:
+			for s in sus:
+				slot_unlock_stars.append(int(s))
+		recompute_item_slots()
+
+
+func grant_exp(amount: float, max_level: int = 15, base_exp: float = 60.0, exp_growth: float = 1.28) -> int:
+	if amount <= 0.0 or unit_level >= max_level:
+		return 0
+	unit_exp += amount
+	var levels_gained := 0
+	var req := base_exp * pow(exp_growth, unit_level - 1)
+	while unit_exp >= req and unit_level < max_level:
+		unit_exp -= req
+		unit_level += 1
+		levels_gained += 1
+		strength += float(growth_rates.get("str", 1.0))
+		agility += float(growth_rates.get("agi", 1.0))
+		spirit += float(growth_rates.get("spi", 1.0))
+		constitution += float(growth_rates.get("con", 1.0))
+		req = base_exp * pow(exp_growth, unit_level - 1)
+	return levels_gained
+
+
+func apply_star_growth(mult: float = 2.5) -> void:
+	star_level += 1
+	strength += float(growth_rates.get("str", 1.0)) * mult
+	agility += float(growth_rates.get("agi", 1.0)) * mult
+	spirit += float(growth_rates.get("spi", 1.0)) * mult
+	constitution += float(growth_rates.get("con", 1.0)) * mult
+	recompute_item_slots()
+
+
+func recompute_item_slots() -> int:
+	if not _unlock_all_slots_leases.is_empty():
+		equip_slots_unlocked = clampi(max_item_slots, 0, 3)
+		return equip_slots_unlocked
+	var star_unlocks := 0
+	for req_star in slot_unlock_stars:
+		if star_level >= int(req_star):
+			star_unlocks += 1
+	var bonus := 0
+	for v in _slot_bonus_leases.values():
+		bonus += int(v)
+	equip_slots_unlocked = clampi(base_item_slots + star_unlocks + bonus, 0, max_item_slots)
+	return equip_slots_unlocked
+
+
+func acquire_slot_lease(key: String, bonus: int, unlock_all: bool) -> void:
+	if bonus != 0:
+		_slot_bonus_leases[key] = bonus
+	if unlock_all:
+		_unlock_all_slots_leases[key] = true
+	recompute_item_slots()
+
+
+func release_slot_lease(key: String) -> void:
+	_slot_bonus_leases.erase(key)
+	_unlock_all_slots_leases.erase(key)
+	recompute_item_slots()
+
+
+func get_unlocked_item_slots() -> int:
+	return clampi(equip_slots_unlocked, 0, max_item_slots)
+
+
+func get_max_item_slots() -> int:
+	return clampi(max_item_slots, 0, 3)
+
+
+func get_spirit_skill_mult(per_spi: float = 0.025) -> float:
+	return 1.0 + maxf(0.0, spirit) * per_spi
+
+
+func get_jam_resistance(per_con: float = 0.012) -> float:
+	return minf(0.50, maxf(0.0, constitution) * per_con)
+
+
+func sync_attribute_leases(unit: Object, attr_svc: AttributeService) -> void:
+	if not is_instance_valid(unit) or attr_svc == null:
+		return
+	for l in _stat_leases:
+		if l != null and l.is_valid():
+			attr_svc.release(l)
+	_stat_leases.clear()
+	if strength > 0.0:
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.FLAT_ADD, strength * 1.8, &"unit_four_stats"))
+	if agility > 0.0:
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, agility * 0.015, &"unit_four_stats"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, agility * 0.0025, &"unit_four_stats"))
+	if constitution > 0.0:
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, constitution * 0.02, &"unit_four_stats"))
 
 
 func reset_wave_flags() -> void:

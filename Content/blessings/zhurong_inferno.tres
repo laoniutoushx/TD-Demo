@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_723wo"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_hb4j8"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_cl8th"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_ukk7a"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_n00fb"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_tsyde"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_b24fq"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_w1vjw"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_h108h"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_n867t"]
+
+[sub_resource type="Resource" id="Resource_trgga"]
+script = ExtResource("7_b24fq")
+damage_multiplier = 0.0
+flat_bonus = 24.0
+apply_source_modifiers = false
+
+[sub_resource type="Resource" id="Resource_g6a5g"]
+script = ExtResource("8_w1vjw")
+buff_id = &"burn"
+group_id = &"burn"
+duration = 7.0
+period = 1.0
+stacking = 2
+max_stacks = 10
+periodic_effects = Array[Resource]([SubResource("Resource_trgga")])
+
+[sub_resource type="Resource" id="Resource_hlo3s"]
+script = ExtResource("9_h108h")
+buff_definition = SubResource("Resource_g6a5g")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_yg1fv"]
+script = ExtResource("4_ukk7a")
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_tsyde")]([SubResource("Resource_hlo3s")])
+
+[sub_resource type="Resource" id="Resource_auv4t"]
+script = ExtResource("2_hb4j8")
+trigger_rules = Array[ExtResource("4_ukk7a")]([SubResource("Resource_yg1fv")])
+
+[resource]
+script = ExtResource("10_n867t")
+card_id = &"zhurong_inferno"
+title = "祝融·赤帝焚天"
+desc = "灼烧持续时间延长且跳伤强度大幅提高。"
+bundle = SubResource("Resource_auv4t")
+pantheon = &"flame"
+rarity = 3

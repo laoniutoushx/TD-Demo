@@ -1,6 +1,9 @@
 extends Node3D
 
 const EMBLEM_SHADER := preload("res://VFX/auras/vfx_aura_emblem.gdshader")
+const CYLINDER_SHADER := preload("res://VFX/auras/vfx_aura_cylinder.gdshader")
+
+static var _shared_cyl_mesh: ArrayMesh = null
 
 @onready var aura_ring: MeshInstance3D = $AuraRingMesh
 @onready var orbit_root: Node3D = $OrbitEmblems
@@ -15,6 +18,34 @@ var _active: bool = false
 
 var _ring_mat: ShaderMaterial = null
 var _emblem_mat: ShaderMaterial = null
+var _cyl_mat: ShaderMaterial = null
+var _cyl_node: MeshInstance3D = null
+
+
+static func _get_open_cyl_mesh() -> ArrayMesh:
+	if _shared_cyl_mesh != null:
+		return _shared_cyl_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 32
+	for i in range(segs):
+		var u0 := float(i) / float(segs)
+		var u1 := float(i + 1) / float(segs)
+		var a0 := u0 * TAU
+		var a1 := u1 * TAU
+		var p00 := Vector3(cos(a0), 0.0, sin(a0))
+		var p10 := Vector3(cos(a1), 0.0, sin(a1))
+		var p11 := Vector3(cos(a1) * 1.12, 1.0, sin(a1) * 1.12)
+		var p01 := Vector3(cos(a0) * 1.12, 1.0, sin(a0) * 1.12)
+		st.set_uv(Vector2(u0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(u1, 0.0)); st.add_vertex(p10)
+		st.set_uv(Vector2(u1, 1.0)); st.add_vertex(p11)
+		st.set_uv(Vector2(u0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(u1, 1.0)); st.add_vertex(p11)
+		st.set_uv(Vector2(u0, 1.0)); st.add_vertex(p01)
+	st.generate_normals()
+	_shared_cyl_mesh = st.commit()
+	return _shared_cyl_mesh
 
 
 func _ready() -> void:
@@ -30,6 +61,16 @@ func _init_mats() -> void:
 	if _emblem_mat == null:
 		_emblem_mat = ShaderMaterial.new()
 		_emblem_mat.shader = EMBLEM_SHADER
+	if _cyl_mat == null:
+		_cyl_mat = ShaderMaterial.new()
+		_cyl_mat.shader = CYLINDER_SHADER
+	if _cyl_node == null:
+		_cyl_node = MeshInstance3D.new()
+		_cyl_node.name = "AuraEnergyCylinder"
+		_cyl_node.mesh = _get_open_cyl_mesh()
+		_cyl_node.material_override = _cyl_mat
+		_cyl_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_cyl_node)
 
 
 func configure(aura_style: int, radius: float = 4.2, is_ally_marker: bool = false) -> void:
@@ -50,6 +91,16 @@ func configure(aura_style: int, radius: float = 4.2, is_ally_marker: bool = fals
 		_ring_mat.set_shader_parameter(&"opacity", 0.85 if _is_ally else 0.96)
 		_ring_mat.set_shader_parameter(&"is_ally_marker", 1.0 if _is_ally else 0.0)
 
+	if is_instance_valid(_cyl_node):
+		_cyl_node.visible = not _is_ally
+		var cyl_r := _radius * (0.78 if _aura_style == 0 else (0.72 if _aura_style == 1 else 0.80))
+		var cyl_h := 2.6 if _aura_style == 0 else (2.4 if _aura_style == 1 else 3.4)
+		_cyl_node.position = Vector3(0.0, 0.12, 0.0)
+		_cyl_node.scale = Vector3(cyl_r, cyl_h, cyl_r)
+	if _cyl_mat != null:
+		_cyl_mat.set_shader_parameter(&"aura_style", _aura_style)
+		_cyl_mat.set_shader_parameter(&"opacity", 0.88)
+
 	_rebuild_emblems()
 	_configure_particles_and_light()
 
@@ -60,7 +111,7 @@ func _rebuild_emblems() -> void:
 	for c in orbit_root.get_children():
 		c.queue_free()
 
-	# Only caster aura spawns orbiting 3D emblems (Devotion: 4 Shields; Unholy: 4 Floating Skulls)
+	# Only caster aura spawns orbiting 3D emblems (Devotion: 4 Shields; Unholy: 4 Floating Spectral Skulls)
 	if _is_ally or _aura_style == 0:
 		orbit_root.visible = false
 		return
@@ -68,19 +119,19 @@ func _rebuild_emblems() -> void:
 	orbit_root.visible = true
 	var emblem_type := 0 if _aura_style == 2 else 1
 	_emblem_mat.set_shader_parameter(&"emblem_type", emblem_type)
-	_emblem_mat.set_shader_parameter(&"opacity", 0.92)
+	_emblem_mat.set_shader_parameter(&"opacity", 0.94)
 
 	var quad := QuadMesh.new()
-	quad.size = Vector2(1.05, 1.15) if emblem_type == 0 else Vector2(0.82, 0.92)
+	quad.size = Vector2(1.28, 1.42) if emblem_type == 0 else Vector2(1.08, 1.32)
 	var count := 4
-	var orbit_r := _radius * 0.74
+	var orbit_r := _radius * 0.78
 	for i in range(count):
 		var mi := MeshInstance3D.new()
 		mi.mesh = quad
 		mi.material_override = _emblem_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var ang := (float(i) / float(count)) * TAU
-		var y_h := 1.15 if emblem_type == 0 else (1.35 + (i % 2) * 0.65)
+		var ang := (float(i) / float(count)) * TAU + 0.35
+		var y_h := 1.25 if emblem_type == 0 else (1.55 + (i % 2) * 0.65)
 		mi.position = Vector3(cos(ang) * orbit_r, y_h, sin(ang) * orbit_r)
 		orbit_root.add_child(mi)
 
@@ -166,5 +217,7 @@ func stop_and_fade() -> void:
 		aura_ring.visible = false
 	if is_instance_valid(orbit_root):
 		orbit_root.visible = false
+	if is_instance_valid(_cyl_node):
+		_cyl_node.visible = false
 	if is_instance_valid(aura_light):
 		aura_light.light_energy = 0.0

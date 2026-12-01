@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_eo6bn"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_qlxq2"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_ntxo1"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_tb2ym"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_jjj33"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_jh4km"]
+[ext_resource type="Script" path="res://System/combat/effects/dispel_group_effect.gd" id="7_7t2me"]
+[ext_resource type="Script" path="res://System/combat/effects/reset_population_grace_effect.gd" id="8_xjrb6"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_3x27e"]
+
+[sub_resource type="Resource" id="Resource_reeu5"]
+script = ExtResource("3_ntxo1")
+attribute = &"shell_damage_mult"
+op = 0
+value = 0.8
+
+[sub_resource type="Resource" id="Resource_xxqry"]
+script = ExtResource("5_jjj33")
+kind = 7
+
+[sub_resource type="Resource" id="Resource_gvjqo"]
+script = ExtResource("7_7t2me")
+group_ids = Array[StringName]([&"boss_jam"])
+target_scope = 1
+
+[sub_resource type="Resource" id="Resource_kp4m8"]
+script = ExtResource("8_xjrb6")
+
+[sub_resource type="Resource" id="Resource_a3fq2"]
+script = ExtResource("4_tb2ym")
+rule_id = &"houtu_kunyu_cleanse"
+event_name = &"on_unit_killed"
+scope = 2
+conditions = Array[ExtResource("5_jjj33")]([SubResource("Resource_xxqry")])
+effects = Array[ExtResource("6_jh4km")]([SubResource("Resource_gvjqo"), SubResource("Resource_kp4m8")])
+
+[sub_resource type="Resource" id="Resource_elfyk"]
+script = ExtResource("2_qlxq2")
+stat_modifiers = Array[ExtResource("3_ntxo1")]([SubResource("Resource_reeu5")])
+trigger_rules = Array[ExtResource("4_tb2ym")]([SubResource("Resource_a3fq2")])
+
+[resource]
+script = ExtResource("9_3x27e")
+card_id = &"houtu_kunyu"
+title = "后土·坤舆镇世"
+desc = "大幅强化破壳，击杀精英或BOSS时清除全塔干扰并重置人口宽限。"
+bundle = SubResource("Resource_elfyk")
+pantheon = &"earth"
+rarity = 3
+global_stat_deltas = {
+&"elite_kill_clear_jam_and_grace": 1.0,
+&"jam_resist_pct": 0.3
+}

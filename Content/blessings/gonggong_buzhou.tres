@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_0mdot"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_3dndr"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_3f6rl"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_yn82y"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_1skt3"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_16uih"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_3pwa6"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_81tay"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_4t7ub"]
+
+[sub_resource type="Resource" id="Resource_ry6b2"]
+script = ExtResource("7_3pwa6")
+buff_id = &"pantheon_stun"
+group_id = &"stun"
+controls = Array[StringName]([&"CanMove"])
+duration = 1.2
+
+[sub_resource type="Resource" id="Resource_r0b7w"]
+script = ExtResource("8_81tay")
+buff_definition = SubResource("Resource_ry6b2")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="SlowedTarget"]
+script = ExtResource("5_1skt3")
+kind = 3
+tag_value = &"move_slow"
+
+[sub_resource type="Resource" id="Resource_eer85"]
+script = ExtResource("4_yn82y")
+event_name = &"on_shell_broken"
+conditions = Array[ExtResource("5_1skt3")]([SubResource("SlowedTarget")])
+effects = Array[ExtResource("6_16uih")]([SubResource("Resource_r0b7w")])
+
+[sub_resource type="Resource" id="Resource_2mxko"]
+script = ExtResource("2_3dndr")
+trigger_rules = Array[ExtResource("4_yn82y")]([SubResource("Resource_eer85")])
+
+[resource]
+script = ExtResource("9_4t7ub")
+card_id = &"gonggong_buzhou"
+title = "共工·怒触不周"
+desc = "已减速的目标护壳破碎时，定身 1.2 秒。"
+bundle = SubResource("Resource_2mxko")
+pantheon = &"frost"
+rarity = 3

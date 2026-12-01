@@ -22,12 +22,13 @@ size = Vector2(1.4, 1.4)
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_trail"]
 render_priority = 1
 shader = ExtResource("2_tr")
-shader_parameter/core_color = Color(1.45, 2.05, 2.85, 1)
-shader_parameter/blue_color = Color(0.28, 0.78, 2.35, 1)
-shader_parameter/violet_color = Color(0.62, 0.22, 2.25, 0.9)
+shader_parameter/core_color = Color(1.38, 1.88, 2.45, 1)
+shader_parameter/blue_color = Color(0.24, 0.78, 2.15, 1)
+shader_parameter/violet_color = Color(0.66, 0.22, 2.25, 1)
 shader_parameter/head_z = 0.0
 shader_parameter/fade_out = 0.0
 shader_parameter/opacity = 1.0
+shader_parameter/trail_aspect = 3.8
 
 [sub_resource type="QuadMesh" id="QuadMesh_trail"]
 material = SubResource("ShaderMaterial_trail")

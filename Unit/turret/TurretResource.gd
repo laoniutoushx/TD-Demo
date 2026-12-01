@@ -7,3 +7,21 @@ enum TargetingMode { LEGACY, FIRST, NEAREST }
 
 
 @export var on_primary_hit_buff: BuffDefinition
+
+@export_group("Green Circle & Evolution")
+@export_enum("MAIN", "SUPPORT") var tower_tier: int = 0
+@export var archetype: StringName = &""
+@export var max_instance_count: int = 0
+@export var unlocked_by_default: bool = true
+@export var stage_names: Array[String] = []
+@export var can_branch_element_at_star2: bool = false
+## Optional typed TowerFormDefinition entries for multi-form towers.
+@export var magic_forms: Array[Resource] = []
+@export_group("Wave Economy")
+@export var wave_clear_gold_base: int = 0
+@export var wave_clear_gold_per_star: int = 0
+
+@export_group("Item Slots")
+@export_range(0, 3) var initial_item_slots: int = 1
+@export_range(0, 3) var max_item_slots: int = 3
+@export var slot_unlock_stars: Array[int] = [2, 3]

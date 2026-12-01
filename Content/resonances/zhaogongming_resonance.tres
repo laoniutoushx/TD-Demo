@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="SynergyDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/synergy_definition.gd" id="1_a5fe4"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_cifqe"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="3_3bp02"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_f1sr2"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="5_rm8j5"]
+
+[sub_resource type="Resource" id="Resource_ivc5p"]
+script = ExtResource("4_f1sr2")
+attribute = &"cooldown_scale"
+op = 1
+value = -0.15
+
+[sub_resource type="Resource" id="Resource_6ag2e"]
+script = ExtResource("3_3bp02")
+stat_modifiers = Array[ExtResource("4_f1sr2")]([SubResource("Resource_ivc5p")])
+
+[resource]
+script = ExtResource("1_a5fe4")
+synergy_id = &"zhaogongming_resonance"
+required_tag = &"fate"
+apply_to_all_allies = true
+tiers = Array[Dictionary]([{
+"bundle": SubResource("Resource_6ag2e"),
+"required_count": 3
+}])
+global_stat_deltas = {
+&"salvage_dust_bonus": 0.5
+}

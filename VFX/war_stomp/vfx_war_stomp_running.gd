@@ -1,5 +1,7 @@
 extends Node3D
 
+static var _shared_rock_mesh: ArrayMesh = null
+
 @onready var ground_mesh: MeshInstance3D = $StompGroundMesh
 @onready var rock_debris: GPUParticles3D = $RockDebris
 @onready var dust_cloud: GPUParticles3D = $DustCloud
@@ -9,6 +11,48 @@ extends Node3D
 var _max_radius: float = 9.5
 var _stomped: bool = false
 var _ground_mat: ShaderMaterial = null
+
+
+static func _get_jagged_rock_mesh() -> ArrayMesh:
+	if _shared_rock_mesh != null:
+		return _shared_rock_mesh
+	# Faceted irregular angular 3D rock boulder (12-vertex deformed icosahedron, zero cube look!)
+	var t := (1.0 + sqrt(5.0)) * 0.5
+	var base_verts: Array[Vector3] = [
+		Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
+		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
+		Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1),
+	]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40499
+	var verts: Array[Vector3] = []
+	for v in base_verts:
+		var n := v.normalized()
+		var scale_v := Vector3(rng.randf_range(0.32, 0.54), rng.randf_range(0.24, 0.44), rng.randf_range(0.30, 0.52))
+		verts.append(Vector3(n.x * scale_v.x, n.y * scale_v.y, n.z * scale_v.z))
+	var faces: Array[Array] = [
+		[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+		[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+		[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+		[4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for f in faces:
+		var a := verts[f[0]]
+		var b := verts[f[1]]
+		var c := verts[f[2]]
+		var fn := (b - a).cross(c - a).normalized()
+		st.set_normal(fn); st.add_vertex(a)
+		st.set_normal(fn); st.add_vertex(b)
+		st.set_normal(fn); st.add_vertex(c)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.26, 0.21, 0.16, 1.0)
+	mat.roughness = 0.94
+	mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	_shared_rock_mesh = st.commit()
+	_shared_rock_mesh.surface_set_material(0, mat)
+	return _shared_rock_mesh
 
 
 func _ready() -> void:
@@ -21,6 +65,8 @@ func _init_mat() -> void:
 		if m is ShaderMaterial:
 			_ground_mat = m.duplicate() as ShaderMaterial
 			ground_mesh.set_surface_override_material(0, _ground_mat)
+	if is_instance_valid(rock_debris) and rock_debris.draw_pass_1 != _get_jagged_rock_mesh():
+		rock_debris.draw_pass_1 = _get_jagged_rock_mesh()
 
 
 func configure(max_radius: float = 9.5) -> void:

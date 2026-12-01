@@ -9,6 +9,8 @@ enum Kind {
 	MIN_AFFECTED_COUNT,
 	SOURCE_FOCUS_FULL,
 	NOT_FROM_ULT,
+	TARGET_IS_ELITE_OR_BOSS,
+	ATTACK_ROUND_MULTIPLE,
 }
 
 @export var kind: Kind = Kind.TARGET_HAS_TAG
@@ -58,4 +60,17 @@ func evaluate(payload: CombatEventPayload, _owner: Object = null) -> bool:
 			if payload.damage_ctx != null:
 				from_ult = from_ult or payload.damage_ctx.from_ult
 			return (not from_ult) == bool_value
+		Kind.TARGET_IS_ELITE_OR_BOSS:
+			if not is_instance_valid(payload.target):
+				return false
+			var clazz: Variant = payload.target.get(&"clazz")
+			if clazz == null:
+				return false
+			var is_boss: bool = clazz.get(&"is_boss") == true
+			var pop_w: Variant = clazz.get(&"population_weight")
+			var is_elite: bool = pop_w != null and int(pop_w) >= 2
+			return (is_boss or is_elite) == bool_value
+		Kind.ATTACK_ROUND_MULTIPLE:
+			var attack_round := int(payload.meta.get("attack_round", 0))
+			return attack_round > 0 and int_value > 0 and attack_round % int_value == 0
 	return false

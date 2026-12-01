@@ -8,9 +8,9 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_gnd"]
 render_priority = 2
 shader = ExtResource("2_gnd")
-shader_parameter/gold_core = Color(2.15, 1.48, 0.42, 1)
-shader_parameter/amber_mid = Color(1.65, 0.72, 0.14, 1)
-shader_parameter/earth_ember = Color(0.85, 0.32, 0.06, 0.9)
+shader_parameter/gold_core = Color(1.85, 1.35, 0.42, 1)
+shader_parameter/amber_mid = Color(1.55, 0.65, 0.12, 1)
+shader_parameter/earth_ember = Color(0.75, 0.24, 0.05, 1)
 shader_parameter/stage_mode = 0.0
 shader_parameter/wave_progress = 0.0
 shader_parameter/crack_cool = 0.0
@@ -36,13 +36,13 @@ emission_ring_radius = 6.2
 emission_ring_inner_radius = 0.8
 direction = Vector3(0, 1, 0)
 spread = 42.0
-initial_velocity_min = 4.5
-initial_velocity_max = 9.5
-angular_velocity_min = -240.0
-angular_velocity_max = 240.0
+initial_velocity_min = 5.2
+initial_velocity_max = 11.2
+angular_velocity_min = -280.0
+angular_velocity_max = 280.0
 gravity = Vector3(0, -18, 0)
-scale_min = 0.25
-scale_max = 0.72
+scale_min = 0.48
+scale_max = 1.25
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_rock"]
 albedo_color = Color(0.32, 0.26, 0.2, 1)
@@ -65,8 +65,8 @@ spread = 65.0
 initial_velocity_min = 1.6
 initial_velocity_max = 4.2
 gravity = Vector3(0, -0.8, 0)
-scale_min = 1.6
-scale_max = 3.2
+scale_min = 2.1
+scale_max = 3.9
 alpha_curve = SubResource("CurveTexture_a")
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_dust"]
@@ -74,7 +74,7 @@ transparency = 1
 shading_mode = 1
 roughness = 1.0
 vertex_color_use_as_albedo = true
-albedo_color = Color(0.56, 0.46, 0.34, 0.48)
+albedo_color = Color(0.58, 0.48, 0.36, 0.62)
 albedo_texture = ExtResource("3_dust")
 billboard_mode = 3
 billboard_keep_scale = true

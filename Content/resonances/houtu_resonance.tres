@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="SynergyDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/synergy_definition.gd" id="1_ovgu7"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_s07sv"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="3_x0ll5"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_tp6t0"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="5_oqkss"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="6_6n5c8"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="7_h32t6"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_6kumi"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_0rovt"]
+
+[sub_resource type="Resource" id="Resource_iq80i"]
+script = ExtResource("8_6kumi")
+buff_id = &"pantheon_stun"
+group_id = &"stun"
+controls = Array[StringName]([&"CanMove"])
+duration = 1.0
+
+[sub_resource type="Resource" id="Resource_p37e4"]
+script = ExtResource("9_0rovt")
+buff_definition = SubResource("Resource_iq80i")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_j51fq"]
+script = ExtResource("5_oqkss")
+event_name = &"on_shell_broken"
+effects = Array[ExtResource("7_h32t6")]([SubResource("Resource_p37e4")])
+
+[sub_resource type="Resource" id="Resource_3va1f"]
+script = ExtResource("3_x0ll5")
+trigger_rules = Array[ExtResource("5_oqkss")]([SubResource("Resource_j51fq")])
+
+[resource]
+script = ExtResource("1_ovgu7")
+synergy_id = &"houtu_resonance"
+required_tag = &"earth"
+apply_to_all_allies = true
+tiers = Array[Dictionary]([{
+"bundle": SubResource("Resource_3va1f"),
+"required_count": 3
+}])

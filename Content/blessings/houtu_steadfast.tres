@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_vvtco"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_4y8gy"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_t8r4u"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_12f5d"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_cqini"]
+
+[sub_resource type="Resource" id="Resource_pr040"]
+script = ExtResource("2_4y8gy")
+
+[resource]
+script = ExtResource("5_cqini")
+card_id = &"houtu_steadfast"
+title = "后土·厚德载物"
+desc = "缩短防御塔被 BOSS 干扰封印时间 35%。"
+unique_per_run = false
+bundle = SubResource("Resource_pr040")
+pantheon = &"earth"
+rarity = 1
+max_stacks = 2
+global_stat_deltas = {
+&"jam_resist_pct": 0.35
+}

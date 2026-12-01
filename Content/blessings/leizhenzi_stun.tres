@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_g2uh2"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_d2614"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_na2ke"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_8rgys"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_0mvb6"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_v543h"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_c7mcv"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_sa0lt"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_02vso"]
+
+[sub_resource type="Resource" id="Resource_m1qso"]
+script = ExtResource("7_c7mcv")
+buff_id = &"pantheon_stun"
+group_id = &"stun"
+controls = Array[StringName]([&"CanMove"])
+duration = 0.7
+
+[sub_resource type="Resource" id="Resource_brid0"]
+script = ExtResource("8_sa0lt")
+buff_definition = SubResource("Resource_m1qso")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="AttackRoundCondition"]
+script = ExtResource("5_0mvb6")
+kind = 8
+int_value = 6
+
+[sub_resource type="Resource" id="Resource_mtjrn"]
+script = ExtResource("4_8rgys")
+event_name = &"on_primary_hit"
+conditions = Array[ExtResource("5_0mvb6")]([SubResource("AttackRoundCondition")])
+effects = Array[ExtResource("6_v543h")]([SubResource("Resource_brid0")])
+
+[sub_resource type="Resource" id="Resource_ppdcm"]
+script = ExtResource("2_d2614")
+trigger_rules = Array[ExtResource("4_8rgys")]([SubResource("Resource_mtjrn")])
+
+[resource]
+script = ExtResource("9_02vso")
+card_id = &"leizhenzi_stun"
+title = "雷震子·天雷震慑"
+desc = "每座塔每逢第 6、12、18…次普攻命中，使目标短暂定身。"
+bundle = SubResource("Resource_ppdcm")
+pantheon = &"thunder"
+rarity = 2

@@ -27,3 +27,10 @@ enum CardScope {
 @export var grant_item_resource: Resource = null
 @export var synergy_id: StringName = &""
 @export var synergy_count_delta: int = 1
+
+@export_group("Pantheon Blessing")
+@export var pantheon: StringName = &""
+@export_enum("COMMON", "RARE", "EPIC", "LEGENDARY") var rarity: int = 0
+@export var max_stacks: int = 1
+@export var global_stat_deltas: Dictionary = {}
+@export var reroll_bonus: int = 0

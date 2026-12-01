@@ -1,12 +1,13 @@
-[gd_resource type="Resource" script_class="AbilityDefinition" load_steps=10 format=3]
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3 uid="uid://dg0o3p0dpahwm"]
 
-[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
-[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
-[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
-[ext_resource type="Script" path="res://System/combat/effects/eye_of_the_storm_effect.gd" id="4_eff"]
-[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="5_pr"]
-[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="6_bd"]
-[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="7_am"]
+[ext_resource type="Script" uid="uid://b0nobn14nbvr8" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" uid="uid://7b7e0ns6qju1" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" uid="uid://hecmr1snkgu4" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" uid="uid://bux2bkqqr4vm0" path="res://System/combat/effects/eye_of_the_storm_effect.gd" id="4_eff"]
+[ext_resource type="Script" uid="uid://cat6sgn30etps" path="res://System/combat/presentation_definition.gd" id="5_pr"]
+[ext_resource type="Script" uid="uid://df5y8cp61htjc" path="res://System/combat/buff_definition.gd" id="6_bd"]
+[ext_resource type="Script" uid="uid://d2j3opn8y2nby" path="res://System/combat/attribute_modifier_def.gd" id="7_am"]
+[ext_resource type="Script" uid="uid://3f82ikjxlxsm" path="res://System/combat/transition_definition.gd" id="7_fl8if"]
 
 [sub_resource type="Resource" id="Resource_cue"]
 script = ExtResource("5_pr")
@@ -25,19 +26,15 @@ buff_id = &"eye_of_the_storm_vuln"
 group_id = &"storm_vuln"
 title = "风暴蚀甲"
 icon_path = "thunder_chain"
-lifetime_mode = 0
+modifiers = Array[ExtResource("7_am")]([SubResource("Resource_vuln_mod")])
 duration = 6.0
 stacking = 2
 max_stacks = 5
-modifiers = Array[ExtResource("7_am")]([SubResource("Resource_vuln_mod")])
 tags = Array[StringName]([&"debuff"])
 
 [sub_resource type="Resource" id="Resource_eff"]
 script = ExtResource("4_eff")
-duration = 10.0
-radius = 14.0
 strike_interval = 0.55
-strike_damage = 110.0
 cloud_height = 6.5
 impact_buff = SubResource("Resource_vuln_buff")
 

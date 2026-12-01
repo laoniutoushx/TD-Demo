@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_856g5"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_rcfgs"]
+
+[sub_resource type="Resource" id="Resource_q1rhe"]
+script = ExtResource("2_rcfgs")
+attribute = &"armor_pen"
+op = 0
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_ih02e"]
+script = ExtResource("2_rcfgs")
+attribute = &"shell_damage_mult"
+op = 0
+value = 0.5
+
+[resource]
+script = ExtResource("1_856g5")
+recipe_id = &"void_breaker"
+title = "碎虚之矛"
+desc = "传奇成长装备：碎虚之矛"
+affixes = {
+&"boss_dmg": 0.35,
+&"shell_damage_mult": 0.45
+}
+stat_per_level = {
+"con": 1.5,
+"str": 1.2
+}
+unique_modifiers = Array[ExtResource("2_rcfgs")]([SubResource("Resource_q1rhe"), SubResource("Resource_ih02e")])

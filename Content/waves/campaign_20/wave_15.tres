@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_ydgy0"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_n61dc"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_8fvrq"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_6ol5k"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_bfghr"]
+[ext_resource type="Resource" path="res://Content/bosses/ymir_giant.tres" id="6_si7aw"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="7_flsck"]
+
+[sub_resource type="Resource" id="Resource_t0dbw"]
+script = ExtResource("4_6ol5k")
+use_layered_defense = true
+armor_shell = 1200.0
+affixes = Array[StringName]([&"regen"])
+clz_name = "orc_wave_15"
+model_path = ExtResource("3_8fvrq")
+title = "西方兽人军团"
+defense_element_type = 3
+unit_move_type = 1
+armor_amount = 40.0
+magic_resistance = 0.22
+money_reward = 9
+max_health = 3600.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_j555d"]
+script = ExtResource("1_ydgy0")
+enemy_res_name = "orc_wave_15"
+enemy_resource = SubResource("Resource_t0dbw")
+spawn_interval = 0.75
+enemy_amount = 30
+
+[sub_resource type="Resource" id="Resource_p7uou"]
+script = ExtResource("4_6ol5k")
+use_layered_defense = true
+armor_shell = 1920.0
+population_weight = 2
+affixes = Array[StringName]([&"regen"])
+clz_name = "orc_elite_w15"
+model_path = ExtResource("3_8fvrq")
+title = "西方兽人精锐"
+defense_element_type = 3
+unit_move_type = 1
+armor_amount = 60.0
+magic_resistance = 0.22
+money_reward = 27
+max_health = 7920.000000000001
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_rb1lg"]
+script = ExtResource("1_ydgy0")
+enemy_res_name = "orc_elite_w15"
+enemy_resource = SubResource("Resource_p7uou")
+spawn_start_delay = 1.5
+spawn_interval = 2.25
+enemy_amount = 2
+
+[sub_resource type="Resource" id="Resource_pyu6i"]
+script = ExtResource("1_ydgy0")
+enemy_res_name = "ymir_giant"
+enemy_resource = ExtResource("6_si7aw")
+spawn_start_delay = 2.0
+spawn_interval = 1.0
+enemy_amount = 1
+
+[resource]
+script = ExtResource("7_flsck")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w15"
+enemy_spawner_resource = Array[ExtResource("1_ydgy0")]([SubResource("Resource_j555d"), SubResource("Resource_rb1lg"), SubResource("Resource_pyu6i")])

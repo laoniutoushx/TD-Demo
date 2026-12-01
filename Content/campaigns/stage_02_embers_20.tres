@@ -1,0 +1,54 @@
+[gd_resource type="Resource" script_class="CampaignDefinition" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="1_ptdpo"]
+[ext_resource type="Resource" path="res://Content/bosses/skullcrusher.tres" id="2_p1rnx"]
+[ext_resource type="Resource" path="res://Content/bosses/thor_avatar.tres" id="3_5mubu"]
+[ext_resource type="Resource" path="res://Content/bosses/ymir_giant.tres" id="4_ytrsx"]
+[ext_resource type="Resource" path="res://Content/bosses/odin_projection.tres" id="5_7bct3"]
+[ext_resource type="Script" path="res://System/combat/campaign_definition.gd" id="6_x34a6"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="7_5hliq"]
+[ext_resource type="Resource" path="res://Content/towers/zhu_xian_crossbow.tres" id="8_tx63q"]
+[ext_resource type="Resource" path="res://Content/towers/jiu_xiao_thunder.tres" id="9_3506v"]
+[ext_resource type="Resource" path="res://Content/towers/zhen_yue_cannon.tres" id="10_cxgkv"]
+[ext_resource type="Resource" path="res://Content/towers/nan_ming_furnace.tres" id="11_7ia3w"]
+[ext_resource type="Resource" path="res://Content/towers/xuan_ming_array.tres" id="12_ltbyn"]
+[ext_resource type="Resource" path="res://Content/towers/tai_ji_stele.tres" id="13_bqtre"]
+[ext_resource type="Resource" path="res://Content/towers/ba_gua_aura.tres" id="14_6j4f7"]
+[ext_resource type="Resource" path="res://Content/towers/ju_bao_shrine.tres" id="15_wlohr"]
+[ext_resource type="Resource" path="res://Content/towers/hun_yuan_magic.tres" id="16_totu4"]
+[ext_resource type="Resource" path="res://Content/towers/shen_jiang_general.tres" id="17_565mq"]
+[ext_resource type="Resource" path="res://Content/towers/you_ming_lich.tres" id="18_ygd6c"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="19_7ax7u"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_01.tres" id="20_se0x0"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_02.tres" id="21_sexnn"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_03.tres" id="22_oa2wb"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_04.tres" id="23_kuusp"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_05.tres" id="24_u4sap"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_06.tres" id="25_d1vmm"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_07.tres" id="26_n0sxi"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_08.tres" id="27_7si16"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_09.tres" id="28_yhagx"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_10.tres" id="29_lf7l2"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_11.tres" id="30_m1prq"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_12.tres" id="31_u377h"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_13.tres" id="32_ybl58"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_14.tres" id="33_tng2n"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_15.tres" id="34_iuyff"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_16.tres" id="35_xgke0"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_17.tres" id="36_ykttr"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_18.tres" id="37_8mqq3"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_19.tres" id="38_axhwp"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_02/wave_20.tres" id="39_k4rro"]
+
+[resource]
+script = ExtResource("6_x34a6")
+campaign_id = &"stage_02_embers_20"
+title = "守卫世界树 · 第二关：神域余烬（20波）"
+stage_id = 2
+max_population = 45
+grace_seconds = 4.5
+first_clear_achievement_id = "stage_2_clear"
+first_clear_achievement_title = "第二关·余烬长明"
+towers = Array[ExtResource("7_5hliq")]([ExtResource("8_tx63q"), ExtResource("9_3506v"), ExtResource("10_cxgkv"), ExtResource("11_7ia3w"), ExtResource("12_ltbyn"), ExtResource("13_bqtre"), ExtResource("14_6j4f7"), ExtResource("15_wlohr"), ExtResource("16_totu4"), ExtResource("17_565mq"), ExtResource("18_ygd6c")])
+bosses = Array[ExtResource("1_ptdpo")]([ExtResource("2_p1rnx"), ExtResource("3_5mubu"), ExtResource("4_ytrsx"), ExtResource("5_7bct3")])
+waves = Array[ExtResource("19_7ax7u")]([ExtResource("20_se0x0"), ExtResource("21_sexnn"), ExtResource("22_oa2wb"), ExtResource("23_kuusp"), ExtResource("24_u4sap"), ExtResource("25_d1vmm"), ExtResource("26_n0sxi"), ExtResource("27_7si16"), ExtResource("28_yhagx"), ExtResource("29_lf7l2"), ExtResource("30_m1prq"), ExtResource("31_u377h"), ExtResource("32_ybl58"), ExtResource("33_tng2n"), ExtResource("34_iuyff"), ExtResource("35_xgke0"), ExtResource("36_ykttr"), ExtResource("37_8mqq3"), ExtResource("38_axhwp"), ExtResource("39_k4rro")])

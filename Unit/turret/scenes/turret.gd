@@ -10,6 +10,8 @@ class_name Turret extends BaseUnit
 
 
 
+const TowerEvolutionServiceScript = preload("res://System/combat/tower_evolution_service.gd")
+
 var enemies: Dictionary = {}
 var current_enemy
 var fire_poses_map: Dictionary = {}
@@ -58,6 +60,86 @@ func _ready() -> void:
 	hud.init_hud_bar(self)
 	call_deferred("_register_screen_hud")
 	get_animation_controller().set_locomotion_intent(0.0, 0.0, false, true)
+	if not logical_death.is_connected(_on_self_logical_death):
+		logical_death.connect(_on_self_logical_death, CONNECT_ONE_SHOT)
+
+
+func _on_self_logical_death(_unit: BaseUnit) -> void:
+	_release_magic_form_leases()
+
+
+func _exit_tree() -> void:
+	_release_magic_form_leases()
+
+
+func _release_magic_form_leases() -> void:
+	if _magic_form_leases.is_empty():
+		return
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	if attr_svc != null:
+		for l in _magic_form_leases:
+			if l != null and l.is_valid():
+				attr_svc.release(l)
+	_magic_form_leases.clear()
+
+
+func request_star_up() -> bool:
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	var pc: Variant = SOS.main.player_controller if is_instance_valid(SOS.main) else null
+	return TowerEvolutionServiceScript.request_evolve_star(self, pc, attr_svc)
+
+
+func request_branch_element(new_attack_element: int) -> bool:
+	return TowerEvolutionServiceScript.branch_attack_element(self, new_attack_element)
+
+
+func request_devour(fodder: BaseUnit) -> bool:
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	return TowerEvolutionServiceScript.devour_support_tower(self, fodder, attr_svc)
+
+
+func request_fuse(partner: BaseUnit, recipe_id: StringName) -> bool:
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	return TowerEvolutionServiceScript.request_fuse_recipe(self, partner, recipe_id, attr_svc)
+
+
+var _magic_form_leases: Array = []
+
+func _find_magic_form_definition(form_id: StringName) -> Resource:
+	if clazz == null:
+		return null
+	var forms: Variant = clazz.get(&"magic_forms")
+	if not (forms is Array):
+		return null
+	for entry in forms:
+		if entry is Resource and StringName(str(entry.get(&"form_id"))) == form_id:
+			return entry as Resource
+	return null
+
+
+func switch_magic_form(form_id: StringName) -> bool:
+	if not is_alive() or clazz == null or runtime == null:
+		return false
+	var form_def: Resource = _find_magic_form_definition(form_id)
+	if form_def == null:
+		return false
+	var min_star: int = int(form_def.get(&"min_star_level")) if form_def.get(&"min_star_level") != null else 2
+	if runtime.star_level < min_star:
+		return false
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	if attr_svc == null:
+		return false
+	_release_magic_form_leases()
+	set_meta(&"magic_form_id", form_id)
+	attack_element_type = int(form_def.get(&"attack_element_type"))
+	var mods: Variant = form_def.get(&"stat_modifiers")
+	if mods is Array:
+		for mod in mods:
+			if mod is AttributeModifierDef:
+				var lease := attr_svc.acquire_modifier(self, mod.attribute, mod.op, mod.value, &"magic_form")
+				if lease.is_valid():
+					_magic_form_leases.append(lease)
+	return true
 	
 
 

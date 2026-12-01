@@ -1,0 +1,72 @@
+[gd_resource type="Resource" script_class="TowerFusionRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_h67vl"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_i8t5k"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_gyeqp"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_pd31x"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_kmagl"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_7ioda"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_lq7pn"]
+[ext_resource type="Script" path="res://System/combat/effects/dispel_group_effect.gd" id="8_x386f"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="9_qpuq5"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="10_ha6xt"]
+[ext_resource type="Script" path="res://System/combat/tower_fusion_recipe.gd" id="11_idc53"]
+
+[sub_resource type="Resource" id="Resource_j7i44"]
+script = ExtResource("7_lq7pn")
+damage_multiplier = 0.25
+shielded_damage_multiplier = 0.65
+shell_multiplier = 2.0
+attack_element_override = 6
+hit_role = &"fused_dawn"
+force_skill_source = true
+is_secondary = true
+
+[sub_resource type="Resource" id="Resource_4cvcr"]
+script = ExtResource("8_x386f")
+group_ids = Array[StringName]([&"shield", &"regen"])
+
+[sub_resource type="Resource" id="Resource_lpxu4"]
+script = ExtResource("9_qpuq5")
+buff_id = &"dawn_regen_dispel"
+group_id = &"regen_dispel"
+duration = 4.0
+status_meta_flag = &"regen_dispelled"
+
+[sub_resource type="Resource" id="Resource_8xrl0"]
+script = ExtResource("10_ha6xt")
+buff_definition = SubResource("Resource_lpxu4")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_g2cdm"]
+script = ExtResource("4_pd31x")
+rule_id = &"fused_rule_dawn_judgment"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_7ioda")]([SubResource("Resource_j7i44"), SubResource("Resource_4cvcr"), SubResource("Resource_8xrl0")])
+
+[sub_resource type="Resource" id="Resource_2x8u7"]
+script = ExtResource("2_i8t5k")
+bundle_id = &"fused_dawn_judgment"
+trigger_rules = Array[ExtResource("4_pd31x")]([SubResource("Resource_g2cdm")])
+
+[sub_resource type="Resource" id="Resource_nucsh"]
+script = ExtResource("3_gyeqp")
+attribute = &"shell_damage_mult"
+op = 0
+value = 1.5
+
+[sub_resource type="Resource" id="Resource_3cjde"]
+script = ExtResource("3_gyeqp")
+attribute = &"damage_dealt_mult"
+op = 0
+value = 0.25
+
+[resource]
+script = ExtResource("11_idc53")
+recipe_id = &"guangming_dawn"
+title = "光明破晓塔"
+ability_id = &"dawn_judgment"
+required_tower_types = Array[String](["zhen_yue_cannon", "jiu_xiao_thunder", "Cannon_1", "thunder_test_tower"])
+result_attack_element = 6
+stat_modifiers = Array[ExtResource("3_gyeqp")]([SubResource("Resource_nucsh"), SubResource("Resource_3cjde")])
+ability_bundle = SubResource("Resource_2x8u7")

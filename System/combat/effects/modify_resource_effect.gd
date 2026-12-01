@@ -18,6 +18,11 @@ class _ModifyResourceRuntime extends EffectRuntime:
 		_def = p_def
 
 	func start(ctx: ExecutionContext) -> void:
+		var bctx: Variant = ctx.params.get(&"battle_context")
+		if _def.feathers_delta != 0 and bctx != null and bctx.has_method(&"grant_feathers"):
+			bctx.call(&"grant_feathers", _def.feathers_delta)
+			if _def.tree_life_delta == 0 and _def.embers_delta == 0.0 and _def.voucher_tower_id == &"":
+				return
 		var loop := Engine.get_main_loop()
 		if not (loop is SceneTree):
 			return
@@ -26,7 +31,7 @@ class _ModifyResourceRuntime extends EffectRuntime:
 			return
 		var main_node: Object = sos.get(&"main")
 
-		if _def.feathers_delta != 0:
+		if _def.feathers_delta != 0 and (bctx == null or not bctx.has_method(&"grant_feathers")):
 			var player: Object = main_node.get(&"player_controller")
 			if is_instance_valid(player) and player.has_method(&"set_money"):
 				player.call(&"set_money", self, maxi(0, int(player.get(&"money")) + _def.feathers_delta))

@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="SynergyDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/synergy_definition.gd" id="1_8rmil"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_mdbbc"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="3_8qbvv"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_uik53"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="5_ps1vc"]
+
+[sub_resource type="Resource" id="Resource_s8y7w"]
+script = ExtResource("4_uik53")
+attribute = &"bounce_times"
+op = 0
+
+[sub_resource type="Resource" id="Resource_fmtow"]
+script = ExtResource("3_8qbvv")
+stat_modifiers = Array[ExtResource("4_uik53")]([SubResource("Resource_s8y7w")])
+
+[resource]
+script = ExtResource("1_8rmil")
+synergy_id = &"leizhenzi_resonance"
+required_tag = &"thunder"
+apply_to_all_allies = true
+tiers = Array[Dictionary]([{
+"bundle": SubResource("Resource_fmtow"),
+"required_count": 3
+}])
+global_stat_deltas = {
+&"bounce_damage_retention": 0.17
+}

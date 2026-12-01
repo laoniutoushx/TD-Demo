@@ -7,6 +7,11 @@ var _definitions: Dictionary = {}       # synergy_id -> SynergyDefinition
 var _active_tiers: Dictionary = {}      # synergy_id -> int (-1 = inactive)
 var _active_scopes: Dictionary = {}     # synergy_id -> Array[CombatTypes.LeaseScope]
 var _count_bonuses: Dictionary = {}     # synergy_id -> int (from SYNERGY_BOOST cards)
+var _external_counts: Dictionary = {}   # tag -> int (e.g. pantheon blessings taken)
+
+
+func set_external_count(tag: StringName, count: int) -> void:
+	_external_counts[tag] = count
 
 
 func register_definition(def: SynergyDefinition) -> void:
@@ -42,7 +47,7 @@ func recompute(ally_units: Array, apply_bundle_fn: Callable) -> void:
 				unique_types[type_key] = true
 
 		var base_count: int = unique_types.size() if def.count_unique_types else matching_units.size()
-		var total_count: int = base_count + int(_count_bonuses.get(sid, 0))
+		var total_count: int = base_count + int(_count_bonuses.get(sid, 0)) + int(_external_counts.get(def.required_tag, 0))
 		var best_tier: int = -1
 		var best_req: int = -1
 		for idx in def.tiers.size():

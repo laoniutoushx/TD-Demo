@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
 
-uniform vec4 edge_white : source_color = vec4(1.42, 1.82, 2.55, 1.0);
-uniform vec4 cyan_mid : source_color = vec4(0.24, 0.88, 2.25, 1.0);
-uniform vec4 violet_tail : source_color = vec4(0.58, 0.22, 2.15, 0.92);
+uniform vec4 edge_white : source_color = vec4(1.08, 1.48, 2.15, 1.0);
+uniform vec4 cyan_mid : source_color = vec4(0.20, 0.78, 2.05, 1.0);
+uniform vec4 violet_tail : source_color = vec4(0.68, 0.20, 2.25, 0.92);
 uniform float opacity : hint_range(0.0, 1.0) = 1.0;
 
 float hash21(vec2 p) {
@@ -24,22 +24,24 @@ float noise2d(vec2 p) {
 }
 
 void fragment() {
-	// UV.x = across crescent width (0..1, 0.5 center), UV.y = 0 at leading sharp edge -> 1 at trailing tail
-	float edge_core = exp(-UV.y * 8.5);
-	float mid_band = exp(-UV.y * 2.6);
-	float side_fade = smoothstep(0.0, 0.14, UV.x) * smoothstep(1.0, 0.86, UV.x);
-	float tail_fade = smoothstep(1.0, 0.55, UV.y);
+	// UV.x = across crescent width (0..1), UV.y = 0 at leading razor tusk arc -> 1 at trailing wind tail
+	float edge_razor = exp(-UV.y * 13.5);
+	float cyan_band = exp(-abs(UV.y - 0.14) / 0.12) * 0.95;
+	float violet_body = exp(-UV.y * 2.2) * smoothstep(0.02, 0.22, UV.y);
+	float side_fade = smoothstep(0.0, 0.10, UV.x) * smoothstep(1.0, 0.90, UV.x);
+	float tail_fade = smoothstep(1.0, 0.52, UV.y);
 
-	// High-speed wind/energy flow lines streaming back from the crescent edge
-	float n = noise2d(vec2(UV.x * 14.0, UV.y * 5.0 - TIME * 11.0));
-	float streaks = pow(n, 1.8) * mid_band;
+	// Crisp aerodynamic wind/energy flow streamlines streaming backward from the crescent blade
+	float n1 = noise2d(vec2(UV.x * 16.0, UV.y * 6.5 - TIME * 15.0));
+	float n2 = noise2d(vec2(UV.x * 28.0 + 3.1, UV.y * 10.0 - TIME * 22.0));
+	float streamlines = pow(n1 * 0.65 + n2 * 0.55, 2.6) * exp(-UV.y * 1.4) * 1.35;
 
-	vec3 col = violet_tail.rgb * (mid_band * 0.72 + streaks * 1.05);
-	col += cyan_mid.rgb * (edge_core * 0.9 + streaks * 0.65);
-	col += edge_white.rgb * (edge_core * edge_core * 1.15);
+	vec3 col = violet_tail.rgb * (violet_body * 0.92 + streamlines * 1.15);
+	col += cyan_mid.rgb * (cyan_band * 0.95 + edge_razor * 0.72 + streamlines * 0.75);
+	col += edge_white.rgb * (edge_razor * 1.05 + edge_razor * edge_razor * 0.45);
 	col *= side_fade * tail_fade * opacity;
 
-	float alpha = clamp((edge_core + mid_band * 0.62 + streaks * 0.55) * side_fade * tail_fade * opacity, 0.0, 0.95);
+	float alpha = clamp((edge_razor * 0.96 + cyan_band * 0.65 + violet_body * 0.52 + streamlines * 0.65) * side_fade * tail_fade * opacity, 0.0, 0.94);
 	if (alpha < 0.008) {
 		discard;
 	}

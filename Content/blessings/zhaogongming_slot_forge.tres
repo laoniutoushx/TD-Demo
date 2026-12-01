@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_n63u6"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_j5edk"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_vxrfi"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_8h6ld"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_3rie6"]
+
+[sub_resource type="Resource" id="Resource_f1nup"]
+script = ExtResource("2_j5edk")
+bundle_id = &"blessing_zhaogongming_slot_forge"
+unlock_all_item_slots = true
+
+[resource]
+script = ExtResource("5_3rie6")
+card_id = &"zhaogongming_slot_forge"
+title = "玄坛开锋·全槽"
+desc = "选择一座友方防御塔，立即解锁其全部可用装备栏。"
+card_scope = 1
+unique_per_run = false
+bundle = SubResource("Resource_f1nup")
+pantheon = &"wealth"
+rarity = 2
+max_stacks = 3

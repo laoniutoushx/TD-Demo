@@ -239,6 +239,18 @@ func switch_cursor(cousor: Constants.CURSOR_STATUS) -> void:
 # 选中单位		
 # TODO click select && frame select (click select trigger when show circle, but unit will move out to candidate， how to stop it）
 func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_selected_player_status: PLAYER_STATUS) -> void:
+	if unit_map.size() == 1:
+		var single: Variant = unit_map.values()[0]
+		if is_instance_valid(single) and single is Node and (single as Node).is_in_group("warehouse_towers"):
+			var active_lvl: Node = SOS.main.level_controller._cur_scene if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
+			if is_instance_valid(active_lvl) and active_lvl.get(&"forge_overlay") != null:
+				active_lvl.forge_overlay.open_forge()
+			return
+	for key in unit_map.keys().duplicate():
+		var u: Variant = unit_map[key]
+		if is_instance_valid(u) and u is Node and (u as Node).is_in_group("warehouse_towers"):
+			unit_map.erase(key)
+
 	# remove last selected units
 	for unit in PlayerSelect.units():
 		if is_instance_valid(unit) and !unit_map.keys().has(unit.get_instance_id()) and unit.has_method('hide_selected_circle'):
@@ -290,6 +302,11 @@ func refresh_selection_items(item_map: Dictionary, mouse_pos: Vector3, on_select
 
 # 单位进入时，监听右键事件（攻击）与鼠标移动（Hover 轮廓高亮）
 func _unhandled_input(event):
+	var active_lvl: Node = SOS.main.level_controller._cur_scene if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
+	var transfer_ctrl: Variant = active_lvl.get(&"item_transfer_controller") if is_instance_valid(active_lvl) else null
+	if is_instance_valid(transfer_ctrl) and transfer_ctrl.is_transferring():
+		if transfer_ctrl.handle_transfer_input(event):
+			return
 	if event is InputEventMouseMotion:
 		update_hover_state(event.position)
 		if is_instance_valid(skill_scope_indicator) and skill_scope_indicator.visible:

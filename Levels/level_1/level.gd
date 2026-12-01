@@ -1,260 +1,189 @@
 class_name Level extends Node3D
 
-
 @onready var ui: Node = $UI
 @onready var action_bar: ActionBar = $ActionBar
 @onready var builder: Turret = %JingweiBuilder
 # Compatibility for existing level checks and review tools.
 @onready var gdbot: Turret = builder
-
 @onready var turret_manager: TurretManager = $TurretManager
-
 @onready var wave_manager: WaveManager = $WaveManager
 
-
-
 const BattleContext = preload("res://System/combat/battle_context.gd")
-const DraftOverlayScript = preload("res://System/combat/draft_overlay.gd")
+const PantheonCatalogScript = preload("res://System/combat/pantheon_blessing_catalog.gd")
+const PopulationHudScript = preload("res://Components/hud/population_hud.gd")
+const TurretEvolutionHudScript = preload("res://Components/hud/turret_evolution_hud.gd")
+const PlayerBuildOverviewHudScript = preload("res://Components/hud/player_build_overview_hud.gd")
+const WarehouseTowerScript = preload("res://Unit/turret/scenes/warehouse_tower.gd")
+const ItemTransferControllerScript = preload("res://Components/hud/item_transfer_controller.gd")
+const CampaignSessionCoordinatorScript = preload("res://System/combat/campaign_session_coordinator.gd")
+const PrototypeSandboxBootstrapScript = preload("res://Levels/level_1/prototype_sandbox_bootstrap.gd")
+
+@export var enable_pantheon_blessings: bool = false
 var combat_context: BattleContext
-var draft_overlay: Control
+var draft_overlay: Control = null
+var population_hud: Control = null
+var forge_overlay: Control = null
+var evolution_bar: HBoxContainer = null
+var material_picker: PanelContainer = null
+var campaign_start_wave_button: Button = null
+var _evolution_hud: Control = null
+var build_overview_hud: Control = null
+var warehouse_tower: Node3D = null
+var item_transfer_controller: Node = null
+var _campaign_coordinator: Node = null
 var _extra_builders: Array[Node] = []
+var _picker_candidates: Array[Turret]:
+	get:
+		return _evolution_hud.get(&"_picker_candidates") if is_instance_valid(_evolution_hud) else []
 
 
 func _enter_tree() -> void:
-    combat_context = BattleContext.new(SOS.main.level_controller.session_id)
+	combat_context = BattleContext.new(SOS.main.level_controller.session_id)
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
+		enable_pantheon_blessings = true
+	if enable_pantheon_blessings:
+		PantheonCatalogScript.install_into(combat_context)
+		combat_context.blessing_draft_requested.connect(_on_blessing_draft_requested)
+
+
+func _on_blessing_draft_requested(kind: StringName, pick_count: int, min_rarity: int) -> void:
+	if is_instance_valid(_campaign_coordinator):
+		_campaign_coordinator.on_blessing_draft_requested(kind, pick_count, min_rarity)
 
 
 func _physics_process(delta: float) -> void:
-    if combat_context == null or not SOS.main.level_controller.battle_active:
-        return
-    combat_context.advance(delta, SystemUtil.skill_system.combat_ticker, SystemUtil.buff_system.buff_service)
+	if combat_context == null or not SOS.main.level_controller.battle_active:
+		return
+	combat_context.advance(delta, SystemUtil.skill_system.combat_ticker, SystemUtil.buff_system.buff_service)
 
 
 func _exit_tree() -> void:
-    if combat_context != null:
-        combat_context.clear()
+	if combat_context != null:
+		combat_context.clear()
 
 
 func _ready() -> void:
-    var health_layer := CanvasLayer.new()
-    health_layer.layer = 0
-    add_child(health_layer)
-    var health_bars := Control.new()
-    health_bars.set_script(preload("res://Components/health_bar/screen_health_bars.gd"))
-    health_layer.add_child(health_bars)
-    SOS.main.apply_graphics(self)
-    SignalBus.bgm_volume_changed.connect(self._on_bgm_volume_changed)
-    combat_context.register_unit(builder)
-    var initial_builder_tower := get_node_or_null("InitialBuilderTower") as BaseUnit
-    if is_instance_valid(initial_builder_tower):
-        combat_context.register_unit(initial_builder_tower)
-    if wave_manager.manual_waves:
-        var prototype_ui_layer := CanvasLayer.new()
-        prototype_ui_layer.layer = 12
-        add_child(prototype_ui_layer)
-        var start_wave := Button.new()
-        start_wave.text = "开始第 1 波"
-        start_wave.custom_minimum_size = Vector2(156.0, 40.0)
-        start_wave.add_to_group("blocks_world_input")
-        prototype_ui_layer.add_child(start_wave)
-        start_wave.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-        start_wave.offset_left = -180.0
-        start_wave.offset_right = -24.0
-        start_wave.offset_top = 110.0
-        start_wave.pressed.connect(func() -> void:
-            start_wave.disabled = true
-            wave_manager.start_next_wave()
-        )
-        wave_manager.preparation_started.connect(func(index: int) -> void:
-            start_wave.text = "开始第 %d 波" % index
-            start_wave.disabled = false
-            if index in [3, 5] and draft_overlay.open_draft(self, 3):
-                start_wave.disabled = true
-        )
-        _setup_sandbox_draft_and_synergies()
-        draft_overlay = DraftOverlayScript.new()
-        prototype_ui_layer.add_child(draft_overlay)
-        draft_overlay.draft_closed.connect(func() -> void:
-            start_wave.disabled = not wave_manager.ready_for_wave
-        )
-        _add_prototype_tower_controls(prototype_ui_layer)
-        if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-            SOS.main.message_bar.set_message("准备期：请先布塔，点击右上角【开始第 1 波】手动出怪")
-    $BGMPlayer.bus = "Music"
-    $BGMPlayer.volume_db = 0.0
+	var health_layer := CanvasLayer.new()
+	health_layer.layer = 0
+	add_child(health_layer)
+	var health_bars := Control.new()
+	health_bars.set_script(preload("res://Components/health_bar/screen_health_bars.gd"))
+	health_layer.add_child(health_bars)
+
+	SOS.main.apply_graphics(self)
+	SignalBus.bgm_volume_changed.connect(self._on_bgm_volume_changed)
+
+	# Inject domain service ports into BattleContext so combat rules stay decoupled from scene tree globals.
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+		combat_context.set_economy_port(SOS.main.player_controller)
+	if is_instance_valid(wave_manager):
+		combat_context.set_population_port(wave_manager.population_service)
+	if is_instance_valid(SystemUtil.buff_system):
+		combat_context.set_buff_service(SystemUtil.buff_system.buff_service)
+
+	combat_context.register_unit(builder)
+	var initial_builder_tower := get_node_or_null("InitialBuilderTower") as BaseUnit
+	if is_instance_valid(initial_builder_tower):
+		combat_context.register_unit(initial_builder_tower)
+
+	var modal_layer := CanvasLayer.new()
+	modal_layer.layer = 30
+	add_child(modal_layer)
+
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active and is_instance_valid(wave_manager):
+		_campaign_coordinator = CampaignSessionCoordinatorScript.new()
+		_campaign_coordinator.name = "CampaignSessionCoordinator"
+		add_child(_campaign_coordinator)
+		var active_campaign_id: StringName = SOS.main.level_controller.current_campaign_id
+		_campaign_coordinator.setup_campaign(self, modal_layer, active_campaign_id)
+		draft_overlay = _campaign_coordinator.draft_overlay
+		campaign_start_wave_button = _campaign_coordinator.start_wave_button
+
+	if is_instance_valid(wave_manager) and wave_manager.use_population_cap_mode:
+		combat_context.global_stats[&"armor_min_damage_ratio"] = 0.15
+		population_hud = PopulationHudScript.new()
+		health_layer.add_child(population_hud)
+		population_hud.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		population_hud.offset_left = 176.0
+		population_hud.offset_top = 12.0
+		population_hud.bind_service(wave_manager.population_service)
+
+	_evolution_hud = TurretEvolutionHudScript.new()
+	_evolution_hud.name = "TurretEvolutionHud"
+	modal_layer.add_child(_evolution_hud)
+	_evolution_hud.setup(self, modal_layer)
+	forge_overlay = _evolution_hud.forge_overlay
+	evolution_bar = _evolution_hud.evolution_bar
+
+	build_overview_hud = PlayerBuildOverviewHudScript.new()
+	build_overview_hud.name = "PlayerBuildOverviewHud"
+	modal_layer.add_child(build_overview_hud)
+	build_overview_hud.setup(self, modal_layer)
+
+	warehouse_tower = WarehouseTowerScript.new()
+	warehouse_tower.name = "WarehouseTower"
+	add_child(warehouse_tower)
+	warehouse_tower.global_position = Vector3(5.0, 0.165, 0.0)
+
+	item_transfer_controller = ItemTransferControllerScript.new()
+	item_transfer_controller.name = "ItemTransferController"
+	add_child(item_transfer_controller)
+	item_transfer_controller.setup(self, modal_layer)
+
+	if wave_manager.manual_waves and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.prototype_active:
+		draft_overlay = PrototypeSandboxBootstrapScript.setup_prototype_mode(self)
+
+	$BGMPlayer.bus = "Music"
+	$BGMPlayer.volume_db = 0.0
 
 
-func _on_bgm_volume_changed(value: float) -> void:
-    $BGMPlayer.volume_db = 0.0
-
-
-func _add_prototype_tower_controls(layer: CanvasLayer) -> void:
-    var controls := HBoxContainer.new()
-    layer.add_child(controls)
-    controls.position = Vector2(16.0, 110.0)
-    var actions: Array[Callable] = [
-        turret_manager.upgrade_prototype_tower,
-        turret_manager.sell_prototype_tower,
-        turret_manager.toggle_prototype_gear,
-    ]
-    var labels := ["升级 · 90 羽灵", "出售", "装卸连射机括"]
-    for index in actions.size():
-        var button := Button.new()
-        button.text = labels[index]
-        button.add_to_group("blocks_world_input")
-        controls.add_child(button)
-        button.pressed.connect(_run_prototype_tower_action.bind(actions[index]))
-    if "--combat-sandbox-tools" in OS.get_cmdline_user_args():
-        var draft_btn := Button.new()
-        draft_btn.text = "战术抽卡 (3选1)"
-        draft_btn.add_to_group("blocks_world_input")
-        controls.add_child(draft_btn)
-        draft_btn.pressed.connect(func() -> void:
-            if is_instance_valid(draft_overlay):
-                draft_overlay.open_draft(self, 3)
-        )
-        var spawn_mgr_btn := Button.new()
-        spawn_mgr_btn.text = "增派测试管理人"
-        spawn_mgr_btn.add_to_group("blocks_world_input")
-        controls.add_child(spawn_mgr_btn)
-        spawn_mgr_btn.pressed.connect(spawn_extra_builder)
+func _on_bgm_volume_changed(_value: float) -> void:
+	$BGMPlayer.volume_db = 0.0
 
 
 func spawn_extra_builder() -> BaseUnit:
-    var extra: BaseUnit = (load("res://Unit/player/jingwei/jingwei_builder.tscn") as PackedScene).instantiate() as BaseUnit
-    add_child(extra)
-    var offset := Vector3(2.5 * float(_extra_builders.size() + 1), 0.0, 0.0)
-    extra.global_position = builder.global_position + offset
-    _extra_builders.append(extra)
-    if combat_context != null:
-        combat_context.register_unit(extra)
-    if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-        SOS.main.message_bar.set_message("已增派测试管理人 #%d" % _extra_builders.size())
-    return extra
+	var extra: BaseUnit = (load("res://Unit/player/jingwei/jingwei_builder.tscn") as PackedScene).instantiate() as BaseUnit
+	add_child(extra)
+	var offset := Vector3(2.5 * float(_extra_builders.size() + 1), 0.0, 0.0)
+	extra.global_position = builder.global_position + offset
+	_extra_builders.append(extra)
+	if combat_context != null:
+		combat_context.register_unit(extra)
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
+		SOS.main.message_bar.set_message("已增派测试管理人 #%d" % _extra_builders.size())
+	return extra
 
 
-func _setup_sandbox_draft_and_synergies() -> void:
-    if combat_context == null:
-        return
-    var syn_bundle := ModifierBundle.new()
-    syn_bundle.bundle_id = &"syn_rapid_t1"
-    var syn_mod := AttributeModifierDef.new()
-    syn_mod.attribute = &"attack_rate"
-    syn_mod.op = CombatTypes.ModOp.PERCENT_ADD
-    syn_mod.value = 0.2
-    syn_bundle.stat_modifiers.assign([syn_mod])
-    var syn_def := SynergyDefinition.new()
-    syn_def.synergy_id = &"rapid_fire"
-    syn_def.title = "连射协同"
-    syn_def.required_tag = &"rapid"
-    syn_def.count_unique_types = false
-    syn_def.tiers = [{"required_count": 2, "bundle": syn_bundle}]
-    combat_context.synergies.register_definition(syn_def)
-
-    var card_tower := TacticalCardDefinition.new()
-    card_tower.card_id = &"sandbox_unlock_fox"
-    card_tower.title = "解锁灵狐战法塔"
-    card_tower.desc = "赋予当前管理人建造灵狐战法塔的能力。"
-    card_tower.card_scope = TacticalCardDefinition.CardScope.GRANT_TOWER
-    card_tower.grant_tower_resource = load("res://Unit/turret/resources/Fox_Mega.tres")
-
-    var card_syn := TacticalCardDefinition.new()
-    card_syn.card_id = &"sandbox_rapid_emblem"
-    card_syn.title = "连射羁绊徽章"
-    card_syn.desc = "「连射协同」羁绊计数 +1（满 2 激活全队攻速 +20%）。"
-    card_syn.card_scope = TacticalCardDefinition.CardScope.SYNERGY_BOOST
-    card_syn.synergy_id = &"rapid_fire"
-    card_syn.synergy_count_delta = 1
-
-    var eq_bundle := ModifierBundle.new()
-    eq_bundle.bundle_id = &"sandbox_gear_overclock"
-    var eq_mod := AttributeModifierDef.new()
-    eq_mod.attribute = &"attack_rate"
-    eq_mod.op = CombatTypes.ModOp.PERCENT_ADD
-    eq_mod.value = 0.25
-    eq_bundle.stat_modifiers.assign([eq_mod])
-    var card_eq := TacticalCardDefinition.new()
-    card_eq.card_id = &"sandbox_gear_overclock"
-    card_eq.title = "超频机括"
-    card_eq.desc = "为选中塔装配一件装备：攻速 +25%（不限总件数）。"
-    card_eq.card_scope = TacticalCardDefinition.CardScope.EQUIPMENT
-    card_eq.bundle = eq_bundle
-
-    var unit_bundle := ModifierBundle.new()
-    unit_bundle.bundle_id = &"sandbox_unit_amplify"
-    var unit_mod := AttributeModifierDef.new()
-    unit_mod.attribute = &"damage_dealt_mult"
-    unit_mod.op = CombatTypes.ModOp.PERCENT_ADD
-    unit_mod.value = 0.3
-    unit_bundle.stat_modifiers.assign([unit_mod])
-    var card_unit := TacticalCardDefinition.new()
-    card_unit.card_id = &"sandbox_unit_amplify"
-    card_unit.title = "核心增幅"
-    card_unit.desc = "指定一座己方塔最终伤害 +30%。"
-    card_unit.card_scope = TacticalCardDefinition.CardScope.TARGET_UNIT
-    card_unit.bundle = unit_bundle
-
-    var bounty_eff := ModifyResourceEffect.new()
-    bounty_eff.feathers_delta = 10
-    var bounty_rule := TriggerRuleDefinition.new()
-    bounty_rule.rule_id = &"sandbox_shell_bounty"
-    bounty_rule.event_name = &"on_shell_broken"
-    bounty_rule.scope = TriggerRuleDefinition.RuleScope.GLOBAL
-    bounty_rule.max_triggers_per_wave = 1
-    bounty_rule.effects.assign([bounty_eff])
-    var bounty_bundle := ModifierBundle.new()
-    bounty_bundle.bundle_id = &"sandbox_shell_bounty"
-    bounty_bundle.trigger_rules.assign([bounty_rule])
-    var card_bounty := TacticalCardDefinition.new()
-    card_bounty.card_id = &"sandbox_shell_bounty"
-    card_bounty.title = "断甲赏令"
-    card_bounty.desc = "每波首次击破护壳时，立即获得 10 羽灵。"
-    card_bounty.card_scope = TacticalCardDefinition.CardScope.GLOBAL_RULE
-    card_bounty.bundle = bounty_bundle
-
-    var type_bundle := ModifierBundle.new()
-    type_bundle.bundle_id = &"repeater_calibration"
-    var type_modifier := AttributeModifierDef.new()
-    type_modifier.attribute = &"attack_value"
-    type_modifier.op = CombatTypes.ModOp.PERCENT_ADD
-    type_modifier.value = 0.15
-    type_bundle.stat_modifiers.assign([type_modifier])
-    var type_card := TacticalCardDefinition.new()
-    type_card.card_id = &"repeater_calibration"
-    type_card.title = "弩台校准"
-    type_card.desc = "现有及后续速射弩台的攻击力提高 15%。"
-    type_card.card_scope = TacticalCardDefinition.CardScope.TOWER_TYPE
-    type_card.affected_tower_type = &"prototype_repeater"
-    type_card.bundle = type_bundle
-    var command_card := TacticalCardDefinition.new()
-    command_card.card_id = &"fox_command"
-    command_card.title = "灵狐龙卷"
-    command_card.desc = "为精卫解锁灵狐龙卷技能。"
-    command_card.card_scope = TacticalCardDefinition.CardScope.COMMAND_SKILL
-    command_card.grant_skill_meta = load("res://System/skill_system/resources/damage/tornado_fox.tres")
-    combat_context.draft.fallback_feathers = 45
-    combat_context.draft.register_cards([card_tower, card_syn, card_eq, card_unit, card_bounty, type_card, command_card])
+# Thin compatibility forwarders for tests and external callers.
+func _trigger_selected_star_up() -> bool:
+	return is_instance_valid(_evolution_hud) and _evolution_hud.trigger_star_up()
 
 
-func _run_prototype_tower_action(action: Callable) -> void:
-    var selection := PlayerController.PlayerSelect.unit_map()
-    if selection.size() != 1:
-        SOS.main.message_bar.set_message("请先选中一座己方防御塔")
-        return
-    var tower := selection.values()[0] as Turret
-    if action.call(tower):
-        if action == turret_manager.upgrade_prototype_tower:
-            SOS.main.message_bar.set_message("升级成功：基础攻击 +30%")
-        elif action == turret_manager.sell_prototype_tower:
-            SOS.main.message_bar.set_message("已出售防御塔并返还 50% 羽灵")
-        elif action == turret_manager.toggle_prototype_gear:
-            SOS.main.message_bar.set_message("已切换连射机括装配状态")
-        return
-    if action == turret_manager.upgrade_prototype_tower and is_instance_valid(tower):
-        if tower.has_meta(&"prototype_upgraded"):
-            SOS.main.message_bar.set_message("该防御塔已达上限（仅可升级一次）")
-            return
-        if SOS.main.player_controller.money < 90:
-            SOS.main.message_bar.set_message("羽灵不足：升级需要 90 羽灵")
-            return
-    SOS.main.message_bar.set_message("请选择一座可执行此操作的己方塔")
+func _trigger_selected_branch() -> bool:
+	return is_instance_valid(_evolution_hud) and _evolution_hud.trigger_branch()
+
+
+func _trigger_selected_switch_form() -> bool:
+	return is_instance_valid(_evolution_hud) and _evolution_hud.trigger_switch_form()
+
+
+func _trigger_selected_sell() -> bool:
+	return is_instance_valid(_evolution_hud) and _evolution_hud.trigger_sell()
+
+
+func _trigger_selected_devour() -> bool:
+	var ok: bool = is_instance_valid(_evolution_hud) and bool(_evolution_hud.call(&"trigger_devour"))
+	if is_instance_valid(_evolution_hud):
+		material_picker = _evolution_hud.get(&"material_picker") as PanelContainer
+	return ok
+
+
+func _trigger_selected_fuse() -> bool:
+	var ok: bool = is_instance_valid(_evolution_hud) and bool(_evolution_hud.call(&"trigger_fuse"))
+	if is_instance_valid(_evolution_hud):
+		material_picker = _evolution_hud.get(&"material_picker") as PanelContainer
+	return ok
+
+
+func confirm_material_picker(candidate_idx: int = -1, recipe_id: StringName = &"") -> bool:
+	return is_instance_valid(_evolution_hud) and _evolution_hud.confirm_material_picker(candidate_idx, recipe_id)

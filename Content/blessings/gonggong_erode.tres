@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_lpeaj"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_x6qhn"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_q6sxb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_8oe8m"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_2d30a"]
+
+[sub_resource type="Resource" id="Resource_vrx7n"]
+script = ExtResource("2_x6qhn")
+
+[resource]
+script = ExtResource("5_2d30a")
+card_id = &"gonggong_erode"
+title = "共工·弱水侵蚀"
+desc = "减速状态下的目标每秒被剥离物理护甲。"
+unique_per_run = false
+bundle = SubResource("Resource_vrx7n")
+pantheon = &"frost"
+rarity = 1
+max_stacks = 2
+global_stat_deltas = {
+&"slow_armor_erode": 3.5
+}

@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_tfeii"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_t1wrn"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_nxcdv"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_7ag5w"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_msq1a"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_v6dcd"]
+
+[sub_resource type="Resource" id="Resource_0h0ak"]
+script = ExtResource("4_7ag5w")
+clz_name = "orc_wave_01"
+model_path = ExtResource("3_nxcdv")
+title = "西方兽人军团"
+unit_move_type = 1
+money_reward = 5
+max_health = 80.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_7slsc"]
+script = ExtResource("1_tfeii")
+enemy_res_name = "orc_wave_01"
+enemy_resource = SubResource("Resource_0h0ak")
+spawn_interval = 1.0
+enemy_amount = 14
+
+[resource]
+script = ExtResource("6_v6dcd")
+start_delay = 1.0
+next_wave_delay = 4.0
+level_code = "campaign_w01"
+enemy_spawner_resource = Array[ExtResource("1_tfeii")]([SubResource("Resource_7slsc")])

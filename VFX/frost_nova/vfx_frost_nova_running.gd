@@ -109,39 +109,44 @@ func _build_spike_clusters() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 918273
 
-	# 1. Central jagged ice crystal burst around primary target (14 angled spikes)
-	for i in range(14):
+	# 1. Dramatic central glacial crystal prison cluster erupting around primary target (18 tall multi-tiered spires!)
+	for i in range(18):
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.material_override = _crystal_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var ang := (float(i) / 14.0) * TAU + rng.randf_range(-0.18, 0.18)
-		var dist := rng.randf_range(0.35, 1.45)
+		var ang := (float(i) / 18.0) * TAU + rng.randf_range(-0.15, 0.15)
+		var is_tall := (i % 2 == 0)
+		var dist := rng.randf_range(1.15, 2.35) if is_tall else rng.randf_range(0.65, 1.55)
 		mi.position = Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
-		var tilt := rng.randf_range(0.28, 0.72)
+		var tilt := rng.randf_range(0.24, 0.58) if is_tall else rng.randf_range(0.42, 0.78)
 		mi.rotation = Vector3(0.0, -ang, 0.0)
 		mi.rotate_object_local(Vector3.FORWARD, -tilt)
-		var w := rng.randf_range(1.05, 1.75)
-		var h := rng.randf_range(2.2, 4.4)
+		var w := rng.randf_range(1.25, 2.05) if is_tall else rng.randf_range(0.85, 1.45)
+		var h := rng.randf_range(3.0, 4.9) if is_tall else rng.randf_range(1.7, 2.9)
 		mi.scale = Vector3(w, h, w)
 		center_spikes.add_child(mi)
 
-	# 2. Outer perimeter ice spike ring (18 crystals erupting along the frost wave rim)
-	for j in range(18):
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = _crystal_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var ang := (float(j) / 18.0) * TAU + rng.randf_range(-0.12, 0.12)
-		mi.set_meta(&"ring_dir", Vector3(cos(ang), 0.0, sin(ang)))
-		mi.position = Vector3(cos(ang), 0.0, sin(ang))
-		var tilt := rng.randf_range(0.28, 0.56)
-		mi.rotation = Vector3(0.0, -ang, 0.0)
-		mi.rotate_object_local(Vector3.FORWARD, -tilt)
-		var w := rng.randf_range(0.72, 1.25)
-		var h := rng.randf_range(1.75, 3.35)
-		mi.scale = Vector3(w, h, w)
-		ring_spikes.add_child(mi)
+	# 2. Organic clustered perimeter glacial outcrops (10 multi-shard clusters along shattered frost rim!)
+	for c in range(10):
+		var base_ang := (float(c) / 10.0) * TAU + rng.randf_range(-0.14, 0.14)
+		for sub in range(3):
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.material_override = _crystal_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var ang := base_ang + (float(sub) - 1.0) * rng.randf_range(0.08, 0.14)
+			var r_jitter := rng.randf_range(0.86, 1.04)
+			mi.set_meta(&"ring_dir", Vector3(cos(ang), 0.0, sin(ang)) * r_jitter)
+			mi.position = Vector3(cos(ang), 0.0, sin(ang))
+			var is_main := (sub == 1)
+			var tilt := rng.randf_range(0.22, 0.48) if is_main else rng.randf_range(0.45, 0.78)
+			mi.rotation = Vector3(0.0, -ang, 0.0)
+			mi.rotate_object_local(Vector3.FORWARD, -tilt)
+			var w := rng.randf_range(1.05, 1.65) if is_main else rng.randf_range(0.55, 1.05)
+			var h := rng.randf_range(2.2, 3.6) if is_main else rng.randf_range(1.0, 2.0)
+			mi.scale = Vector3(w, h, w)
+			ring_spikes.add_child(mi)
 
 
 func _position_ring_spikes(radius: float, height_mult: float) -> void:

@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_e68ho"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_gjemy"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_888rx"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/endurance_aura.tres" id="5_7jkli"]
+
+[resource]
+script = ExtResource("3_gjemy")
+targeting_mode = 0
+shell_damage_multiplier = 1.0
+tower_tier = 1
+archetype = &""
+max_instance_count = 1
+unlocked_by_default = true
+stage_names = Array[String](["凡器·聚灵台", "灵宝·八卦聚灵台", "仙器·周天星斗台", "神器·紫微聚灵坛"])
+can_branch_element_at_star2 = false
+magic_forms = Array[Resource]([])
+wave_clear_gold_base = 0
+wave_clear_gold_per_star = 0
+initial_item_slots = 0
+max_item_slots = 2
+slot_unlock_stars = Array[int]([3])
+clz_name = "ba_gua_aura"
+model_path = ExtResource("2_e68ho")
+title = "八卦聚灵台"
+icon_path = "res://Asserts/Images/icon/turret/teletoper.png"
+attack_element_type = 2
+money_cost = 55.0
+turn_speed = 10.0
+attack_speed = 0.9
+attack_range = 18.0
+attack_value = 8.0
+strength_range = Vector2(2, 4)
+agility_range = Vector2(7, 11)
+spirit_range = Vector2(10, 15)
+constitution_range = Vector2(9, 13)
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+skill_metas = Array[ExtResource("4_888rx")]([ExtResource("5_7jkli")])

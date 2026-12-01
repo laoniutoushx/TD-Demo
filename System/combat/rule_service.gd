@@ -12,8 +12,13 @@ var _hit_counts: Dictionary = {}       # counter_key -> int
 var _cooldowns: Dictionary = {}        # counter_key -> float
 var _custom_actions: Dictionary = {}   # lease_id -> Callable (optional test/script hook)
 var presentation_port: PresentationPort = null
+var _battle_context_ref: WeakRef = null
 var _active_sustained: Array[Dictionary] = []  # [{runtime: EffectRuntime, elapsed: float, max_duration: float}]
 var _active_rule_cues: Array[Dictionary] = []  # [{handle: Dictionary, remaining: float}]
+
+
+func set_battle_context(ctx: Object) -> void:
+	_battle_context_ref = weakref(ctx) if is_instance_valid(ctx) else null
 
 
 func register_rule(
@@ -210,6 +215,9 @@ func _execute_entry(lid: int, ckey: String, def: TriggerRuleDefinition, owner: O
 	var exec_ctx: ExecutionContext = null
 	if not def.effects.is_empty() or not def.cues.is_empty():
 		exec_ctx = ExecutionContext.from_event_payload(payload, exec_source, exec_target)
+		var bctx: Object = _battle_context_ref.get_ref() if _battle_context_ref != null else null
+		if is_instance_valid(bctx):
+			exec_ctx.params[&"battle_context"] = bctx
 
 	if not def.cues.is_empty() and presentation_port != null:
 		for cue in def.cues:

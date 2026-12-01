@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="EnemyResource" format=3]
+[gd_resource type="Resource" script_class="EnemyResource" format=3 uid="uid://ecxrulklx3vj"]
 
 [ext_resource type="Script" uid="uid://di7jhxb20hgok" path="res://System/item_system/domain/item_resource.gd" id="1_item"]
 [ext_resource type="PackedScene" uid="uid://cru16mbhnwx85" path="res://Unit/turret/scenes/turret.tscn" id="2_model"]
@@ -85,5 +85,4 @@ anim_walk = null
 anim_idle = null
 anim_death = "death"
 anim_release = null
-item_metas = Array[ExtResource("1_item")]([])
 skill_metas = Array[ExtResource("4_skill")]([ExtResource("9_plasma"), ExtResource("10_eye"), ExtResource("11_bolt"), ExtResource("12_wrath"), SubResource("Resource_recovery")])

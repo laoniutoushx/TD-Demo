@@ -1,0 +1,78 @@
+[gd_resource type="Resource" script_class="TowerFusionRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_bn5j3"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_5e7wv"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_tfwly"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_q32gj"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_gn7ei"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_81yfm"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_g13ce"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_g0ktp"]
+[ext_resource type="Script" path="res://System/combat/tower_fusion_recipe.gd" id="9_mqone"]
+
+[sub_resource type="Resource" id="Resource_caunq"]
+script = ExtResource("7_g13ce")
+buff_id = &"void_shackle_stun"
+group_id = &"void_shackle_stun"
+controls = Array[StringName]([&"CanMove"])
+duration = 0.6
+
+[sub_resource type="Resource" id="Resource_3g35b"]
+script = ExtResource("8_g0ktp")
+buff_definition = SubResource("Resource_caunq")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_8olpk"]
+script = ExtResource("3_tfwly")
+value = 0.65
+
+[sub_resource type="Resource" id="Resource_jdpdp"]
+script = ExtResource("7_g13ce")
+buff_id = &"void_shackle_slow"
+group_id = &"void_shackle_slow"
+modifiers = Array[ExtResource("3_tfwly")]([SubResource("Resource_8olpk")])
+duration = 2.5
+
+[sub_resource type="Resource" id="Resource_ntamd"]
+script = ExtResource("8_g0ktp")
+buff_definition = SubResource("Resource_jdpdp")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_2r1e3"]
+script = ExtResource("4_q32gj")
+rule_id = &"fused_rule_void_shackle"
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_81yfm")]([SubResource("Resource_3g35b"), SubResource("Resource_ntamd")])
+
+[sub_resource type="Resource" id="Resource_bt7qs"]
+script = ExtResource("2_5e7wv")
+bundle_id = &"fused_void_shackle"
+trigger_rules = Array[ExtResource("4_q32gj")]([SubResource("Resource_2r1e3")])
+
+[sub_resource type="Resource" id="Resource_u7crn"]
+script = ExtResource("3_tfwly")
+attribute = &"damage_dealt_mult"
+op = 0
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_fsf40"]
+script = ExtResource("3_tfwly")
+attribute = &"attack_rate"
+op = 1
+value = 0.35
+
+[sub_resource type="Resource" id="Resource_lu5d2"]
+script = ExtResource("3_tfwly")
+attribute = &"crit_chance"
+op = 0
+value = 0.15
+
+[resource]
+script = ExtResource("9_mqone")
+recipe_id = &"anhei_prison"
+title = "暗黑狱锁塔"
+ability_id = &"void_shackle"
+required_tower_types = Array[String](["xuan_ming_array", "tai_ji_stele", "teleporter_1", "queen"])
+result_attack_element = 3
+stat_modifiers = Array[ExtResource("3_tfwly")]([SubResource("Resource_u7crn"), SubResource("Resource_fsf40"), SubResource("Resource_lu5d2")])
+ability_bundle = SubResource("Resource_bt7qs")

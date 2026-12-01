@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_38s7g"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_7yucy"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_57dgp"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_26utv"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_ao4lc"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_5sy8y"]
+
+[sub_resource type="Resource" id="Resource_rsr5h"]
+script = ExtResource("4_26utv")
+use_layered_defense = true
+armor_shell = 1800.0
+affixes = Array[StringName]([&"swift", &"armored"])
+clz_name = "ember_orc_w16"
+model_path = ExtResource("3_57dgp")
+title = "余烬兽人军团"
+defense_element_type = 1
+unit_move_type = 1
+armor_amount = 47.0
+magic_resistance = 0.22
+money_reward = 10
+max_health = 5750.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_urigr"]
+script = ExtResource("1_38s7g")
+enemy_res_name = "ember_orc_w16"
+enemy_resource = SubResource("Resource_rsr5h")
+spawn_interval = 0.44
+enemy_amount = 56
+
+[sub_resource type="Resource" id="Resource_c8k7v"]
+script = ExtResource("4_26utv")
+use_layered_defense = true
+armor_shell = 2880.0
+population_weight = 2
+affixes = Array[StringName]([&"swift", &"armored"])
+clz_name = "ember_orc_w16"
+model_path = ExtResource("3_57dgp")
+title = "余烬兽人军团"
+defense_element_type = 1
+unit_move_type = 1
+armor_amount = 68.6
+magic_resistance = 0.22
+money_reward = 30
+max_health = 12650.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_nv8e5"]
+script = ExtResource("1_38s7g")
+enemy_res_name = "ember_orc_w16"
+enemy_resource = SubResource("Resource_c8k7v")
+spawn_start_delay = 1.5
+spawn_interval = 1.32
+enemy_amount = 7
+
+[resource]
+script = ExtResource("6_5sy8y")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign2_w16"
+enemy_spawner_resource = Array[ExtResource("1_38s7g")]([SubResource("Resource_urigr"), SubResource("Resource_nv8e5")])

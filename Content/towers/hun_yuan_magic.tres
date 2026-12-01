@@ -1,0 +1,98 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="Script" path="res://System/combat/tower_form_definition.gd" id="2_7mqr0"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_0nyr1"]
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="4_s2lqy"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="5_cm52g"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="6_soh80"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunder_chain.tres" id="7_826im"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/fire_rain.tres" id="8_umfea"]
+
+[sub_resource type="Resource" id="Resource_yu8wp"]
+script = ExtResource("3_0nyr1")
+attribute = &"bounce_times"
+op = 0
+value = 2.0
+
+[sub_resource type="Resource" id="Resource_j11a2"]
+script = ExtResource("2_7mqr0")
+form_id = &"thunder_chain"
+title = "九霄雷链形态"
+attack_element_type = 6
+stat_modifiers = Array[ExtResource("3_0nyr1")]([SubResource("Resource_yu8wp")])
+
+[sub_resource type="Resource" id="Resource_enwln"]
+script = ExtResource("3_0nyr1")
+attribute = &"splash_radius"
+op = 0
+value = 3.0
+
+[sub_resource type="Resource" id="Resource_04wi6"]
+script = ExtResource("3_0nyr1")
+attribute = &"damage_dealt_mult"
+op = 0
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_f607t"]
+script = ExtResource("2_7mqr0")
+form_id = &"meteor_fire"
+title = "陨星离火形态"
+attack_element_type = 4
+stat_modifiers = Array[ExtResource("3_0nyr1")]([SubResource("Resource_enwln"), SubResource("Resource_04wi6")])
+
+[sub_resource type="Resource" id="Resource_siv5h"]
+script = ExtResource("3_0nyr1")
+attribute = &"crit_chance"
+op = 0
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_fbl7u"]
+script = ExtResource("3_0nyr1")
+attribute = &"attack_rate"
+op = 1
+value = 0.35
+
+[sub_resource type="Resource" id="Resource_flmcc"]
+script = ExtResource("2_7mqr0")
+form_id = &"dart_crit"
+title = "飞镖破甲形态"
+attack_element_type = 1
+stat_modifiers = Array[ExtResource("3_0nyr1")]([SubResource("Resource_siv5h"), SubResource("Resource_fbl7u")])
+
+[resource]
+script = ExtResource("5_cm52g")
+targeting_mode = 0
+shell_damage_multiplier = 1.2
+tower_tier = 0
+archetype = &""
+max_instance_count = 0
+unlocked_by_default = false
+stage_names = Array[String](["凡器·幻法台", "灵宝·三才法坛", "仙器·混元幻法台", "神器·太初万象坛"])
+can_branch_element_at_star2 = true
+magic_forms = Array[Resource]([SubResource("Resource_j11a2"), SubResource("Resource_f607t"), SubResource("Resource_flmcc")])
+wave_clear_gold_base = 0
+wave_clear_gold_per_star = 0
+initial_item_slots = 1
+max_item_slots = 3
+slot_unlock_stars = Array[int]([2, 3])
+clz_name = "hun_yuan_magic"
+model_path = ExtResource("4_s2lqy")
+title = "混元幻法台"
+icon_path = "res://Asserts/Images/icon/turret/fox_mega.png"
+attack_element_type = 6
+money_cost = 95.0
+turn_speed = 10.0
+attack_speed = 1.05
+attack_range = 18.0
+bounce_times = 3
+attack_value = 32.0
+agility_range = Vector2(9, 14)
+spirit_range = Vector2(11, 16)
+constitution_range = Vector2(4, 8)
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+skill_metas = Array[ExtResource("6_soh80")]([ExtResource("7_826im"), ExtResource("8_umfea")])

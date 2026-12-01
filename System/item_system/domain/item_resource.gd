@@ -1,5 +1,7 @@
 class_name ItemResource extends Resource
 
+const UUIDUtil = preload("res://Scripts/utils/uuid.gd")
+
 # Class Template
 
 
@@ -11,7 +13,7 @@ enum NATURE_STR{
 
 # basic properity
 @export_group("Item Meta Steup")
-@export var id: String = UUID.v4()
+@export var id: String = UUIDUtil.v4()
 @export var code: String
 @export var sort: int
 
@@ -69,3 +71,12 @@ enum ITEM_RELEASE_TYPE{
 # item buff config
 @export var item_buff_config: Array[BuffResource] = []
 @export var modifier_bundle: ModifierBundle = null
+
+@export_group("Six-Tier & Growth Equipment")
+@export_enum("WHITE", "GREEN", "BLUE", "RED", "PURPLE", "ORANGE") var rarity_tier: int = 0
+@export var random_affixes: Dictionary = {}
+@export var is_growth_equip: bool = false
+@export var equip_max_level: int = 10
+@export var stat_per_level: Dictionary = {}
+@export var guaranteed_crit_interval: int = 0
+@export var unique_modifiers: Array[AttributeModifierDef] = []

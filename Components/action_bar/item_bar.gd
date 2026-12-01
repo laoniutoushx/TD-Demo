@@ -10,6 +10,22 @@ func _ready() -> void:
 		SignalBus.unit_item_added.connect(_on_unit_item_added)
 	if not SignalBus.unit_item_removed.is_connected(_on_unit_item_removed):
 		SignalBus.unit_item_removed.connect(_on_unit_item_removed)
+	if not SignalBus.unit_item_slots_changed.is_connected(_on_unit_item_slots_changed):
+		SignalBus.unit_item_slots_changed.connect(_on_unit_item_slots_changed)
+
+
+func _on_unit_item_slots_changed(unit: BaseUnit) -> void:
+	if not is_instance_valid(_action_bar) or not is_instance_valid(_action_bar.active_unit) or unit != _action_bar.active_unit:
+		return
+	for slot in _slots:
+		if is_instance_valid(slot) and _action_bar.has_method(&"deregister_active"):
+			_action_bar.deregister_active(slot.active_callback)
+	for child in _item_bar.get_children():
+		child.queue_free()
+	_slots.clear()
+	_slot_num = 0
+	_slot_fill_num = 0
+	setup_for_unit({unit.get_instance_id(): unit})
 
 
 func _on_unit_item_added(unit: BaseUnit, item: Item) -> void:
@@ -26,6 +42,11 @@ func _on_unit_item_removed(unit: BaseUnit, item: Item) -> void:
 # 装配 skill 时，需要检查 skill 状态，当 skill 处于 release 状态时，需要处理 progress_bar  等信息
 func setup_for_unit(unit_map: Dictionary):
 	var unit: BaseUnit = unit_map.values()[0]
+	var unlocked := 3
+	var max_slots := 3
+	if is_instance_valid(unit) and unit.get(&"runtime") != null:
+		unlocked = unit.runtime.get_unlocked_item_slots()
+		max_slots = unit.runtime.get_max_item_slots()
 	var item_map: Dictionary = unit.item_map
 	if item_map != null and item_map.keys().size() > 0:
 		for code in item_map.keys():
@@ -35,10 +56,24 @@ func setup_for_unit(unit_map: Dictionary):
 				item.slot = _slot
 				_bind_mapping_key(_slot, _slot_num)
 
-	# 如果 _slot_num < 3 ，剩余槽位创建 item_slot_empty 占位槽，保持 UI 布局一致
+	# 如果 _slot_num < 3 ，剩余槽位创建 item_slot_empty 占位槽，区分已解锁 / 未解锁 / 无槽位
 	while _slot_num < 3:
+		var slot_idx: int = int(_slot_num)
 		var _slot = super.add_element(UUID.v4(), _item_bar, func(a1, a2): pass, _action_bar.item_slot_empty)
-		CommonUtil.debug_log([_slots])
+		if is_instance_valid(_slot):
+			if slot_idx < unlocked:
+				_slot.modulate = Color(1, 1, 1, 1)
+				_slot.tooltip_text = "空装备槽"
+			elif slot_idx < max_slots:
+				_slot.modulate = Color(0.55, 0.55, 0.62, 0.78)
+				_slot.tooltip_text = "未解锁装备槽（升星或赐福解锁）"
+				if _slot.get(&"short_cut") is Label:
+					(_slot.get(&"short_cut") as Label).text = "锁"
+			else:
+				_slot.modulate = Color(0.32, 0.32, 0.36, 0.45)
+				_slot.tooltip_text = "该单位无此装备槽"
+				if _slot.get(&"short_cut") is Label:
+					(_slot.get(&"short_cut") as Label).text = "—"
 		_slot_num += 1
 
 

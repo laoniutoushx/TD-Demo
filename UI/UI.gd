@@ -21,6 +21,9 @@ func _ready() -> void:
 	# 初始化
 	_on_money_changed(null, SOS.main.player_controller.money)
 	_on_wood_changed(null, SOS.main.player_controller.wood)
+	var initial_waves: Variant = get_tree().get_meta(Constants.WAVE_RESOURCE, [])
+	if initial_waves is Array and not (initial_waves as Array).is_empty():
+		set_wave_overview(0, (initial_waves as Array).size())
 
 
 	if is_instance_valid(%WavePanel):
@@ -31,6 +34,12 @@ func _ready() -> void:
 
 	
 	pass
+
+
+func set_wave_overview(current_wave: int, total_waves: int) -> void:
+	var wave_label: Label = %WaveLabel
+	if is_instance_valid(wave_label):
+		wave_label.text = "Wave: %d/%d" % [maxi(0, current_wave), maxi(1, total_waves)]
 
 
 func ui_toggle():

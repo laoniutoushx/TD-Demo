@@ -2,6 +2,7 @@ class_name TreasureChest extends Node3D
 
 
 @export var drop_item: DropItem
+@export var item_resource: ItemResource = null
 
 
 # hud 显示高度（固定值）

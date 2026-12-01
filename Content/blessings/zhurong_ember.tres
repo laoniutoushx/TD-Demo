@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_8mtsl"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_oao7r"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_j7r30"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_mjikv"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_lgiqi"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_k6pwt"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="7_tgm2h"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_kuswm"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="9_p7ovu"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="10_nfqkd"]
+
+[sub_resource type="Resource" id="Resource_42rlc"]
+script = ExtResource("7_tgm2h")
+damage_multiplier = 0.0
+flat_bonus = 12.0
+apply_source_modifiers = false
+
+[sub_resource type="Resource" id="Resource_tykag"]
+script = ExtResource("8_kuswm")
+buff_id = &"burn"
+group_id = &"burn"
+duration = 4.0
+period = 1.0
+stacking = 2
+max_stacks = 10
+periodic_effects = Array[Resource]([SubResource("Resource_42rlc")])
+
+[sub_resource type="Resource" id="Resource_g4kyr"]
+script = ExtResource("9_p7ovu")
+buff_definition = SubResource("Resource_tykag")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="Resource_h57qw"]
+script = ExtResource("4_mjikv")
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_k6pwt")]([SubResource("Resource_g4kyr")])
+
+[sub_resource type="Resource" id="Resource_3uixb"]
+script = ExtResource("2_oao7r")
+trigger_rules = Array[ExtResource("4_mjikv")]([SubResource("Resource_h57qw")])
+
+[resource]
+script = ExtResource("10_nfqkd")
+card_id = &"zhurong_ember"
+title = "祝融·余烬附魔"
+desc = "普攻命中附加灼烧（SKILL伤害无视物理护甲）。"
+unique_per_run = false
+bundle = SubResource("Resource_3uixb")
+pantheon = &"flame"
+max_stacks = 3

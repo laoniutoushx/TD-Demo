@@ -38,9 +38,9 @@ orientation = 1
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_wave"]
 render_priority = 2
 shader = ExtResource("3_wave")
-shader_parameter/snow_core_color = Color(1.05, 1.52, 2.02, 1)
-shader_parameter/ice_blue_color = Color(0.16, 0.58, 1.55, 1)
-shader_parameter/deep_frost_color = Color(0.05, 0.22, 0.92, 0.8)
+shader_parameter/snow_core_color = Color(1.38, 1.82, 2.25, 1)
+shader_parameter/ice_blue_color = Color(0.22, 0.78, 1.75, 1)
+shader_parameter/deep_frost_color = Color(0.05, 0.2, 0.58, 0.9)
 shader_parameter/wave_progress = 0.0
 shader_parameter/frost_persist = 0.0
 shader_parameter/opacity = 1.0
@@ -72,8 +72,8 @@ initial_velocity_max = 2.2
 angular_velocity_min = -90.0
 angular_velocity_max = 90.0
 gravity = Vector3(0, -1.2, 0)
-scale_min = 0.22
-scale_max = 0.58
+scale_min = 0.42
+scale_max = 0.92
 alpha_curve = SubResource("CurveTexture_a")
 turbulence_enabled = true
 turbulence_noise_strength = 0.8
@@ -83,7 +83,7 @@ transparency = 1
 blend_mode = 1
 shading_mode = 0
 vertex_color_use_as_albedo = true
-albedo_color = Color(0.95, 1.55, 2.35, 0.92)
+albedo_color = Color(1.05, 1.65, 2.35, 0.96)
 albedo_texture = ExtResource("5_snow")
 billboard_mode = 3
 billboard_keep_scale = true
@@ -93,7 +93,7 @@ particles_anim_loop = false
 
 [sub_resource type="QuadMesh" id="QuadMesh_snow"]
 material = SubResource("StandardMaterial3D_snow")
-size = Vector2(0.45, 0.45)
+size = Vector2(0.58, 0.58)
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_shards"]
 direction = Vector3(0, 1, 0)

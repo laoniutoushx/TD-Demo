@@ -58,6 +58,31 @@ var item_script_instance: Variant
 # Buff（实例化后的buff列表）
 var buff_map: Dictionary = {}
 var _bundle_scope: CombatTypes.LeaseScope = null
+var _affix_leases: Array[CombatTypes.Lease] = []
+
+var rarity_tier: int = 0
+var random_affixes: Dictionary = {}
+var is_growth_equip: bool = false
+var equip_level: int = 1
+var equip_exp: float = 0.0
+var equip_max_level: int = 10
+var stat_per_level: Dictionary = {}
+var refine_level: int = 0
+var guaranteed_crit_interval: int = 0
+
+
+func grant_equip_exp(amount: float, base_req: float = 80.0, exp_growth: float = 1.30) -> int:
+	if not is_growth_equip or amount <= 0.0 or equip_level >= equip_max_level:
+		return 0
+	equip_exp += amount
+	var gained := 0
+	var req := base_req * pow(exp_growth, equip_level - 1)
+	while equip_exp >= req and equip_level < equip_max_level:
+		equip_exp -= req
+		equip_level += 1
+		gained += 1
+		req = base_req * pow(exp_growth, equip_level - 1)
+	return gained
 
 
 

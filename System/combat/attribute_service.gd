@@ -20,7 +20,10 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"attack_num": &"base_attack_num",
 	&"pierce_count": &"base_pierce_count",
 	&"bounce_times": &"base_bounce_times",
+	&"bounce_distance": &"base_bounce_distance",
 	&"cooldown_scale": &"base_cooldown_scale",
+	&"boss_dmg": &"base_boss_dmg",
+	&"armor_pen": &"base_armor_pen",
 }
 
 const ATTRIBUTE_CLAMP_MAP: Dictionary = {
@@ -41,6 +44,8 @@ const ATTRIBUTE_CLAMP_MAP: Dictionary = {
 	&"pierce_count": Vector2(0.0, 6.0),
 	&"bounce_times": Vector2(0.0, 10.0),
 	&"cooldown_scale": Vector2(0.25, 3.0),
+	&"boss_dmg": Vector2(0.0, 3.0),
+	&"armor_pen": Vector2(0.0, 0.85),
 }
 
 const INT_ATTRIBUTES: Dictionary = {

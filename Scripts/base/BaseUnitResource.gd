@@ -24,6 +24,8 @@ enum ELEMENT_PHASE_STR{
 
 # define unit element phase（五行）
 @export_flags("WOOD", "FIRE", "EARCH", "METAL", "WATER") var element_phase: int = 0
+@export_enum("NORMAL", "METAL", "WOOD", "WATER", "FIRE", "EARTH", "DIVINE") var attack_element_type: int = 0
+@export_enum("NORMAL", "METAL", "WOOD", "WATER", "FIRE", "EARTH", "HERO") var defense_element_type: int = 0
 # define how unit move on mesh ground（移动方式）
 @export_flags("WALK", "FLYING", "SWIM") var unit_move_type: int = 0
 # define unit category（单位类型）
@@ -66,11 +68,21 @@ enum ELEMENT_PHASE_STR{
 @export var attack_range : float
 @export var attack_num : int = 1
 @export var bounce_times: int = 0	# 弹射次数
-@export var bounce_distance: int = 20	# 弹射距离
+@export var bounce_distance: float = 20.0	# 弹射距离
 @export var bounce_decay_factor: float = 0.3	# 衰减因子
 
 @export var attack_value: float	# 伤害值
 @export var unit_growth_factor: float = 0.0     # 单位成长率
+@export var strength_range := Vector2(5.0, 9.0)
+@export var agility_range := Vector2(5.0, 9.0)
+@export var spirit_range := Vector2(5.0, 9.0)
+@export var constitution_range := Vector2(5.0, 9.0)
+@export var growth_rate_ranges: Dictionary = {
+	"str": Vector2(1.0, 1.8),
+	"agi": Vector2(1.0, 1.8),
+	"spi": Vector2(1.0, 1.8),
+	"con": Vector2(1.0, 1.8),
+}
 @export var projectile_speed: float = 100.0		# 弹道速率
 
 @export var health_recove_rate_factor: float = 0.0		# 生命值恢复速率

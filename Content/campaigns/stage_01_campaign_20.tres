@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="CampaignDefinition" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="1_4qe2v"]
+[ext_resource type="Resource" path="res://Content/bosses/skullcrusher.tres" id="2_npotq"]
+[ext_resource type="Resource" path="res://Content/bosses/thor_avatar.tres" id="3_uh1li"]
+[ext_resource type="Resource" path="res://Content/bosses/ymir_giant.tres" id="4_1qtxv"]
+[ext_resource type="Resource" path="res://Content/bosses/odin_projection.tres" id="5_evpc2"]
+[ext_resource type="Script" path="res://System/combat/campaign_definition.gd" id="6_yy3ek"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="7_hsq6u"]
+[ext_resource type="Resource" path="res://Content/towers/zhu_xian_crossbow.tres" id="8_rly6w"]
+[ext_resource type="Resource" path="res://Content/towers/jiu_xiao_thunder.tres" id="9_vdtsg"]
+[ext_resource type="Resource" path="res://Content/towers/zhen_yue_cannon.tres" id="10_4jq4l"]
+[ext_resource type="Resource" path="res://Content/towers/nan_ming_furnace.tres" id="11_lv78q"]
+[ext_resource type="Resource" path="res://Content/towers/xuan_ming_array.tres" id="12_2t6kd"]
+[ext_resource type="Resource" path="res://Content/towers/tai_ji_stele.tres" id="13_158go"]
+[ext_resource type="Resource" path="res://Content/towers/ba_gua_aura.tres" id="14_50gal"]
+[ext_resource type="Resource" path="res://Content/towers/ju_bao_shrine.tres" id="15_tc6fb"]
+[ext_resource type="Resource" path="res://Content/towers/hun_yuan_magic.tres" id="16_dutwx"]
+[ext_resource type="Resource" path="res://Content/towers/shen_jiang_general.tres" id="17_rx65e"]
+[ext_resource type="Resource" path="res://Content/towers/you_ming_lich.tres" id="18_oo35b"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="19_23rbv"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_01.tres" id="20_3qpf0"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_02.tres" id="21_w0t0x"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_03.tres" id="22_ry20b"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_04.tres" id="23_7b0t2"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_05.tres" id="24_h32j2"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_06.tres" id="25_vbcf2"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_07.tres" id="26_wa414"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_08.tres" id="27_yci4n"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_09.tres" id="28_yrw5u"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_10.tres" id="29_17tox"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_11.tres" id="30_4bqxp"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_12.tres" id="31_scqin"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_13.tres" id="32_m8l5d"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_14.tres" id="33_87crc"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_15.tres" id="34_an4cr"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_16.tres" id="35_coavw"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_17.tres" id="36_rfh1n"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_18.tres" id="37_lfr8w"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_19.tres" id="38_kl6ij"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_20.tres" id="39_t1gl0"]
+
+[resource]
+script = ExtResource("6_yy3ek")
+campaign_id = &"stage_01_campaign_20"
+title = "守卫世界树 · 第一关（20波战役）"
+unlock_stage_ids = Array[int]([2])
+first_clear_unlock_towers = Array[StringName]([&"hun_yuan_magic", &"shen_jiang_general", &"you_ming_lich"])
+first_clear_achievement_id = "stage_1_clear"
+first_clear_achievement_title = "第一关·世界树守护者"
+towers = Array[ExtResource("7_hsq6u")]([ExtResource("8_rly6w"), ExtResource("9_vdtsg"), ExtResource("10_4jq4l"), ExtResource("11_lv78q"), ExtResource("12_2t6kd"), ExtResource("13_158go"), ExtResource("14_50gal"), ExtResource("15_tc6fb"), ExtResource("16_dutwx"), ExtResource("17_rx65e"), ExtResource("18_oo35b")])
+bosses = Array[ExtResource("1_4qe2v")]([ExtResource("2_npotq"), ExtResource("3_uh1li"), ExtResource("4_1qtxv"), ExtResource("5_evpc2")])
+waves = Array[ExtResource("19_23rbv")]([ExtResource("20_3qpf0"), ExtResource("21_w0t0x"), ExtResource("22_ry20b"), ExtResource("23_7b0t2"), ExtResource("24_h32j2"), ExtResource("25_vbcf2"), ExtResource("26_wa414"), ExtResource("27_yci4n"), ExtResource("28_yrw5u"), ExtResource("29_17tox"), ExtResource("30_4bqxp"), ExtResource("31_scqin"), ExtResource("32_m8l5d"), ExtResource("33_87crc"), ExtResource("34_an4cr"), ExtResource("35_coavw"), ExtResource("36_rfh1n"), ExtResource("37_lfr8w"), ExtResource("38_kl6ij"), ExtResource("39_t1gl0")])

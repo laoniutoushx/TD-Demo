@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_vpo40"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_wk44n"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_8s1mx"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_xo632"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_gg3lm"]
+
+[sub_resource type="Resource" id="Resource_w7cjg"]
+script = ExtResource("3_8s1mx")
+attribute = &"bounce_times"
+op = 0
+
+[sub_resource type="Resource" id="Resource_kxvuv"]
+script = ExtResource("2_wk44n")
+stat_modifiers = Array[ExtResource("3_8s1mx")]([SubResource("Resource_w7cjg")])
+
+[resource]
+script = ExtResource("5_gg3lm")
+card_id = &"leizhenzi_chain"
+title = "雷震子·九霄雷链"
+desc = "所有塔普攻弹跳次数 +1。"
+unique_per_run = false
+bundle = SubResource("Resource_kxvuv")
+pantheon = &"thunder"
+max_stacks = 3

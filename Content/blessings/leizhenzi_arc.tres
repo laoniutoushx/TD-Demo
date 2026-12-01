@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_x30g7"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_2ngja"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_pmp6t"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_srrqd"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_q5oaj"]
+
+[sub_resource type="Resource" id="Resource_vxuu5"]
+script = ExtResource("3_pmp6t")
+attribute = &"attack_range"
+op = 1
+value = 0.15
+
+[sub_resource type="Resource" id="BounceRangeModifier"]
+script = ExtResource("3_pmp6t")
+attribute = &"bounce_distance"
+op = 1
+value = 0.15
+
+[sub_resource type="Resource" id="Resource_b30mw"]
+script = ExtResource("2_2ngja")
+stat_modifiers = Array[ExtResource("3_pmp6t")]([SubResource("Resource_vxuu5"), SubResource("BounceRangeModifier")])
+
+[resource]
+script = ExtResource("5_q5oaj")
+card_id = &"leizhenzi_arc"
+title = "雷震子·风雷急电"
+desc = "提升攻击与弹跳有效范围 +15%。"
+unique_per_run = false
+bundle = SubResource("Resource_b30mw")
+pantheon = &"thunder"
+rarity = 1
+max_stacks = 2

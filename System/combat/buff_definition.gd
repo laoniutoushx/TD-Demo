@@ -17,3 +17,5 @@ extends Resource
 @export var tags: Array[StringName] = []
 @export var periodic_effects: Array[Resource] = []
 @export var cues: Array[Resource] = []
+@export var status_meta_flag: StringName = &""
+@export var refresh_all_stacks_on_apply: bool = false

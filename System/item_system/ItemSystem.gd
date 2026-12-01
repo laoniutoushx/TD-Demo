@@ -2,8 +2,13 @@ class_name ItemSystem extends Node3D
 
 
 const TerrainSampler = preload("res://render_v10/terrain.gd")
+const ItemMergeServiceScript = preload("res://System/item_system/item_merge_service.gd")
 
 var _chest: PackedScene = preload("res://System/item_system/resources/treasure_chest.tscn")
+var dust_balance: int = 0
+var backpack_items: Array[ItemResource] = []
+var pity_misses: int = 0
+var _drop_rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	SystemUtil.item_system = self
@@ -155,10 +160,18 @@ func initialize_items(source_unit: BaseUnit, item_metas: Array[ItemResource]) ->
 const MAX_ITEM_SLOTS: int = 3
 
 
+func get_max_slots_for_unit(source: BaseUnit) -> int:
+	if is_instance_valid(source) and source.get(&"runtime") != null:
+		return clampi(int(source.runtime.equip_slots_unlocked), 0, MAX_ITEM_SLOTS)
+	return MAX_ITEM_SLOTS
+
+
 func can_grant_item(source: BaseUnit, item_res: ItemResource) -> bool:
 	if not is_instance_valid(source) or item_res == null:
 		return false
-	if source.item_map.size() >= MAX_ITEM_SLOTS:
+	if not source.is_alive() or source.player_group != 0:
+		return false
+	if source.item_map.size() >= get_max_slots_for_unit(source):
 		return false
 	if item_res.code != null and item_res.code != "" and source.item_map.has(item_res.code):
 		return false
@@ -210,7 +223,7 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
-		elif item_meta_res.modifier_bundle == null:
+		elif item_meta_res.modifier_bundle == null and item_meta_res.random_affixes.is_empty() and not item_meta_res.is_growth_equip:
 			printerr("ERROR: item script not define")
 
 		# 初始化 item chest
@@ -226,27 +239,33 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 
 
 func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
-	if not is_instance_valid(source) or not is_instance_valid(chest) or source.item_map.size() >= 3:
-		if is_instance_valid(SOS.main): SOS.main.message_bar.set_message("无法拾取：背包已满或目标失效")
+	var max_slots := get_max_slots_for_unit(source)
+	if not is_instance_valid(source) or not is_instance_valid(chest) or max_slots <= 0 or source.item_map.size() >= max_slots:
+		if is_instance_valid(SOS.main):
+			SOS.main.message_bar.set_message("无法拾取：该单位装备栏已满或未解锁" if max_slots <= 0 else "无法拾取：背包已满或目标失效")
 		return null
-	# 获取 item
-	var drop_item: DropItem = chest.drop_item
-	if drop_item == null:
-		return null
-	
-	# 获取 item resource
-	var item_res: ItemResource = CommonUtil.get_resource(drop_item.item_name, ItemManager.container())
-	if source.item_map.has(drop_item.item_name):
-		SOS.main.message_bar.set_message("已拥有同类物品")
+	var item_res: ItemResource = chest.get(&"item_resource") as ItemResource
+	var item_code := ""
+	if item_res != null:
+		item_code = item_res.code
+	else:
+		var chest_drop: DropItem = chest.drop_item
+		if chest_drop == null:
+			return null
+		item_code = chest_drop.item_name
+		item_res = CommonUtil.get_resource(chest_drop.item_name, ItemManager.container())
+	if source.item_map.has(item_code):
+		if is_instance_valid(SOS.main):
+			SOS.main.message_bar.set_message("已拥有同类物品")
 		return null
 	if item_res == null:
-		printerr("ERROR: item resource not found for %s" % drop_item.item_name)
+		printerr("ERROR: item resource not found for %s" % item_code)
 		return null
 	
 	# 实例化 item
 	var new_item: Item = _initialize_item(source, item_res)
 	if new_item == null:
-		printerr("ERROR: failed to initialize item for %s" % drop_item.item_name)
+		printerr("ERROR: failed to initialize item for %s" % item_code)
 		return null
 
 	_apply_bundle_effects(new_item, source)
@@ -258,7 +277,8 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 	# add to unit tree
 	new_item.name = new_item.code
 	source.add_child(new_item)
-	new_item.add_child(new_item.item_script_instance)
+	if is_instance_valid(new_item.item_script_instance):
+		new_item.add_child(new_item.item_script_instance)
 
 	# 响应式通知装备栏刷新
 	SignalBus.unit_item_added.emit(source, new_item)
@@ -274,22 +294,255 @@ func pick_up(source: BaseUnit, chest: TreasureChest) -> Item:
 
 
 func _apply_bundle_effects(item: Item, unit: BaseUnit) -> void:
-	if not is_instance_valid(item) or item.item_res == null or item.item_res.modifier_bundle == null or not is_instance_valid(unit):
+	if not is_instance_valid(item) or not is_instance_valid(unit) or item.item_res == null:
 		return
 	if item._bundle_scope != null:
 		item._bundle_scope.release_all()
 		item._bundle_scope = null
-	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
+	_release_affix_leases(item)
+	if item.item_res.modifier_bundle != null and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
 		var level := SOS.main.level_controller._cur_scene as Level
 		if is_instance_valid(level) and level.combat_context != null:
 			item._bundle_scope = level.combat_context.apply_bundle(item.item_res.modifier_bundle, unit, "item:%s" % item.id)
+	if item.item_res.guaranteed_crit_interval > 0 and unit.get(&"runtime") != null:
+		unit.runtime.register_guaranteed_crit_interval(item.id, item.item_res.guaranteed_crit_interval)
+	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
+	if attr_svc != null:
+		sync_item_affix_leases(item, unit, attr_svc)
+
+
+func sync_item_affix_leases(item: Item, unit: BaseUnit, attr_svc: AttributeService) -> void:
+	if not is_instance_valid(item) or not is_instance_valid(unit) or attr_svc == null:
+		return
+	_release_affix_leases(item, attr_svc)
+	var lvl_mult := 1.0 + 0.10 * float(item.refine_level)
+	if item.is_growth_equip and item.equip_level > 1:
+		lvl_mult += 0.14 * float(item.equip_level - 1)
+	for attr_key in item.random_affixes.keys():
+		var attr_name := StringName(str(attr_key))
+		var val: float = float(item.random_affixes[attr_key]) * lvl_mult
+		var op := CombatTypes.ModOp.PERCENT_ADD if attr_name in [&"attack_value", &"attack_rate"] else CombatTypes.ModOp.FLAT_ADD
+		item._affix_leases.append(attr_svc.acquire_modifier(unit, attr_name, op, val, &"item_affix"))
+	if item.item_res != null and not item.item_res.unique_modifiers.is_empty():
+		for umod in item.item_res.unique_modifiers:
+			if umod != null:
+				item._affix_leases.append(attr_svc.acquire_modifier(unit, umod.attribute, umod.op, umod.value, &"item_unique"))
+	if item.is_growth_equip and item.equip_level > 1 and not item.stat_per_level.is_empty():
+		var extra_lvls := float(item.equip_level - 1)
+		var bonus_str := float(item.stat_per_level.get("str", 0.0)) * extra_lvls
+		var bonus_agi := float(item.stat_per_level.get("agi", 0.0)) * extra_lvls
+		var bonus_spi := float(item.stat_per_level.get("spi", 0.0)) * extra_lvls
+		var bonus_con := float(item.stat_per_level.get("con", 0.0)) * extra_lvls
+		if bonus_str > 0.0:
+			item._affix_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.FLAT_ADD, bonus_str * 1.8, &"item_growth_stat"))
+		if bonus_agi > 0.0:
+			item._affix_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, bonus_agi * 0.015, &"item_growth_stat"))
+			item._affix_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, bonus_agi * 0.0025, &"item_growth_stat"))
+		if bonus_spi > 0.0:
+			item._affix_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.FLAT_ADD, bonus_spi * 0.025, &"item_growth_stat"))
+		if bonus_con > 0.0:
+			item._affix_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, bonus_con * 0.02, &"item_growth_stat"))
+
+
+func roll_roguelike_drop(killed_enemy: BaseUnit, combat_ctx = null) -> Array[ItemResource]:
+	var drops: Array[ItemResource] = []
+	if not is_instance_valid(killed_enemy) or not (killed_enemy is Enemy) or killed_enemy.clazz == null:
+		return drops
+	var clz: Variant = killed_enemy.clazz
+	var is_boss: bool = clz.get(&"is_boss") == true
+	var pop_w: Variant = clz.get(&"population_weight")
+	var is_elite: bool = (not is_boss) and pop_w != null and int(pop_w) >= 2
+	var drop_mult := 1.0 + (float(combat_ctx.global_stats.get(&"drop_rate_mult", 0.0)) if combat_ctx != null else 0.0)
+	if is_boss:
+		var cnt := 2 if _drop_rng.randf() < 0.25 else 1
+		for _i in cnt:
+			var tier := _pick_weighted_tier([0.0, 0.0, 0.0, 35.0, 48.0, 17.0])
+			var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
+			backpack_items.append(item)
+			drops.append(item)
+	elif is_elite:
+		var tier := _pick_weighted_tier([0.0, 25.0, 45.0, 22.0, 8.0, 0.0])
+		var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
+		backpack_items.append(item)
+		drops.append(item)
+	else:
+		var rate := 0.03 * drop_mult + (0.05 if pity_misses >= 25 else 0.0)
+		if _drop_rng.randf() < rate:
+			pity_misses = 0
+			var tier := _pick_weighted_tier([62.0, 28.0, 8.0, 2.0, 0.0, 0.0])
+			var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
+			backpack_items.append(item)
+			drops.append(item)
+		else:
+			pity_misses += 1
+	return drops
+
+
+func _pick_weighted_tier(weights: Array[float]) -> int:
+	var total := 0.0
+	for w in weights:
+		total += w
+	var r := _drop_rng.randf() * maxf(0.001, total)
+	var acc := 0.0
+	for i in weights.size():
+		acc += weights[i]
+		if r <= acc:
+			return i
+	return 0
+
+
+func salvage_from_backpack(index: int, combat_ctx = null) -> int:
+	if index < 0 or index >= backpack_items.size():
+		return 0
+	var item: ItemResource = backpack_items[index]
+	backpack_items.remove_at(index)
+	var dust: int = ItemMergeServiceScript.salvage_item(item)
+	if combat_ctx != null:
+		dust = roundi(dust * (1.0 + float(combat_ctx.global_stats.get(&"salvage_dust_bonus", 0.0))))
+	dust_balance += dust
+	return dust
+
+
+func merge_three_from_backpack(indices: Array[int], combat_ctx = null) -> ItemResource:
+	if indices.size() != 3:
+		return null
+	if indices[0] == indices[1] or indices[0] == indices[2] or indices[1] == indices[2]:
+		return null
+	var sorted := indices.duplicate()
+	sorted.sort()
+	for i in sorted:
+		if i < 0 or i >= backpack_items.size():
+			return null
+	var mats: Array = [backpack_items[sorted[0]], backpack_items[sorted[1]], backpack_items[sorted[2]]]
+	var great_bonus := float(combat_ctx.global_stats.get(&"merge_great_bonus", 0.0)) if combat_ctx != null else 0.0
+	var out: ItemResource = ItemMergeServiceScript.merge_three_to_one(mats, 0.15 + great_bonus, _drop_rng)
+	if out == null:
+		return null
+	for k in range(2, -1, -1):
+		backpack_items.remove_at(sorted[k])
+	backpack_items.append(out)
+	return out
+
+
+func directed_forge_from_backpack(main_idx: int, sac_indices: Array[int], dust_cost: int = 25) -> ItemResource:
+	if sac_indices.size() != 2 or main_idx in sac_indices or sac_indices[0] == sac_indices[1]:
+		return null
+	var all_idx := [main_idx, sac_indices[0], sac_indices[1]]
+	for i in all_idx:
+		if i < 0 or i >= backpack_items.size():
+			return null
+	var res: Dictionary = ItemMergeServiceScript.directed_merge(
+		backpack_items[main_idx],
+		[backpack_items[sac_indices[0]], backpack_items[sac_indices[1]]],
+		dust_balance,
+		dust_cost,
+		_drop_rng
+	)
+	var out: ItemResource = res.get("item")
+	if out == null:
+		return null
+	dust_balance -= int(res.get("dust_spent", 0))
+	all_idx.sort()
+	for k in range(2, -1, -1):
+		backpack_items.remove_at(all_idx[k])
+	backpack_items.append(out)
+	return out
+
+
+func unequip_item_to_backpack(item: Item, unit: BaseUnit) -> bool:
+	if not is_instance_valid(item) or not is_instance_valid(unit):
+		return false
+	if not unit.item_map.has(item.code):
+		return false
+	remove_effects(item, unit)
+	unit.item_map.erase(item.code)
+	if item.item_res != null:
+		backpack_items.append(item.item_res)
+	SignalBus.unit_item_removed.emit(unit, item)
+	item.queue_free()
+	return true
+
+
+func craft_legendary_from_backpack(idx_a: int, idx_b: int, recipe_id: StringName, dust_cost: int = -1) -> ItemResource:
+	if idx_a == idx_b or idx_a < 0 or idx_b < 0 or idx_a >= backpack_items.size() or idx_b >= backpack_items.size():
+		return null
+	var res: Dictionary = ItemMergeServiceScript.craft_legendary_recipe(
+		backpack_items[idx_a], backpack_items[idx_b], recipe_id, dust_balance, dust_cost
+	)
+	var out: ItemResource = res.get("item")
+	if out == null:
+		return null
+	dust_balance -= int(res.get("dust_spent", 0))
+	var hi := maxi(idx_a, idx_b)
+	var lo := mini(idx_a, idx_b)
+	backpack_items.remove_at(hi)
+	backpack_items.remove_at(lo)
+	backpack_items.append(out)
+	return out
+
+
+func auto_merge_all_in_backpack() -> int:
+	var merge_count := 0
+	for tier in range(0, 5):
+		while true:
+			var indices: Array[int] = []
+			for i in backpack_items.size():
+				var r: ItemResource = backpack_items[i] as ItemResource
+				if r != null and r.rarity_tier == tier:
+					indices.append(i)
+					if indices.size() == 3:
+						break
+			if indices.size() < 3:
+				break
+			var out: ItemResource = merge_three_from_backpack(indices)
+			if out == null:
+				break
+			merge_count += 1
+	return merge_count
+
+
+func spawn_ground_chest_for_resource(item_res: ItemResource, pos: Vector3) -> TreasureChest:
+	if item_res == null:
+		return null
+	var chest_scene: PackedScene = load("res://System/item_system/resources/treasure_chest.tscn") as PackedScene
+	if chest_scene == null:
+		return null
+	var chest: TreasureChest = chest_scene.instantiate() as TreasureChest
+	if not is_instance_valid(chest):
+		return null
+	var chest_drop := DropItem.new()
+	chest_drop.item_name = item_res.code
+	chest_drop.chance = 10000
+	chest.drop_item = chest_drop
+	chest.item_resource = item_res
+	add_child(chest)
+	chest.global_position = resolve_drop_position(pos, get_tree())
+	if chest.has_method(&"refresh_selection_bounds"):
+		chest.refresh_selection_bounds()
+	return chest
+
+
+func _release_affix_leases(item: Item, p_attr_svc: AttributeService = null) -> void:
+	if not is_instance_valid(item) or item._affix_leases.is_empty():
+		return
+	var attr_svc: AttributeService = p_attr_svc
+	if attr_svc == null and is_instance_valid(SystemUtil.buff_system):
+		attr_svc = SystemUtil.buff_system.attribute_service
+	if attr_svc != null:
+		for l in item._affix_leases:
+			if l != null and l.is_valid():
+				attr_svc.release(l)
+	item._affix_leases.clear()
 
 
 # Inner Class
 func remove_effects(item: Item, unit: BaseUnit) -> void:
+	if is_instance_valid(item) and is_instance_valid(unit) and unit.get(&"runtime") != null:
+		unit.runtime.unregister_guaranteed_crit_interval(item.id)
 	if is_instance_valid(item) and item._bundle_scope != null:
 		item._bundle_scope.release_all()
 		item._bundle_scope = null
+	_release_affix_leases(item)
 	for buff in unit.buff_map.values().duplicate():
 		if is_instance_valid(buff) and buff.reference_instance == item:
 			# Equipment removal must not leave aura reference counts behind.
@@ -335,3 +588,6 @@ func reset_session() -> void:
 	for item in get_children():
 		item.queue_free()
 	ItemManager._item_domain_container.clear()
+	backpack_items.clear()
+	dust_balance = 0
+	pity_misses = 0

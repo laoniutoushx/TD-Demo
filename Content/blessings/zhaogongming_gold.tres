@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_4yb5h"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_hqej6"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_8mjoy"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_6te67"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_yd5lx"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_jrkn1"]
+[ext_resource type="Script" path="res://System/combat/effects/modify_resource_effect.gd" id="7_3orj0"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="8_23cnb"]
+
+[sub_resource type="Resource" id="Resource_lk7cn"]
+script = ExtResource("7_3orj0")
+feathers_delta = 6
+
+[sub_resource type="Resource" id="Resource_btu3l"]
+script = ExtResource("4_6te67")
+rule_id = &"zhaogongming_shell_gold"
+event_name = &"on_shell_broken"
+scope = 2
+effects = Array[ExtResource("6_jrkn1")]([SubResource("Resource_lk7cn")])
+
+[sub_resource type="Resource" id="Resource_6ll21"]
+script = ExtResource("2_hqej6")
+trigger_rules = Array[ExtResource("4_6te67")]([SubResource("Resource_btu3l")])
+
+[resource]
+script = ExtResource("8_23cnb")
+card_id = &"zhaogongming_gold"
+title = "赵公明·招财进宝"
+desc = "怪物破壳时额外获得羽灵/金币。"
+unique_per_run = false
+bundle = SubResource("Resource_6ll21")
+pantheon = &"fate"
+max_stacks = 3

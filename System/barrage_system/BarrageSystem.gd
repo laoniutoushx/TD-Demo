@@ -60,6 +60,14 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_u
 	var completion = await projectile.resolved
 	if not completion[1] or (not independent and not is_instance_valid(source)) or not is_instance_valid(target):
 		return []
+	# The completion signal is emitted while the projectile is leaving its parent.
+	# Wait until that tree mutation is finished before the caller can launch another shot.
+	var tree := get_tree()
+	if tree == null:
+		return []
+	await tree.process_frame
+	if not is_inside_tree() or not is_instance_valid(target) or (not independent and not is_instance_valid(source)):
+		return []
 	return [completion[0], target_id, target]
 
 

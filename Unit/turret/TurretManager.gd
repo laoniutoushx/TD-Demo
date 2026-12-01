@@ -4,6 +4,7 @@ const BattleInput = preload("res://Scripts/utils/BattleInput.gd")
 const HOLOGRAM_VALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_valid_mat.tres")
 const HOLOGRAM_INVALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_invalid_mat.tres")
 const TACTICAL_GRID_SCENE: PackedScene = preload("res://Components/tactical_grid/tactical_grid_controller.tscn")
+const TowerEvolutionServiceScript = preload("res://System/combat/tower_evolution_service.gd")
 
 ## 2m 细分网格与标准 4m x 4m 防御塔体系
 const SUBCELL_SIZE: float = 2.0
@@ -59,6 +60,13 @@ func world_to_cell(point: Vector3) -> Vector3i:
 
 func cell_to_world(cell: Vector3i) -> Vector3:
 	return subcell_to_world(cell)
+
+
+func can_build_turret_resource(tower_res: TurretResource, battle_ctx = null) -> bool:
+	var allies: Array = []
+	if battle_ctx != null and battle_ctx.has_method(&"get_active_allies"):
+		allies = battle_ctx.call(&"get_active_allies")
+	return TowerEvolutionServiceScript.can_build_tower(tower_res, allies)
 
 ## 获取塔在 2m 系统下的实际子格占地（例如 4m 塔映射为 2x2 子格）
 func get_effective_footprint(definition: BaseUnitResource = null) -> Vector2i:

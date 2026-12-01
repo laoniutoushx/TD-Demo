@@ -8,10 +8,18 @@ enum WaveState {
 	END
 }
 
+const PopulationCapServiceScript = preload("res://System/combat/population_cap_service.gd")
+
+@export var use_population_cap_mode := false
+@export var loop_enemy_path := false
+@export var max_population: int = 50
+@export var grace_seconds: float = 5.0
+
 var cur_wave_index: int = 1
 var current_state: WaveState
 var wave_delay: float = 5.0	# 5s per wave interval
 var is_game_over: bool = false
+var population_service = PopulationCapServiceScript.new()
 
 var level_controller: LevelController
 var wave_resources: Array[WaveResource]
@@ -26,7 +34,14 @@ var cleared_waves: Dictionary = {}
 var generation := 0
 var manual_waves := false
 var ready_for_wave := false
+var auto_start_waves := false
+var opening_wave_delay: float = 6.0
+var wave_auto_interval: float = 12.0
+var auto_wave_countdown: float = -1.0
+var _final_boss_spawned := false
+var final_boss_killed := false
 signal preparation_started(next_wave: int)
+signal auto_wave_countdown_updated(next_wave: int, remaining_seconds: float)
 
 func cancel_spawning() -> void:
 	is_game_over = true
@@ -38,21 +53,153 @@ func cancel_spawning() -> void:
 		cur_wave_spawner.spawning_finished.emit()
 
 func register_enemy(enemy: Enemy, index: int) -> void:
+	if loop_enemy_path and is_instance_valid(enemy):
+		enemy.set_meta(&"loop_path", true)
 	var level := get_parent() as Level
 	if level != null and level.combat_context != null:
 		level.combat_context.register_unit(enemy)
 	var id := enemy.get_instance_id()
 	live_enemies[id] = index
 	wave_live_counts[index] = wave_live_counts.get(index, 0) + 1
+	var pop_w := 1
+	if enemy.clazz != null and enemy.clazz.get(&"population_weight") != null:
+		pop_w = int(enemy.clazz.get(&"population_weight"))
+	population_service.register_unit(id, pop_w)
 	enemy.logical_death.connect(func(_unit): _enemy_left(id), CONNECT_ONE_SHOT)
 	enemy.tree_exiting.connect(_enemy_left.bind(id), CONNECT_ONE_SHOT)
+	if enemy.clazz is EnemyResource:
+		var er := enemy.clazz as EnemyResource
+		if not er.is_boss and level != null and level.combat_context != null:
+			var suppress: float = clampf(float(level.combat_context.global_stats.get(&"enemy_shell_suppress_pct", 0.0)), 0.0, 0.75)
+			if suppress > 0.0 and enemy.armor_shell_remaining > 0.0:
+				enemy.armor_shell_remaining *= (1.0 - suppress)
+		if &"splitter" in er.affixes and not (enemy.has_meta(&"is_split_child") and bool(enemy.get_meta(&"is_split_child"))):
+			enemy.splitter_spawn_requested.connect(_on_splitter_spawn_requested.bind(index), CONNECT_ONE_SHOT)
+		if er.is_boss:
+			if index == wave_resources.size():
+				_final_boss_spawned = true
+				enemy.logical_death.connect(func(unit):
+					if is_instance_valid(unit) and str(unit.get(&"exit_reason")) == "killed":
+						final_boss_killed = true
+				, CONNECT_ONE_SHOT)
+			enemy.boss_summon_requested.connect(_on_boss_summon_requested.bind(index))
+			enemy.boss_jam_requested.connect(_on_boss_jam_requested)
+
+
+func _spawn_minion_on_path(source_enemy: Enemy, res: EnemyResource, count: int, wave_idx: int, is_split_child: bool = false) -> void:
+	if is_game_over or not is_instance_valid(source_enemy) or not is_instance_valid(%Path3D):
+		return
+	if res.model_path == null:
+		return
+	for i in maxi(1, count):
+		if is_instance_valid(SystemUtil.unit_system):
+			var minion := SystemUtil.unit_system.create_unit(res, 1) as Enemy
+			if is_instance_valid(minion):
+				if is_split_child:
+					minion.set_meta(&"is_split_child", true)
+				%Path3D.add_child(minion)
+				minion.progress = maxf(0.0, source_enemy.progress - 1.2 * float(i))
+				register_enemy(minion, wave_idx)
+
+
+func _on_splitter_spawn_requested(dead_enemy: Enemy, count: int, wave_idx: int) -> void:
+	if dead_enemy == null or dead_enemy.clazz == null:
+		return
+	var child_res := EnemyResource.new()
+	child_res.clz_name = &"splitter_child"
+	child_res.title = "分裂子怪"
+	child_res.model_path = dead_enemy.clazz.model_path
+	child_res.max_health = maxf(25.0, dead_enemy.max_health * 0.30)
+	child_res.move_speed = maxf(2.0, dead_enemy.move_speed * 1.1)
+	child_res.armor_amount = dead_enemy.armor_amount * 0.5
+	child_res.population_weight = 1
+	child_res.use_layered_defense = false
+	_spawn_minion_on_path(dead_enemy, child_res, count, wave_idx, true)
+
+
+func _on_boss_summon_requested(boss: Enemy, count: int, wave_idx: int) -> void:
+	if boss == null or boss.clazz == null:
+		return
+	var add_res := EnemyResource.new()
+	add_res.clz_name = &"boss_summon_add"
+	add_res.title = "兽人召唤兵"
+	add_res.model_path = boss.clazz.model_path
+	add_res.max_health = maxf(60.0, boss.max_health * 0.04)
+	add_res.move_speed = maxf(2.5, boss.move_speed * 1.15)
+	add_res.population_weight = 1
+	add_res.use_layered_defense = false
+	_spawn_minion_on_path(boss, add_res, count, wave_idx, false)
+
+
+func _on_boss_jam_requested(boss: Enemy, count: int, duration: float) -> void:
+	if is_game_over or not is_inside_tree():
+		return
+	var level := get_parent() as Level
+	if level == null or level.combat_context == null:
+		return
+	var allies: Array = level.combat_context.get_active_allies()
+	if allies.is_empty():
+		return
+	var buff_svc: BuffService = SystemUtil.buff_system.buff_service if is_instance_valid(SystemUtil.buff_system) else null
+	if buff_svc == null:
+		return
+	var candidates: Array = []
+	for u in allies:
+		if is_instance_valid(u) and u.is_alive():
+			candidates.append(u)
+	candidates.shuffle()
+	for i in mini(count, candidates.size()):
+		var u: BaseUnit = candidates[i]
+		var resist: float = u.runtime.get_jam_resistance() if u.get(&"runtime") != null else 0.0
+		var jam_resist_global: float = float(level.combat_context.global_stats.get(&"jam_resist_pct", 0.0))
+		var final_dur := maxf(0.3, duration * maxf(0.2, 1.0 - resist - jam_resist_global))
+		var jam_def := BuffDefinition.new()
+		jam_def.buff_id = &"boss_jam"
+		jam_def.group_id = &"boss_jam"
+		jam_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
+		jam_def.duration = final_dur
+		jam_def.stacking = CombatTypes.StackingPolicy.REFRESH
+		jam_def.controls.assign([&"CanAttack"])
+		buff_svc.acquire(jam_def, boss, u)
 
 func _enemy_left(id: int) -> void:
 	if not live_enemies.has(id): return
 	var index: int = live_enemies[id]
 	live_enemies.erase(id)
+	population_service.unregister_unit(id)
 	wave_live_counts[index] = maxi(0, wave_live_counts.get(index, 0) - 1)
 	_check_clear.call_deferred()
+
+
+func schedule_auto_wave(delay_sec: float) -> void:
+	if not auto_start_waves or is_game_over or cur_wave_index >= wave_resources.size():
+		return
+	ready_for_wave = true
+	auto_wave_countdown = maxf(0.05, delay_sec)
+	auto_wave_countdown_updated.emit(cur_wave_index + 1, auto_wave_countdown)
+
+
+func _process(delta: float) -> void:
+	if is_game_over:
+		return
+	if use_population_cap_mode:
+		if population_service.tick(delta):
+			is_game_over = true
+			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
+				SOS.main.level_controller.finish_battle(false)
+			return
+	if auto_start_waves and ready_for_wave and auto_wave_countdown >= 0.0:
+		var lvl := get_parent() as Level
+		if lvl != null and is_instance_valid(lvl.draft_overlay) and lvl.draft_overlay.visible:
+			return
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
+			if cur_wave_index == 0 and lvl != null and lvl.combat_context != null and lvl.combat_context.draft.card_stacks.is_empty():
+				return
+		auto_wave_countdown = maxf(0.0, auto_wave_countdown - delta)
+		auto_wave_countdown_updated.emit(cur_wave_index + 1, auto_wave_countdown)
+		if auto_wave_countdown <= 0.0:
+			auto_wave_countdown = -1.0
+			start_next_wave()
 
 func _check_clear() -> void:
 	if is_game_over or not is_inside_tree(): return
@@ -65,11 +212,17 @@ func _check_clear() -> void:
 			var level := get_parent() as Level
 			if level != null and level.combat_context != null:
 				level.combat_context.emit_combat_event(&"on_wave_clear", CombatEventPayload.create(&"on_wave_clear", "", null, null, 0, {"wave_index": index}))
+				level.combat_context.triggers.advance()
+				level.combat_context.on_wave_cleared_check(index)
 			wave_cleared.emit(index)
 			if manual_waves and index < wave_resources.size():
 				ready_for_wave = true
 				preparation_started.emit(index + 1)
 	if all_spawning_finished and live_enemies.is_empty():
+		if use_population_cap_mode and (_final_boss_spawned or wave_resources.size() >= 20) and not final_boss_killed:
+			is_game_over = true
+			SOS.main.level_controller.finish_battle(false)
+			return
 		var base = get_tree().get_first_node_in_group("base")
 		if is_instance_valid(base) and base.current_life > 0:
 			SOS.main.level_controller.finish_battle(true)
@@ -101,6 +254,7 @@ class WaveSpawner:
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	current_state = WaveState.WAITING
+	population_service.configure(max_population, grace_seconds)
 	
 	# waiting for scene loaded, get levelresource
 
@@ -111,10 +265,14 @@ func _ready() -> void:
 	SignalBus.game_over.connect(self._on_game_over)
 	
 	wave_resources = get_tree().get_meta(Constants.WAVE_RESOURCE) as Array[WaveResource]
-	manual_waves = SOS.main.level_controller.prototype_active
+	var lc := SOS.main.level_controller if is_instance_valid(SOS.main) else null
+	var is_campaign: bool = is_instance_valid(lc) and lc.campaign_active
+	manual_waves = is_instance_valid(lc) and (lc.prototype_active or is_campaign)
+	if is_campaign:
+		use_population_cap_mode = true
 	if manual_waves:
 		cur_wave_index = 0
-		ready_for_wave = not wave_resources.is_empty()
+		ready_for_wave = (not wave_resources.is_empty()) and not is_campaign
 	else:
 		wave_start()
 	pass # Replace with function body.
@@ -126,7 +284,11 @@ func start_next_wave() -> bool:
 	var current_level := get_parent() as Level
 	if current_level != null and is_instance_valid(current_level.draft_overlay) and current_level.draft_overlay.visible:
 		return false
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
+		if cur_wave_index == 0 and current_level != null and current_level.combat_context != null and current_level.combat_context.draft.card_stacks.is_empty():
+			return false
 	ready_for_wave = false
+	auto_wave_countdown = -1.0
 	cur_wave_index += 1
 	var index := cur_wave_index
 	var resource := wave_resources[index - 1]
@@ -144,6 +306,8 @@ func start_next_wave() -> bool:
 	generated_waves[index] = true
 	all_spawning_finished = index == wave_resources.size()
 	_check_clear()
+	if auto_start_waves and not is_game_over and cur_wave_index < wave_resources.size():
+		schedule_auto_wave(wave_auto_interval)
 	return true
 
 

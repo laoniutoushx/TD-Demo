@@ -35,6 +35,8 @@ signal hud_state_changed(unit: BaseUnit)
 
 # define unit element phase
 @export_flags("WOOD", "FIRE", "EARCH", "METAL", "WATER") var element_phase: int = 0
+var attack_element_type: int = 0
+var defense_element_type: int = 0
 # define how unit move on mesh ground
 @export_flags("WALK", "FLYING", "SWIM") var unit_move_type: int = 0
 # define unit category
@@ -159,6 +161,7 @@ var base_splash_radius : float = 0.0
 var base_attack_num : float = 1.0
 var base_pierce_count : float = 0.0
 var base_bounce_times : float = 0.0
+var base_bounce_distance: float = 20.0
 var base_cooldown_scale : float = 1.0
 @export var immune_tags : Array[StringName] = []
 @export var synergy_tags : Array[StringName] = []
@@ -181,7 +184,12 @@ var attack_speed : float :
 			var rate := 1.0 / value
 			base_attack_rate = rate
 			attack_rate = rate
-var attack_range : float
+var _attack_scope_shape: CylinderShape3D
+var attack_range: float:
+	set(value):
+		attack_range = value
+		if _attack_scope_shape != null:
+			_attack_scope_shape.radius = maxf(0.0, value)
 var attack_num : int = 1
 var attack_value: float	# 
 var damage_dealt_mult : float = 1.0
@@ -195,7 +203,7 @@ var pierce_count : int = 0
 var cooldown_scale : float = 1.0
 # @export var critical_hit_factor: float = 1.0	# 致命一击
 @export var bounce_times: int = 0	# 弹射次数
-@export var bounce_distance: int = 20	# 弹射距离
+@export var bounce_distance: float = 20.0	# 弹射距离
 @export var bounce_decay_factor: float = 0.3	# 衰减因子
 @export var unit_growth_factor: float = 0.0     # 单位成长率
 @export var projectile_speed: float:	# 弹道速率
@@ -354,6 +362,10 @@ var _transformed_aabb: AABB		# 当前对象全局空间 AABB 包围盒
 var _height: float				# 当前对象高度
 var _selection_local_aabb: AABB = AABB()	# 当前对象本地空间 3D 选框包围盒
 var use_layered_defense := false
+var boss_dmg: float = 0.0
+var base_boss_dmg: float = 0.0
+var armor_pen: float = 0.0
+var base_armor_pen: float = 0.0
 var armor_shell_remaining: float:
 	get: return runtime.armor_shell_remaining
 	set(value):
@@ -441,10 +453,10 @@ func _ready() -> void:
 	if attacking_scope:
 		# print("has attack scop")
 		var cylinder_collision: CollisionShape3D = attacking_scope.get_child(0)
-		if cylinder_collision and cylinder_collision.shape:
-			# print("has cylinder collision")
-			CommonUtil.debug_log([attack_range])
-			(cylinder_collision.shape as CylinderShape3D).radius = attack_range
+		if cylinder_collision and cylinder_collision.shape is CylinderShape3D:
+			_attack_scope_shape = cylinder_collision.shape.duplicate() as CylinderShape3D
+			_attack_scope_shape.radius = maxf(0.0, attack_range)
+			cylinder_collision.shape = _attack_scope_shape
 			
 
 	
@@ -518,7 +530,9 @@ func clazz_init():
 		base_attack_num = float(attack_num)
 		base_pierce_count = float(pierce_count)
 		base_bounce_times = float(bounce_times)
+		base_bounce_distance = bounce_distance
 		base_cooldown_scale = cooldown_scale
+		runtime.roll_initial_attributes(clazz)
 
 	
 func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
@@ -597,6 +611,13 @@ func _on_logic_dead(unit: BaseUnit) -> void:
 
 		# 爆装备
 		SystemUtil.item_system.drop_item(unit)
+		if unit.drop_item_metas.is_empty() and is_instance_valid(SystemUtil.item_system) and SystemUtil.item_system.has_method(&"roll_roguelike_drop"):
+			var bctx_ref: Variant = null
+			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller):
+				var lvl := SOS.main.level_controller._cur_scene as Level
+				if is_instance_valid(lvl):
+					bctx_ref = lvl.combat_context
+			SystemUtil.item_system.call(&"roll_roguelike_drop", unit, bctx_ref)
 		
 
 

@@ -1,0 +1,109 @@
+{
+  "rarity_weights_by_wave": [
+    { "min_wave": 1,  "max_wave": 5,  "weights": { "common": 65, "rare": 28, "epic": 6,  "legendary": 1 } },
+    { "min_wave": 6,  "max_wave": 12, "weights": { "common": 40, "rare": 40, "epic": 16, "legendary": 4 } },
+    { "min_wave": 13, "max_wave": 20, "weights": { "common": 20, "rare": 42, "epic": 28, "legendary": 10 } }
+  ],
+  "affinity_bias_per_stack": 0.35,
+  "max_affinity_bias": 1.40,
+  "pantheons": {
+    "flame": "火神·祝融",
+    "thunder": "雷神·雷震子",
+    "frost": "水神·共工",
+    "earth": "地母·后土",
+    "fate": "财神·赵公明"
+  },
+  "blessings": [
+    {
+      "id": "flame_ember", "name": "祝融·余烬附魔", "pantheon": "flame", "rarity": "common", "max_stacks": 3,
+      "effects": { "burn_on_hit_dps": 12 }
+    },
+    {
+      "id": "flame_spread", "name": "祝融·薪火相传", "pantheon": "flame", "rarity": "rare", "max_stacks": 2,
+      "effects": { "burn_spread_on_kill": 1 }
+    },
+    {
+      "id": "flame_shell_melt", "name": "祝融·熔壳爆破", "pantheon": "flame", "rarity": "epic", "max_stacks": 1,
+      "effects": { "shell_broken_skill_dmg": 220 }
+    },
+    {
+      "id": "flame_inferno", "name": "祝融·赤帝焚天", "pantheon": "flame", "rarity": "legendary", "max_stacks": 1,
+      "effects": { "burn_duration_bonus": 3.0, "burn_tick_rate_mult": 0.50 }
+    },
+
+    {
+      "id": "thunder_bounce", "name": "雷震子·九霄雷链", "pantheon": "thunder", "rarity": "common", "max_stacks": 3,
+      "effects": { "bounce_bonus": 1 }
+    },
+    {
+      "id": "thunder_arc", "name": "雷震子·风雷急电", "pantheon": "thunder", "rarity": "rare", "max_stacks": 2,
+      "effects": { "bounce_dmg_ratio_bonus": 0.12 }
+    },
+    {
+      "id": "thunder_stun", "name": "雷震子·天雷震慑", "pantheon": "thunder", "rarity": "epic", "max_stacks": 1,
+      "effects": { "nth_hit_stun": 6 }
+    },
+    {
+      "id": "thunder_godspeed", "name": "雷震子·普化天尊", "pantheon": "thunder", "rarity": "legendary", "max_stacks": 1,
+      "effects": { "bounce_triggers_on_hit": 1, "bounce_bonus": 1 }
+    },
+
+    {
+      "id": "frost_chill", "name": "共工·玄冥寒流", "pantheon": "frost", "rarity": "common", "max_stacks": 3,
+      "effects": { "global_slow_pct": 0.14 }
+    },
+    {
+      "id": "frost_erode", "name": "共工·弱水侵蚀", "pantheon": "frost", "rarity": "rare", "max_stacks": 2,
+      "effects": { "slow_armor_erode_per_sec": 3.5 }
+    },
+    {
+      "id": "frost_crisis", "name": "共工·沧溟逆潮", "pantheon": "frost", "rarity": "epic", "max_stacks": 1,
+      "effects": { "crisis_slow_boost": 0.20 }
+    },
+    {
+      "id": "frost_shatter", "name": "共工·怒触不周", "pantheon": "frost", "rarity": "legendary", "max_stacks": 1,
+      "effects": { "shell_broken_stun": 1.2 }
+    },
+
+    {
+      "id": "earth_shell", "name": "后土·裂岳碎壳", "pantheon": "earth", "rarity": "common", "max_stacks": 3,
+      "effects": { "shell_mult_bonus": 0.50 }
+    },
+    {
+      "id": "earth_steadfast", "name": "后土·厚德载物", "pantheon": "earth", "rarity": "rare", "max_stacks": 2,
+      "effects": { "jam_resist_pct": 0.35 }
+    },
+    {
+      "id": "earth_suppress", "name": "后土·山河镇压", "pantheon": "earth", "rarity": "epic", "max_stacks": 1,
+      "effects": { "enemy_shell_suppress_pct": 0.18 }
+    },
+    {
+      "id": "earth_colossus", "name": "后土·坤舆镇世", "pantheon": "earth", "rarity": "legendary", "max_stacks": 1,
+      "effects": { "elite_kill_cleanse_jam": 1, "shell_mult_bonus": 0.80 }
+    },
+
+    {
+      "id": "fate_greed", "name": "赵公明·招财进宝", "pantheon": "fate", "rarity": "common", "max_stacks": 3,
+      "effects": { "shell_broken_gold": 6 }
+    },
+    {
+      "id": "fate_luck", "name": "赵公明·福禄临门", "pantheon": "fate", "rarity": "rare", "max_stacks": 2,
+      "effects": { "drop_rate_mult": 0.40 }
+    },
+    {
+      "id": "fate_forge", "name": "赵公明·聚宝炼器", "pantheon": "fate", "rarity": "epic", "max_stacks": 1,
+      "effects": { "merge_great_bonus": 0.25 }
+    },
+    {
+      "id": "fate_miracle", "name": "赵公明·玄坛真君", "pantheon": "fate", "rarity": "legendary", "max_stacks": 1,
+      "effects": { "kill_count_mult": 0.30, "drop_rate_mult": 0.50 }
+    }
+  ],
+  "resonances": [
+    { "pantheon": "flame",   "threshold": 3, "name": "火神·祝融神格",   "effects": { "burn_blocks_regen": 1, "burn_spread_on_kill": 1 } },
+    { "pantheon": "thunder", "threshold": 3, "name": "雷神·雷震子神格", "effects": { "bounce_dmg_ratio_bonus": 0.17 } },
+    { "pantheon": "frost",   "threshold": 3, "name": "水神·共工神格",   "effects": { "slow_armor_erode_per_sec": 4.0 } },
+    { "pantheon": "earth",   "threshold": 3, "name": "地母·后土神格",   "effects": { "shell_broken_stun": 1.0 } },
+    { "pantheon": "fate",    "threshold": 3, "name": "财神·赵公明神格", "effects": { "merge_great_bonus": 0.20, "shell_broken_gold": 8 } }
+  ]
+}

@@ -9,7 +9,21 @@ const PathCorridorMoverScript = preload("res://System/movement/path_corridor_mov
 @export var look_ahead_distance: float = 1.6
 @export var default_turn_speed: float = 9.0
 
+signal boss_summon_requested(boss: Enemy, count: int)
+signal boss_jam_requested(boss: Enemy, count: int, duration: float)
+signal boss_enraged(boss: Enemy)
+signal splitter_spawn_requested(dead_enemy: Enemy, count: int)
+
 var is_finish: bool = false
+var loop_mode: bool = false
+var burn_blocks_regen: bool = false
+var is_burning: bool = false
+var _boss_alive_time: float = 0.0
+var _boss_summon_timer: float = 0.0
+var _boss_shield_timer: float = 0.0
+var _boss_shield_expiry_timer: float = 0.0
+var _boss_jam_timer: float = 0.0
+var _boss_enraged_flag: bool = false
 var _mover: PathCorridorMoverScript = PathCorridorMoverScript.new()
 var _stun_anim_handle: Dictionary = {}
 
@@ -48,6 +62,12 @@ func _ready() -> void:
 	_mover.use_model_front = use_model_front
 	_mover.look_ahead_distance = look_ahead_distance
 	_mover.turn_speed = turn_speed if turn_speed > 0.0 else default_turn_speed
+	_apply_initial_affixes()
+	if clazz is EnemyResource and (clazz as EnemyResource).is_boss:
+		var er := clazz as EnemyResource
+		_boss_summon_timer = er.summon_interval
+		_boss_shield_timer = er.shield_interval
+		_boss_jam_timer = er.jam_interval
 
 	if not _mover.locomotion_updated.is_connected(_on_locomotion_updated):
 		_mover.locomotion_updated.connect(_on_locomotion_updated)
@@ -61,6 +81,161 @@ func _ready() -> void:
 
 	change_state(EnemyState.WALKING)
 	_health_bar_create()
+
+
+func _process(delta: float) -> void:
+	if not is_alive():
+		return
+	process_affix_regen(delta)
+	process_pantheon_debuffs(delta)
+	process_boss_mechanics(delta)
+
+
+var _crisis_slow_lease: CombatTypes.Lease = null
+var _applied_crisis_slow_pct: float = 0.0
+
+
+func _get_combat_context() -> Object:
+	if has_meta(&"_combat_context_ref"):
+		var wr: Variant = get_meta(&"_combat_context_ref")
+		if wr is WeakRef:
+			var ctx: Variant = (wr as WeakRef).get_ref()
+			if ctx != null:
+				return ctx as Object
+	return null
+
+
+func _release_crisis_slow_lease() -> void:
+	if _crisis_slow_lease != null and _crisis_slow_lease.is_valid():
+		var bctx := _get_combat_context()
+		var attr_svc: AttributeService = bctx.call(&"_get_attribute_service") as AttributeService if (bctx != null and bctx.has_method(&"_get_attribute_service")) else null
+		if attr_svc == null and is_instance_valid(SystemUtil.buff_system):
+			attr_svc = SystemUtil.buff_system.attribute_service
+		if attr_svc != null:
+			attr_svc.release(_crisis_slow_lease)
+	_crisis_slow_lease = null
+	_applied_crisis_slow_pct = 0.0
+
+
+func on_removed_from_battle_context() -> void:
+	_release_crisis_slow_lease()
+
+
+func _exit_tree() -> void:
+	_release_crisis_slow_lease()
+
+
+func process_pantheon_debuffs(delta: float) -> void:
+	if not is_alive():
+		_release_crisis_slow_lease()
+		return
+	var bctx := _get_combat_context()
+	if bctx == null:
+		_release_crisis_slow_lease()
+		return
+	var is_slowed := false
+	var bs: BuffService = bctx.call(&"resolve_buff_service") as BuffService if bctx.has_method(&"resolve_buff_service") else null
+	if bs != null:
+		is_slowed = bs.has_active_group(self, &"move_slow")
+	if not is_slowed:
+		var threshold := base_move_speed * 0.99 * (1.0 - _applied_crisis_slow_pct)
+		is_slowed = move_speed < threshold
+	var gstats: Dictionary = bctx.get(&"global_stats")
+	var erode := float(gstats.get(&"slow_armor_erode", 0.0)) * (1.0 + float(gstats.get(&"slow_armor_erode_bonus", 0.0)))
+	var crisis_boost := 0.0
+	if is_slowed and bctx.has_method(&"is_population_crisis") and bool(bctx.call(&"is_population_crisis", 0.60)):
+		crisis_boost = float(gstats.get(&"crisis_slow_boost", 0.0))
+	if is_slowed and erode > 0.0 and armor_amount > 0.0:
+		armor_amount = maxf(0.0, armor_amount - erode * delta)
+	var attr_svc: AttributeService = bctx.call(&"_get_attribute_service") as AttributeService if bctx.has_method(&"_get_attribute_service") else null
+	if crisis_boost > 0.0 and attr_svc != null:
+		if _crisis_slow_lease == null or not _crisis_slow_lease.is_valid():
+			_applied_crisis_slow_pct = clampf(crisis_boost, 0.0, 0.60)
+			_crisis_slow_lease = attr_svc.acquire_modifier(self, &"move_speed", CombatTypes.ModOp.MULTIPLY, 1.0 - _applied_crisis_slow_pct, &"crisis_slow_boost")
+	elif _crisis_slow_lease != null and _crisis_slow_lease.is_valid():
+		_release_crisis_slow_lease()
+
+
+func _apply_initial_affixes() -> void:
+	if clazz == null:
+		return
+	var affixes: Variant = clazz.get(&"affixes")
+	if not (affixes is Array):
+		return
+	if &"swift" in affixes:
+		move_speed *= 1.35
+		base_move_speed *= 1.35
+		evasion_chance = maxf(evasion_chance, 0.15)
+	if &"armored" in affixes:
+		armor_amount += 20.0
+
+
+func _has_active_burn() -> bool:
+	if is_burning:
+		return true
+	if has_meta(&"burning") and bool(get_meta(&"burning")):
+		return true
+	for k in buff_map.keys():
+		if "burn" in str(k).to_lower():
+			return true
+	if is_instance_valid(SystemUtil.buff_system) and SystemUtil.buff_system.buff_service != null:
+		var bs: BuffService = SystemUtil.buff_system.buff_service
+		if bs.has_active_group(self, &"burn"):
+			return true
+		for snap in bs.get_active_buff_snapshots(self):
+			if "burn" in str(snap.get("buff_id", "")).to_lower() or "burn" in str(snap.get("group_id", "")).to_lower():
+				return true
+	return false
+
+
+func process_affix_regen(delta: float) -> void:
+	if not is_alive() or clazz == null:
+		return
+	if has_meta(&"regen_dispelled") and bool(get_meta(&"regen_dispelled")):
+		return
+	var affixes: Variant = clazz.get(&"affixes")
+	if affixes is Array and (&"regen" in affixes):
+		var blocks := burn_blocks_regen
+		if not blocks:
+			var bctx := _get_combat_context()
+			if bctx != null:
+				var gstats: Dictionary = bctx.get(&"global_stats")
+				blocks = float(gstats.get(&"burn_blocks_regen", 0.0)) > 0.0
+		if blocks and _has_active_burn():
+			return
+		health = minf(max_health, health + max_health * 0.025 * delta)
+
+
+func process_boss_mechanics(delta: float) -> void:
+	if not is_alive() or not (clazz is EnemyResource):
+		return
+	var er := clazz as EnemyResource
+	if not er.is_boss:
+		return
+	_boss_alive_time += delta
+	if not _boss_enraged_flag and er.enrage_seconds > 0.0 and _boss_alive_time >= er.enrage_seconds:
+		_boss_enraged_flag = true
+		boss_enraged.emit(self)
+	if er.summon_interval > 0.0:
+		_boss_summon_timer -= delta
+		if _boss_summon_timer <= 0.0:
+			_boss_summon_timer = er.summon_interval * (0.35 if _boss_enraged_flag else 1.0)
+			boss_summon_requested.emit(self, er.summon_count)
+	if er.shield_interval > 0.0:
+		if _boss_shield_expiry_timer > 0.0:
+			_boss_shield_expiry_timer -= delta
+			if _boss_shield_expiry_timer <= 0.0:
+				shield_remaining = 0.0
+		_boss_shield_timer -= delta
+		if _boss_shield_timer <= 0.0:
+			_boss_shield_timer = er.shield_interval
+			shield_remaining = maxf(shield_remaining, max_health * er.shield_hp_pct)
+			_boss_shield_expiry_timer = 6.0
+	if er.jam_interval > 0.0:
+		_boss_jam_timer -= delta
+		if _boss_jam_timer <= 0.0:
+			_boss_jam_timer = er.jam_interval
+			boss_jam_requested.emit(self, er.jam_count, er.jam_duration)
 
 
 func set_baked_path(baked_path: BakedPathDataScript, p_lane_offset: float = 0.0) -> void:
@@ -96,12 +271,10 @@ func _on_path_reached_end(_ratio: float) -> void:
 		progress = 0.0
 		return
 	is_finish = true
-	var controller := SOS.main.level_controller
-	var level := controller._cur_scene as Level
 	var tree_damage := (clazz as EnemyResource).tree_damage if clazz is EnemyResource else 1
-	var context = level.combat_context if is_instance_valid(level) else null
-	if context != null:
-		tree_damage = context.adjust_leak_damage(tree_damage)
+	var context := _get_combat_context()
+	if context != null and context.has_method(&"adjust_leak_damage"):
+		tree_damage = int(context.call(&"adjust_leak_damage", tree_damage))
 	if is_instance_valid(base):
 		base.take_damage(tree_damage)
 	do_logical_death("leaked")
@@ -146,6 +319,7 @@ func _physics_process(delta: float) -> void:
 		EnemyState.WALKING:
 			_mover.step(delta, move_speed, true, true)
 		EnemyState.DEAD:
+			_release_crisis_slow_lease()
 			_mover.reset_for_idle(0.0, false)
 
 
@@ -174,5 +348,10 @@ func change_state(new_state: EnemyState) -> void:
 			ctrl.set_locomotion_intent(move_speed, move_speed, true, true)
 
 		EnemyState.DEAD:
+			_release_crisis_slow_lease()
 			_mover.reset_for_idle(0.0, false)
 			set_physics_process(false)
+			if not is_finish and clazz != null:
+				var affixes: Variant = clazz.get(&"affixes")
+				if affixes is Array and (&"splitter" in affixes) and not (has_meta(&"is_split_child") and bool(get_meta(&"is_split_child"))):
+					splitter_spawn_requested.emit(self, 2)

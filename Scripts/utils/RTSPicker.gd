@@ -17,6 +17,8 @@ static func is_selectable(node: Variant) -> bool:
 		return node.is_alive()
 	if node is TreasureChest:
 		return true
+	if node.is_in_group("warehouse_towers"):
+		return true
 	return false
 
 ## 2. 获取单位当前世界空间精确 3D 选框包围盒（AABB）

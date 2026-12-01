@@ -1,33 +1,51 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://VFX/war_stomp/vfx_stun_stars_running.gd" id="1_ss"]
-[ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/star_07.png" id="2_star"]
+[ext_resource type="Shader" path="res://VFX/war_stomp/vfx_stun_star.gdshader" id="2_sh"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_star"]
-transparency = 1
-blend_mode = 1
-shading_mode = 0
-albedo_color = Color(2.1, 1.65, 0.35, 1)
-albedo_texture = ExtResource("2_star")
-billboard_mode = 1
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_star"]
+render_priority = 4
+shader = ExtResource("2_sh")
+shader_parameter/gold_core = Color(2.15, 1.85, 0.65, 1)
+shader_parameter/amber_glow = Color(1.65, 0.95, 0.18, 1)
+shader_parameter/mode = 0.0
 
 [sub_resource type="QuadMesh" id="QuadMesh_star"]
-material = SubResource("StandardMaterial3D_star")
-size = Vector2(0.52, 0.52)
+material = SubResource("ShaderMaterial_star")
+size = Vector2(0.76, 0.76)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ring"]
+render_priority = 3
+shader = ExtResource("2_sh")
+shader_parameter/gold_core = Color(2.15, 1.85, 0.65, 1)
+shader_parameter/amber_glow = Color(1.65, 0.95, 0.18, 1)
+shader_parameter/mode = 1.0
+
+[sub_resource type="QuadMesh" id="QuadMesh_ring"]
+material = SubResource("ShaderMaterial_ring")
+size = Vector2(2.15, 2.15)
+orientation = 1
 
 [node name="StunStars" type="Node3D"]
 script = ExtResource("1_ss")
 
 [node name="StarsPivot" type="Node3D" parent="."]
 
+[node name="StunHaloRing" type="MeshInstance3D" parent="StarsPivot"]
+cast_shadow = 0
+mesh = SubResource("QuadMesh_ring")
+
 [node name="Star1" type="MeshInstance3D" parent="StarsPivot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.65, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.92, 0.06, 0)
+cast_shadow = 0
 mesh = SubResource("QuadMesh_star")
 
 [node name="Star2" type="MeshInstance3D" parent="StarsPivot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.325, 0.08, 0.563)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.46, 0.12, 0.797)
+cast_shadow = 0
 mesh = SubResource("QuadMesh_star")
 
 [node name="Star3" type="MeshInstance3D" parent="StarsPivot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.325, -0.06, -0.563)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.46, -0.04, -0.797)
+cast_shadow = 0
 mesh = SubResource("QuadMesh_star")

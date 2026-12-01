@@ -1,7 +1,12 @@
 extends RefCounted
 
+signal blessing_draft_requested(trigger_kind: StringName, pick_count: int, min_rarity: int)
+
 const STREAK_WINDOW := 2.0
 const STREAK_MILESTONES := [5, 10, 20]
+const KILL_BLESSING_THRESHOLDS := [25, 60, 105, 160, 225, 300, 390, 490, 600, 720, 860, 1020]
+const WAVE_BLESSING_TRIGGERS := [3, 6, 9, 12, 15, 18]
+const WaveClearGoldEffectScript = preload("res://System/combat/effects/wave_clear_gold_effect.gd")
 
 var _event_serial := 0
 var session_id: int = 0
@@ -14,6 +19,11 @@ var draft := CardDraftService.new(rng)
 var _scoped_bundles: Dictionary = {}
 var _unit_bundles: Dictionary = {}  # unit_id -> Array[{bundle, key, scope}]
 var _persistent_scopes: Array[CombatTypes.LeaseScope] = []
+var _synergy_global_stats: Dictionary = {}  # synergy_id -> Dictionary[StringName, float]
+var buff_service: BuffService = null
+var _economy_port_ref: WeakRef = null
+var _population_port: Object = null
+var _advancing_with_statuses: bool = false
 var _units: Dictionary[int, WeakRef] = {}
 var _ally_units: Dictionary[int, WeakRef] = {}
 
@@ -21,11 +31,26 @@ var global_stats: Dictionary[StringName, float] = {
 	&"wave_reward_base": 45.0,
 	&"sell_refund_ratio": 0.5,
 	&"tree_damage_block_per_wave": 0.0,
+	&"armor_min_damage_ratio": 0.0,
+	&"burn_blocks_regen": 0.0,
+	&"kill_count_mult": 0.0,
+	&"drop_rate_mult": 0.0,
+	&"merge_great_bonus": 0.0,
+	&"jam_resist_pct": 0.0,
+	&"enemy_shell_suppress_pct": 0.0,
+	&"slow_armor_erode": 0.0,
+	&"crisis_slow_boost": 0.0,
+	&"bounce_damage_retention": 1.0,
+	&"shell_broken_gold": 0.0,
 }
 var free_build_vouchers: Dictionary[StringName, int] = {}
 var kill_streak: int = 0
 var streak_timer: float = 0.0
 var _wave_streak_reached: Dictionary[int, bool] = {}
+var total_kills: int = 0
+var effective_kill_progress: float = 0.0
+var _next_kill_threshold_idx: int = 0
+var current_wave_index: int = 1
 
 var _attribute_service: AttributeService = null
 var _control_service: ControlService = null
@@ -39,6 +64,81 @@ func _init(id: int, seed_value: int = 0, attr_svc: AttributeService = null, ctrl
 	rng.seed = session_seed
 	_attribute_service = attr_svc
 	_control_service = ctrl_svc
+	rules.set_battle_context(self)
+
+
+func set_economy_port(port: Object) -> void:
+	_economy_port_ref = weakref(port) if is_instance_valid(port) else null
+
+
+func set_population_port(port: Object) -> void:
+	_population_port = port
+
+
+func set_buff_service(svc: BuffService) -> void:
+	buff_service = svc
+
+
+func resolve_buff_service() -> BuffService:
+	if buff_service != null:
+		return buff_service
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var su := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
+		if is_instance_valid(su) and su.get(&"buff_system") != null:
+			return su.get(&"buff_system").get(&"buff_service") as BuffService
+	return null
+
+
+func grant_feathers(delta: int) -> bool:
+	if delta == 0:
+		return false
+	var port: Variant = _economy_port_ref.get_ref() if _economy_port_ref != null else null
+	if not is_instance_valid(port):
+		var loop := Engine.get_main_loop()
+		if loop is SceneTree:
+			var sos := (loop as SceneTree).root.get_node_or_null(^"SOS")
+			if is_instance_valid(sos) and sos.get(&"main") != null:
+				port = sos.get(&"main").get(&"player_controller")
+	if is_instance_valid(port) and port.has_method(&"set_money"):
+		port.call(&"set_money", self, maxi(0, int(port.get(&"money")) + delta))
+		return true
+	return false
+
+
+func reset_population_grace() -> void:
+	if _population_port != null and _population_port.has_method(&"reset_grace"):
+		_population_port.call(&"reset_grace")
+		return
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree:
+		var sos := (loop as SceneTree).root.get_node_or_null(^"SOS")
+		if is_instance_valid(sos) and sos.get(&"main") != null:
+			var lc: Variant = sos.get(&"main").get(&"level_controller")
+			var lvl: Variant = lc.get(&"_cur_scene") if is_instance_valid(lc) else null
+			if is_instance_valid(lvl) and lvl.get(&"wave_manager") != null:
+				var pop_svc: Variant = lvl.get(&"wave_manager").get(&"population_service")
+				if pop_svc != null and pop_svc.has_method(&"reset_grace"):
+					pop_svc.call(&"reset_grace")
+
+
+func is_population_crisis(threshold_ratio: float = 0.60) -> bool:
+	var pop_svc: Variant = _population_port
+	if pop_svc == null:
+		var loop := Engine.get_main_loop()
+		if loop is SceneTree:
+			var sos := (loop as SceneTree).root.get_node_or_null(^"SOS")
+			if is_instance_valid(sos) and sos.get(&"main") != null:
+				var lc: Variant = sos.get(&"main").get(&"level_controller")
+				var lvl: Variant = lc.get(&"_cur_scene") if is_instance_valid(lc) else null
+				if is_instance_valid(lvl) and lvl.get(&"wave_manager") != null:
+					pop_svc = lvl.get(&"wave_manager").get(&"population_service")
+	if pop_svc == null:
+		return false
+	var max_pop := int(pop_svc.get(&"max_population"))
+	if max_pop <= 0:
+		return false
+	return float(int(pop_svc.get(&"current_population"))) / float(max_pop) >= threshold_ratio
 
 
 func _get_attribute_service() -> AttributeService:
@@ -84,12 +184,35 @@ func register_unit(unit: BaseUnit) -> void:
 		_ally_units[id] = weakref(unit)
 	unit.runtime.session_id = session_id
 	unit.runtime.instance_id = id
+	unit.set_meta(&"_combat_context_ref", weakref(self))
 	unit.logical_death.connect(_on_unit_left.bind(id), CONNECT_ONE_SHOT)
 	unit.tree_exiting.connect(_on_unit_tree_exiting.bind(id), CONNECT_ONE_SHOT)
 	if unit.player_group == 0:
 		for subscription in _scoped_bundles.values():
 			_mount_scoped_bundle(subscription, unit)
+		_mount_unit_declarative_economy_bundle(unit)
 		recompute_synergies()
+
+
+func _mount_unit_declarative_economy_bundle(unit: BaseUnit) -> void:
+	if not is_instance_valid(unit) or unit.clazz == null:
+		return
+	var base_g: int = int(unit.clazz.get(&"wave_clear_gold_base")) if unit.clazz.get(&"wave_clear_gold_base") != null else 0
+	var per_star_g: int = int(unit.clazz.get(&"wave_clear_gold_per_star")) if unit.clazz.get(&"wave_clear_gold_per_star") != null else 0
+	if base_g <= 0 and per_star_g <= 0:
+		return
+	var eff := WaveClearGoldEffectScript.new()
+	eff.base_gold = base_g
+	eff.per_star_gold = per_star_g
+	var rule := TriggerRuleDefinition.new()
+	rule.rule_id = &"unit_wave_clear_gold"
+	rule.event_name = &"on_wave_clear"
+	rule.scope = TriggerRuleDefinition.RuleScope.GLOBAL
+	rule.effects.assign([eff])
+	var bundle := ModifierBundle.new()
+	bundle.bundle_id = &"unit_wave_clear_gold"
+	bundle.trigger_rules.assign([rule])
+	apply_unit_bundle(bundle, unit, "wave_clear_gold")
 
 
 func _release_unit_bundles(id: int) -> void:
@@ -103,7 +226,9 @@ func _release_unit_bundles(id: int) -> void:
 	_unit_bundles.erase(id)
 
 
-func _on_unit_left(_unit: BaseUnit, id: int) -> void:
+func _on_unit_left(unit: BaseUnit, id: int) -> void:
+	if is_instance_valid(unit) and unit.has_method(&"on_removed_from_battle_context"):
+		unit.call(&"on_removed_from_battle_context")
 	_release_unit_bundles(id)
 	for subscription in _scoped_bundles.values():
 		var mounts: Dictionary = subscription.mounts
@@ -169,7 +294,26 @@ func get_active_allies() -> Array:
 
 
 func recompute_synergies() -> void:
+	for p_tag in draft.pantheon_counts.keys():
+		synergies.set_external_count(p_tag, int(draft.pantheon_counts[p_tag]))
 	synergies.recompute(get_active_allies(), Callable(self, &"apply_bundle"))
+	for sid in synergies._definitions.keys():
+		var is_active: bool = synergies.get_active_tier(sid) >= 0
+		var def: SynergyDefinition = synergies._definitions[sid]
+		if is_active and not _synergy_global_stats.has(sid):
+			var applied: Dictionary = {}
+			for stat_key in def.global_stat_deltas.keys():
+				var sk := StringName(str(stat_key))
+				var delta := float(def.global_stat_deltas[stat_key])
+				global_stats[sk] = float(global_stats.get(sk, 0.0)) + delta
+				applied[sk] = delta
+			if not applied.is_empty():
+				_synergy_global_stats[sid] = applied
+		elif not is_active and _synergy_global_stats.has(sid):
+			var prev: Dictionary = _synergy_global_stats[sid]
+			for sk in prev.keys():
+				global_stats[sk] = float(global_stats.get(sk, 0.0)) - float(prev[sk])
+			_synergy_global_stats.erase(sid)
 
 
 func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: String = "") -> CombatTypes.LeaseScope:
@@ -192,6 +336,20 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 			var c_lease := ctrl_svc.acquire(target, cap)
 			if c_lease.is_valid():
 				scope.track(c_lease, Callable(ctrl_svc, &"release"))
+
+	if is_instance_valid(target) and target.get(&"runtime") != null:
+		if bundle.item_slot_unlock_bonus != 0 or bundle.unlock_all_item_slots:
+			var slot_key := "bundle:%s:%d:%s" % [String(bundle.bundle_id), target.get_instance_id(), instance_key]
+			var rt: Object = target.get(&"runtime")
+			rt.call(&"acquire_slot_lease", slot_key, bundle.item_slot_unlock_bonus, bundle.unlock_all_item_slots)
+			scope.track(CombatTypes.Lease.create(1, 1, &"slot_unlock"), func(_lease: CombatTypes.Lease) -> void:
+				if is_instance_valid(target) and target.get(&"runtime") != null:
+					target.get(&"runtime").call(&"release_slot_lease", slot_key)
+					if target is BaseUnit:
+						SignalBus.unit_item_slots_changed.emit(target)
+			)
+			if target is BaseUnit:
+				SignalBus.unit_item_slots_changed.emit(target)
 
 	for idx in bundle.trigger_rules.size():
 		var rule: TriggerRuleDefinition = bundle.trigger_rules[idx]
@@ -245,8 +403,8 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 func install_scoped_bundle(bundle: ModifierBundle, key: String, tower_type: StringName = &"") -> bool:
 	if bundle == null or _scoped_bundles.has(key):
 		return false
-	if bundle.stat_modifiers.is_empty() and bundle.control_locks.is_empty() and bundle.trigger_rules.is_empty():
-		return false
+	if bundle.stat_modifiers.is_empty() and bundle.control_locks.is_empty() and bundle.trigger_rules.is_empty() and bundle.item_slot_unlock_bonus == 0 and not bundle.unlock_all_item_slots:
+		return true
 	var subscription := {"bundle": bundle, "tower_type": tower_type, "key": key, "mounts": {}}
 	_scoped_bundles[key] = subscription
 	var scope := CombatTypes.LeaseScope.new()
@@ -273,6 +431,8 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 	unit_bundle.bundle_id = bundle.bundle_id
 	unit_bundle.stat_modifiers = bundle.stat_modifiers
 	unit_bundle.control_locks = bundle.control_locks
+	unit_bundle.item_slot_unlock_bonus = bundle.item_slot_unlock_bonus
+	unit_bundle.unlock_all_item_slots = bundle.unlock_all_item_slots
 	subscription.mounts[unit.get_instance_id()] = apply_bundle(unit_bundle, unit)
 
 
@@ -293,6 +453,42 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 
 func record_kill(payload: CombatEventPayload) -> void:
 	emit_combat_event(&"on_unit_killed", payload)
+	total_kills += 1
+	var kill_mult := float(global_stats.get(&"kill_count_mult", 0.0))
+	effective_kill_progress += 1.0 + kill_mult
+	while _next_kill_threshold_idx < KILL_BLESSING_THRESHOLDS.size() and effective_kill_progress >= float(KILL_BLESSING_THRESHOLDS[_next_kill_threshold_idx]):
+		_next_kill_threshold_idx += 1
+		blessing_draft_requested.emit(&"kill_milestone", 3, 0)
+
+	if is_instance_valid(payload.target) and payload.target.get(&"clazz") != null:
+		var t_clz_boss: Variant = payload.target.get(&"clazz")
+		if t_clz_boss.get(&"is_boss") == true:
+			blessing_draft_requested.emit(&"boss_killed", 4, 2 if current_wave_index >= 10 else 1)
+
+	# Grant unit EXP to killing source if available
+	if is_instance_valid(payload.source) and payload.source.get(&"runtime") != null:
+		var exp_amt := 10.0
+		if is_instance_valid(payload.target) and payload.target.get(&"clazz") != null:
+			var t_clz: Variant = payload.target.get(&"clazz")
+			if t_clz.get(&"is_boss") == true:
+				exp_amt = 150.0
+			elif int(t_clz.get(&"population_weight")) >= 2:
+				exp_amt = 40.0
+		var gained: int = payload.source.runtime.grant_exp(exp_amt)
+		if gained > 0:
+			var attr_svc := _get_attribute_service()
+			if attr_svc != null:
+				payload.source.runtime.sync_attribute_leases(payload.source, attr_svc)
+		# Grant EXP to equipped growth equipment
+		var item_map_val: Variant = payload.source.get(&"item_map")
+		if item_map_val is Dictionary:
+			var attr_svc2 := _get_attribute_service()
+			for eq in item_map_val.values():
+				if is_instance_valid(eq) and eq.has_method(&"grant_equip_exp"):
+					var eq_gained: int = eq.call(&"grant_equip_exp", exp_amt)
+					if eq_gained > 0 and attr_svc2 != null and is_instance_valid(SystemUtil.item_system):
+						SystemUtil.item_system.sync_item_affix_leases(eq, payload.source, attr_svc2)
+
 	kill_streak += 1
 	streak_timer = STREAK_WINDOW
 	for milestone in STREAK_MILESTONES:
@@ -321,6 +517,7 @@ func adjust_leak_damage(amount: int) -> int:
 
 
 func on_wave_start(wave_index: int) -> void:
+	current_wave_index = wave_index
 	_tree_block_spent = 0
 	kill_streak = 0
 	streak_timer = 0.0
@@ -334,15 +531,28 @@ func on_wave_start(wave_index: int) -> void:
 	emit_combat_event(&"on_wave_start", CombatEventPayload.create(&"on_wave_start", "wave:%d" % wave_index, null, null, 0, {"wave_index": wave_index}))
 
 
+func on_wave_cleared_check(wave_index: int) -> void:
+	if wave_index in WAVE_BLESSING_TRIGGERS:
+		blessing_draft_requested.emit(&"wave_clear", 4, 1)
+
+
 func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
-	ticker.advance(delta)
-	statuses.advance(delta)
+	if statuses != null:
+		buff_service = statuses
+	if ticker != null:
+		ticker.advance(delta)
+	if statuses != null:
+		statuses.advance(delta)
+	_advancing_with_statuses = statuses != null
 	advance_rules_only(delta)
+	_advancing_with_statuses = false
 
 
 func advance_rules_only(delta: float) -> void:
 	if _local_ticker != null:
 		_local_ticker.advance(delta)
+	if not _advancing_with_statuses and buff_service != null:
+		buff_service.advance(delta)
 	if streak_timer > 0.0:
 		streak_timer = maxf(0.0, streak_timer - delta)
 		if streak_timer <= 0.0:
@@ -370,10 +580,19 @@ func clear() -> void:
 		if scope != null:
 			scope.release_all()
 	_persistent_scopes.clear()
+	for sid in _synergy_global_stats.keys():
+		var prev: Dictionary = _synergy_global_stats[sid]
+		for sk in prev.keys():
+			global_stats[sk] = float(global_stats.get(sk, 0.0)) - float(prev[sk])
+	_synergy_global_stats.clear()
 	draft.clear()
 	synergies.clear()
 	rules.clear()
 	triggers.clear()
+	for wr in _units.values():
+		var u: Variant = wr.get_ref() if wr != null else null
+		if is_instance_valid(u) and u.has_method(&"on_removed_from_battle_context"):
+			u.call(&"on_removed_from_battle_context")
 	_units.clear()
 	_ally_units.clear()
 	_wave_streak_reached.clear()

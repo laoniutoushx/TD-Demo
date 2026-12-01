@@ -1,0 +1,58 @@
+{
+  "rarities": [
+    { "id": "white",  "name": "白色", "order": 0, "affix_count": 1, "stat_mult": 1.00, "salvage_dust": 5 },
+    { "id": "green",  "name": "绿色", "order": 1, "affix_count": 2, "stat_mult": 1.25, "salvage_dust": 12 },
+    { "id": "blue",   "name": "蓝色", "order": 2, "affix_count": 3, "stat_mult": 1.55, "salvage_dust": 28 },
+    { "id": "red",    "name": "红色", "order": 3, "affix_count": 3, "stat_mult": 1.90, "salvage_dust": 60 },
+    { "id": "purple", "name": "紫色", "order": 4, "affix_count": 4, "stat_mult": 2.35, "salvage_dust": 130 },
+    { "id": "orange", "name": "橙色", "order": 5, "affix_count": 4, "stat_mult": 2.90, "salvage_dust": 300 }
+  ],
+  "drop_rules": {
+    "normal_base_rate": 0.03,
+    "pity_threshold": 25,
+    "pity_bonus_per_miss": 0.05,
+    "normal_rarity_weights": { "white": 62, "green": 28, "blue": 8, "red": 2 },
+    "elite_rarity_weights":  { "green": 25, "blue": 45, "red": 22, "purple": 8 },
+    "boss_rarity_weights":   { "red": 35, "purple": 48, "orange": 17 },
+    "boss_double_drop_chance": 0.25
+  },
+  "merge_rules": {
+    "merge_count_required": 3,
+    "great_success_chance": 0.15,
+    "directed_merge_dust_cost": 25,
+    "legendary_recipe_dust_cost": 80,
+    "inventory_capacity": 24
+  },
+  "growth_equip_rules": {
+    "max_level": 10,
+    "base_exp_req": 80,
+    "exp_growth_per_level": 1.30,
+    "stat_mult_per_level": 0.14
+  },
+  "affix_pool": [
+    { "id": "atk_pct",      "name": "攻击力%",   "min": 0.08, "max": 0.14 },
+    { "id": "spd_pct",      "name": "攻速%",     "min": 0.08, "max": 0.14 },
+    { "id": "crit_chance",  "name": "暴击率",    "min": 0.04, "max": 0.08 },
+    { "id": "crit_mult",    "name": "暴击伤害",  "min": 0.15, "max": 0.25 },
+    { "id": "dmg_amp",      "name": "全伤害%",   "min": 0.06, "max": 0.11 },
+    { "id": "armor_pen",    "name": "护甲穿透",  "min": 0.08, "max": 0.14 },
+    { "id": "boss_dmg",     "name": "首领增伤",  "min": 0.10, "max": 0.18 }
+  ],
+  "orange_uniques": [
+    {
+      "id": "storm_crossbow", "name": "风暴连弩(成长)", "is_growth_equip": true,
+      "bonus_effects": { "spd_pct": 0.22, "crit_chance": 0.12 },
+      "stat_per_level": { "agi": 1.5, "str": 0.5 }
+    },
+    {
+      "id": "hellfire_cannon", "name": "炼狱火炮(成长)", "is_growth_equip": true,
+      "bonus_effects": { "atk_pct": 0.25, "dmg_amp": 0.15 },
+      "stat_per_level": { "spi": 1.6, "str": 0.8 }
+    },
+    {
+      "id": "void_breaker", "name": "碎虚之矛(成长)", "is_growth_equip": true,
+      "bonus_effects": { "boss_dmg": 0.30, "atk_pct": 0.20 },
+      "stat_per_level": { "con": 1.5, "str": 1.2 }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_yji4r"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_mh5mu"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_1maed"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_gorof"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="5_cnb1b"]
+
+[sub_resource type="Resource" id="Resource_dna2f"]
+script = ExtResource("2_mh5mu")
+
+[resource]
+script = ExtResource("5_cnb1b")
+card_id = &"gonggong_tide"
+title = "共工·沧溟逆潮"
+desc = "人口达到 60% 时，已减速的敌人额外减速，受到的定时控制延长 20%。"
+bundle = SubResource("Resource_dna2f")
+pantheon = &"frost"
+rarity = 2
+global_stat_deltas = {
+&"crisis_slow_boost": 0.2
+}

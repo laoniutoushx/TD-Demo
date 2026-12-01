@@ -1,0 +1,75 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_awmx2"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_teran"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_ypems"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_041ih"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_7qhwb"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_lh7gy"]
+
+[sub_resource type="Resource" id="Resource_btg2b"]
+script = ExtResource("4_041ih")
+use_layered_defense = true
+armor_shell = 40.0
+clz_name = "orc_wave_03"
+model_path = ExtResource("3_ypems")
+title = "西方兽人军团"
+defense_element_type = 5
+unit_move_type = 1
+armor_amount = 5.0
+magic_resistance = 0.05
+money_reward = 5
+max_health = 150.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_qsvb0"]
+script = ExtResource("1_awmx2")
+enemy_res_name = "orc_wave_03"
+enemy_resource = SubResource("Resource_btg2b")
+spawn_interval = 0.85
+enemy_amount = 22
+
+[sub_resource type="Resource" id="Resource_6qikh"]
+script = ExtResource("4_041ih")
+use_layered_defense = true
+armor_shell = 64.0
+population_weight = 2
+clz_name = "orc_elite_w03"
+model_path = ExtResource("3_ypems")
+title = "西方兽人精锐"
+defense_element_type = 5
+unit_move_type = 1
+armor_amount = 11.0
+magic_resistance = 0.05
+money_reward = 15
+max_health = 330.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_xcsr5"]
+script = ExtResource("1_awmx2")
+enemy_res_name = "orc_elite_w03"
+enemy_resource = SubResource("Resource_6qikh")
+spawn_start_delay = 1.5
+spawn_interval = 2.55
+enemy_amount = 1
+
+[resource]
+script = ExtResource("6_lh7gy")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w03"
+enemy_spawner_resource = Array[ExtResource("1_awmx2")]([SubResource("Resource_qsvb0"), SubResource("Resource_xcsr5")])

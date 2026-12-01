@@ -23,65 +23,59 @@ func _ready() -> void:
 	super._ready()	
 
 
+const ItemFormatterScript = preload("res://System/item_system/item_description_formatter.gd")
+
 func refresh_slot_indicator_info(_slot: BaseSlot) -> void:
 	if not _slot.reference:
 		return 
 
-	if _slot.reference is Item:
+	if _slot.reference is Item or _slot.reference is ItemResource:
 		_slot_info(_slot)
+
+
+func show_item_resource(item_res: ItemResource) -> void:
+	if item_res == null:
+		return
+	_populate_item_ui(item_res)
 
 
 # 依据 base_slot 显示对应提示信息（数据驱动）
 func _slot_info(_slot: BaseSlot) -> void:
-	var item = _slot.reference as Item
-	var level_comp: LevelComp = CommonUtil.get_component_by_name(item, "LevelComp")
+	_populate_item_ui(_slot.reference)
 
-	# Meta
-	if item.title:
-		title.text = str(item.title)
-		title.visible = true
-	else:
-		title.visible = false
 
-	if level_comp and level_comp.level:
-		level.text = "等级 %s" % [str(level_comp.level)]
+func _populate_item_ui(item_obj: Variant) -> void:
+	if item_obj == null:
+		return
+	var tier: int = ItemFormatterScript.get_rarity_tier(item_obj)
+	var d_name: String = ItemFormatterScript.get_display_name(item_obj)
+	var r_short: String = ItemFormatterScript.get_rarity_short(tier)
+	var r_color := Color.from_string(ItemFormatterScript.get_rarity_color(tier), Color.WHITE)
+	title.text = "[%s] %s" % [r_short, d_name]
+	title.modulate = r_color
+	title.visible = true
+
+	if item_obj.get(&"is_growth_equip") == true:
+		var lv := int(item_obj.get(&"equip_level")) if item_obj.get(&"equip_level") != null else 1
+		var max_lv := int(item_obj.get(&"equip_max_level")) if item_obj.get(&"equip_max_level") != null else 10
+		level.text = "成长 Lv.%d/%d" % [lv, max_lv]
 		level.visible = true
 	else:
 		level.visible = false
 
-	if item.desc:
-		desc.text = str(item.desc)
-		desc.visible = true
-	else:
-		desc.visible = false
-	
+	desc.bbcode_enabled = true
+	desc.text = ItemFormatterScript.format_item_bbcode(item_obj)
+	desc.visible = true
 
-	# Cost
-	if item.mana_cost:
-		mana_cost.text = "魔法消耗： %s" % str(item.mana_cost)
-		mana_cost.visible = true
-	else:
-		mana_cost.visible = false
-
-	if item.money_cost:
-		money_cost.text = "金钱： %s" % str(item.money_cost)
-		money_cost.visible = true
-	else:
-		money_cost.visible = false
-
-	if item.wood_cost:
-		wood_cost.text = "木材： %s" % str(item.wood_cost)
-		wood_cost.visible = true
-	else:
-		wood_cost.visible = false
-
-
-	# Functional
-	if item.value:
-		damage.text = "伤害： %s" % str(item.value)
-		damage.visible = true
-	else:
-		damage.visible = false
+	mana_cost.visible = false
+	money_cost.visible = false
+	wood_cost.visible = false
+	damage.visible = false
+	damage_range.visible = false
+	duration.visible = false
+	wave.visible = false
+	target_type.visible = false
+	init_num.visible = false
 
 	# if item.init_num:
 	# 	init_num.text = "数量： %s" % str(item.init_num)

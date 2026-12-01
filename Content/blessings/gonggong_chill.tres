@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="AreaSelector"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_1wfuh"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_nlqt6"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_xpxn1"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_bad1f"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_7q6yj"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_ila2t"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_q1w1a"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="8_5y0gg"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_6lfwb"]
+
+[sub_resource type="Resource" id="AreaEnemyTargets"]
+script = ExtResource("AreaSelector")
+
+[sub_resource type="Resource" id="Resource_n7tu1"]
+script = ExtResource("3_xpxn1")
+op = 1
+value = -0.16
+
+[sub_resource type="Resource" id="Resource_8lnbc"]
+script = ExtResource("7_q1w1a")
+buff_id = &"gonggong_slow"
+group_id = &"move_slow"
+modifiers = Array[ExtResource("3_xpxn1")]([SubResource("Resource_n7tu1")])
+duration = 3.0
+stacking = 3
+
+[sub_resource type="Resource" id="Resource_2pfg3"]
+script = ExtResource("8_5y0gg")
+damage_multiplier = 0.0
+on_hit_buff = SubResource("Resource_8lnbc")
+target_selector = SubResource("AreaEnemyTargets")
+
+[sub_resource type="Resource" id="Resource_fb0fn"]
+script = ExtResource("4_bad1f")
+event_name = &"on_primary_hit"
+effects = Array[ExtResource("6_ila2t")]([SubResource("Resource_2pfg3")])
+
+[sub_resource type="Resource" id="Resource_d6t6c"]
+script = ExtResource("2_nlqt6")
+trigger_rules = Array[ExtResource("4_bad1f")]([SubResource("Resource_fb0fn")])
+
+[resource]
+script = ExtResource("9_6lfwb")
+card_id = &"gonggong_chill"
+title = "共工·玄冥寒流"
+desc = "为普攻附加群体减速(move_slow)。"
+unique_per_run = false
+bundle = SubResource("Resource_d6t6c")
+pantheon = &"frost"
+max_stacks = 3

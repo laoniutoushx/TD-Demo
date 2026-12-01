@@ -14,10 +14,17 @@ class _AcquireBuffRuntime extends EffectRuntime:
 	var _def: AcquireBuffEffect
 	var _lease: CombatTypes.Lease = null
 
+	var _ctx_bctx_ref: WeakRef = null
+
 	func _init(p_def: AcquireBuffEffect) -> void:
 		_def = p_def
 
-	func _get_buff_service() -> BuffService:
+	func _get_buff_service(ctx: ExecutionContext = null) -> BuffService:
+		var bctx: Variant = ctx.params.get(&"battle_context") if ctx != null else (_ctx_bctx_ref.get_ref() if _ctx_bctx_ref != null else null)
+		if bctx != null and bctx.has_method(&"resolve_buff_service"):
+			var resolved: BuffService = bctx.call(&"resolve_buff_service") as BuffService
+			if resolved != null:
+				return resolved
 		var loop := Engine.get_main_loop()
 		if loop is SceneTree:
 			var sys_util := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
@@ -28,7 +35,10 @@ class _AcquireBuffRuntime extends EffectRuntime:
 		return null
 
 	func start(ctx: ExecutionContext) -> void:
-		var svc := _get_buff_service()
+		var bctx: Variant = ctx.params.get(&"battle_context")
+		if bctx is Object and is_instance_valid(bctx):
+			_ctx_bctx_ref = weakref(bctx)
+		var svc := _get_buff_service(ctx)
 		if _def.buff_definition == null or svc == null:
 			return
 		var target := ctx.get_target()
@@ -41,7 +51,20 @@ class _AcquireBuffRuntime extends EffectRuntime:
 			var selected := _def.target_selector.select(src, [target])
 			if selected.is_empty():
 				return
-		_lease = svc.acquire(_def.buff_definition, src if is_instance_valid(src) else self, target, ctx.source_snapshot)
+		var definition := _def.buff_definition
+		if (
+			bctx != null
+			and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED
+			and not definition.controls.is_empty()
+			and svc.has_active_group(target, &"move_slow")
+			and bctx.has_method(&"is_population_crisis")
+			and bctx.is_population_crisis()
+		):
+			var boost := clampf(float(bctx.global_stats.get(&"crisis_slow_boost", 0.0)), 0.0, 0.60)
+			if boost > 0.0:
+				definition = definition.duplicate() as BuffDefinition
+				definition.duration *= 1.0 + boost
+		_lease = svc.acquire(definition, src if is_instance_valid(src) else self, target, ctx.source_snapshot)
 
 	func dispose() -> void:
 		if disposed:

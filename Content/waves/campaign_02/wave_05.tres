@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_kg1p3"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_yrgli"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_cxx40"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_ycjno"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_5u4pl"]
+[ext_resource type="Resource" path="res://Content/bosses/skullcrusher.tres" id="6_xkofj"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="7_34265"]
+
+[sub_resource type="Resource" id="Resource_f47vm"]
+script = ExtResource("4_ycjno")
+use_layered_defense = true
+armor_shell = 108.0
+clz_name = "ember_orc_w05"
+model_path = ExtResource("3_cxx40")
+title = "余烬兽人军团"
+defense_element_type = 1
+unit_move_type = 1
+armor_amount = 12.0
+magic_resistance = 0.1
+money_reward = 6
+max_health = 350.0
+move_speed = 4.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+
+[sub_resource type="Resource" id="Resource_d3qi2"]
+script = ExtResource("1_kg1p3")
+enemy_res_name = "ember_orc_w05"
+enemy_resource = SubResource("Resource_f47vm")
+spawn_interval = 1.0
+enemy_amount = 20
+
+[sub_resource type="Resource" id="Resource_rdc30"]
+script = ExtResource("1_kg1p3")
+enemy_res_name = "skullcrusher"
+enemy_resource = ExtResource("6_xkofj")
+spawn_start_delay = 2.0
+spawn_interval = 1.0
+enemy_amount = 1
+
+[resource]
+script = ExtResource("7_34265")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign2_w05"
+enemy_spawner_resource = Array[ExtResource("1_kg1p3")]([SubResource("Resource_d3qi2"), SubResource("Resource_rdc30")])

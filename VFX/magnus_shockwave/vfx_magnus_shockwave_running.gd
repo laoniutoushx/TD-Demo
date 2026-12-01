@@ -63,6 +63,28 @@ static func _get_crescent_mesh() -> ArrayMesh:
 		st.set_uv(Vector2(u0, 0.0)); st.add_vertex(a)
 		st.set_uv(Vector2(u1, 1.0)); st.add_vertex(c)
 		st.set_uv(Vector2(u0, 1.0)); st.add_vertex(d)
+	# Twin swept-back aerodynamic flank cyclone ribbons (侧翼气旋与卷尘)
+	for side_sign in [-1.0, 1.0]:
+		var s_segs := 10
+		for i in range(s_segs):
+			var v0 := float(i) / float(s_segs)
+			var v1 := float(i + 1) / float(s_segs)
+			var x0: float = side_sign * lerpf(2.9, 1.85, v0)
+			var x1: float = side_sign * lerpf(2.9, 1.85, v1)
+			var z0 := lerpf(0.2, -5.8, v0)
+			var z1 := lerpf(0.2, -5.8, v1)
+			var h0 := lerpf(0.25, 1.55, sin(v0 * PI))
+			var h1 := lerpf(0.25, 1.55, sin(v1 * PI))
+			var p00 := Vector3(x0, 0.16, z0)
+			var p10 := Vector3(x1, 0.16, z1)
+			var p11 := Vector3(x1 * 0.92, h1, z1)
+			var p01 := Vector3(x0 * 0.92, h0, z0)
+			st.set_uv(Vector2(0.18, v0)); st.add_vertex(p00)
+			st.set_uv(Vector2(0.18, v1)); st.add_vertex(p10)
+			st.set_uv(Vector2(0.82, v1)); st.add_vertex(p11)
+			st.set_uv(Vector2(0.18, v0)); st.add_vertex(p00)
+			st.set_uv(Vector2(0.82, v1)); st.add_vertex(p11)
+			st.set_uv(Vector2(0.82, v0)); st.add_vertex(p01)
 	_shared_crescent_mesh = st.commit()
 	return _shared_crescent_mesh
 
@@ -114,8 +136,11 @@ func configure(origin_world: Vector3, dir_xz: Vector3, max_dist: float = 18.0, w
 	_max_distance = maxf(6.0, max_dist)
 	_wave_width = maxf(2.0, width)
 	if is_instance_valid(ground_trail):
-		ground_trail.scale = Vector3(_wave_width * 1.15, 1.0, _max_distance)
+		var gw := _wave_width * 1.25
+		ground_trail.scale = Vector3(gw, 1.0, _max_distance)
 		ground_trail.position = Vector3(0.0, 0.16, _max_distance * 0.5)
+		if _trail_mat != null:
+			_trail_mat.set_shader_parameter(&"trail_aspect", _max_distance / maxf(1.0, gw))
 
 
 func set_stage_state(elapsed: float) -> void:

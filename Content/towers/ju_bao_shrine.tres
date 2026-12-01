@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_iov6d"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_jcn33"]
+
+[resource]
+script = ExtResource("3_jcn33")
+targeting_mode = 0
+shell_damage_multiplier = 1.0
+tower_tier = 1
+archetype = &""
+max_instance_count = 1
+unlocked_by_default = true
+stage_names = Array[String](["凡器·招财龛", "灵宝·聚宝神龛", "仙器·金玉满堂", "神器·玄坛聚宝坛"])
+can_branch_element_at_star2 = false
+magic_forms = Array[Resource]([])
+wave_clear_gold_base = 18
+wave_clear_gold_per_star = 6
+initial_item_slots = 0
+max_item_slots = 1
+slot_unlock_stars = Array[int]([])
+clz_name = "ju_bao_shrine"
+model_path = ExtResource("2_iov6d")
+title = "聚宝财神龛"
+icon_path = "res://Asserts/Images/icon/talent/greedy_talent.png"
+attack_element_type = 2
+money_cost = 60.0
+turn_speed = 10.0
+attack_speed = 0.6
+attack_range = 18.0
+attack_value = 4.0
+strength_range = Vector2(1, 3)
+agility_range = Vector2(3, 6)
+spirit_range = Vector2(8, 12)
+constitution_range = Vector2(10, 14)
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"

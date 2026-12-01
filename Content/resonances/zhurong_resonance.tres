@@ -1,0 +1,68 @@
+[gd_resource type="Resource" script_class="SynergyDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="AreaSelector"]
+[ext_resource type="Script" path="res://System/combat/synergy_definition.gd" id="1_ytiw0"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_5elsr"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="3_lggul"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="4_hc4ps"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="5_h2lve"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="6_1hgme"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="7_spvva"]
+[ext_resource type="Script" path="res://System/combat/effects/damage_effect.gd" id="8_66t2k"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="9_ktae5"]
+[ext_resource type="Script" path="res://System/combat/effects/aoe_burst_effect.gd" id="10_xmsu7"]
+
+[sub_resource type="Resource" id="AreaEnemyTargets"]
+script = ExtResource("AreaSelector")
+max_targets = 1
+
+[sub_resource type="Resource" id="Resource_4kgsa"]
+script = ExtResource("8_66t2k")
+damage_multiplier = 0.0
+flat_bonus = 18.0
+apply_source_modifiers = false
+
+[sub_resource type="Resource" id="Resource_upknl"]
+script = ExtResource("9_ktae5")
+buff_id = &"burn"
+group_id = &"burn"
+duration = 5.0
+period = 1.0
+stacking = 2
+max_stacks = 10
+periodic_effects = Array[Resource]([SubResource("Resource_4kgsa")])
+
+[sub_resource type="Resource" id="Resource_3cctg"]
+script = ExtResource("10_xmsu7")
+damage_multiplier = 0.0
+on_hit_buff = SubResource("Resource_upknl")
+target_selector = SubResource("AreaEnemyTargets")
+spread_buff_group = &"burn"
+
+[sub_resource type="Resource" id="SourceBuffCondition"]
+script = ExtResource("6_1hgme")
+kind = 3
+tag_value = &"burn"
+
+[sub_resource type="Resource" id="Resource_8etly"]
+script = ExtResource("5_h2lve")
+event_name = &"on_unit_killed"
+conditions = Array[ExtResource("6_1hgme")]([SubResource("SourceBuffCondition")])
+effects = Array[ExtResource("7_spvva")]([SubResource("Resource_3cctg")])
+
+[sub_resource type="Resource" id="Resource_cr4d2"]
+script = ExtResource("3_lggul")
+trigger_rules = Array[ExtResource("5_h2lve")]([SubResource("Resource_8etly")])
+
+[resource]
+script = ExtResource("1_ytiw0")
+synergy_id = &"zhurong_resonance"
+required_tag = &"flame"
+apply_to_all_allies = true
+tiers = Array[Dictionary]([{
+"bundle": SubResource("Resource_cr4d2"),
+"required_count": 3
+}])
+global_stat_deltas = {
+&"burn_blocks_regen": 1.0
+}

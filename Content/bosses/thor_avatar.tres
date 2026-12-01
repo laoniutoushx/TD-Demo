@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_42k1j"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="2_ic4et"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_cf2so"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_0btd7"]
+
+[resource]
+script = ExtResource("3_cf2so")
+use_layered_defense = true
+armor_shell = 5500.0
+population_weight = 6
+is_boss = true
+summon_interval = 14.0
+summon_count = 4
+shield_interval = 18.0
+jam_interval = 20.0
+clz_name = "thor_avatar"
+model_path = ExtResource("2_ic4et")
+title = "西方雷神·索尔化身"
+defense_element_type = 6
+unit_move_type = 1
+armor_amount = 55.0
+magic_resistance = 0.2
+money_reward = 80
+max_health = 22000.0
+move_speed = 3.0
+turn_speed = 8.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"

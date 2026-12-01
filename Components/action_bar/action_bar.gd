@@ -84,7 +84,8 @@ func deregister_active(cale: Callable):
 
 func register_active_exec(is_active: bool):
 	for active_cale in active_callback_list:
-		active_cale.call(is_active)
+		if active_cale.is_valid():
+			active_cale.call(is_active)
 
 
 func show_toggle() -> void:
@@ -294,6 +295,7 @@ class SelectionBarComponent extends BaseBarComponent:
 			_action_bar.deregister_active(_s.active_callback)
 
 			_slots.erase(_s)
+			_selection_bar.remove_child(_s)
 			_s.queue_free()
 
 
@@ -309,6 +311,7 @@ class SelectionBarComponent extends BaseBarComponent:
 		_slots = []
 		for child: BaseSlot in _selection_bar.get_children():
 			_action_bar.deregister_active(child.active_callback)
+			_selection_bar.remove_child(child)
 			child.queue_free()
 
 
@@ -563,7 +566,7 @@ class BuffBarComponent extends BaseBarComponent:
 				if _ele_slot.reference:
 					_slot_fill_num -= 1
 				_slot_num -= 1
-
+				_buff_bar.remove_child(_ele_slot)
 				_ele_slot.queue_free()
 
 
@@ -574,6 +577,7 @@ class BuffBarComponent extends BaseBarComponent:
 		_slots = []
 		for child: BaseSlot in _buff_bar.get_children():
 			_action_bar.deregister_active(child.active_callback)
+			_buff_bar.remove_child(child)
 			child.queue_free()
 		_slot_num = 0
 		_slot_fill_num = 0

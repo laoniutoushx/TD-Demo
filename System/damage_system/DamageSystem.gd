@@ -40,6 +40,7 @@ func action(source: BaseUnit, target: BaseUnit):
 	# 并发处理所有火力点 - 不等待完成
 	if not fire_pos_marks.is_empty():
 		source.runtime.attack_counter += 1
+		source.runtime.record_primary_attack_round(attack_uid)
 		var level := SOS.main.level_controller._cur_scene as Level
 		if is_instance_valid(level) and level.combat_context != null:
 			level.combat_context.emit_combat_event(&"on_attack_fired", CombatEventPayload.create(&"on_attack_fired", attack_uid, source, target))
@@ -91,22 +92,32 @@ func process_single_fire_position_async(source: BaseUnit, original_target: BaseU
 func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName) -> DamageCtx:
 	var snapshot := DamageCtx.new(source, target, source.attack_value)
 	snapshot.attack_uid = attack_uid
+	snapshot.attack_round = source.runtime.attack_counter if source.runtime != null else 0
 	snapshot.hit_role = role
 	snapshot.is_secondary = role != &"primary"
 	snapshot.damage_dealt_mult = source.damage_dealt_mult
+	snapshot.attack_element_type = source.attack_element_type
 	var tower := source.clazz as TurretResource
 	snapshot.shell_multiplier = source.shell_damage_mult
 	if tower != null and is_equal_approx(snapshot.shell_multiplier, 1.0):
 		snapshot.shell_multiplier = tower.shell_damage_multiplier
-	preload("res://System/damage_system/damage_resolver.gd").roll_source_critical(snapshot)
+	DamageResolverScript.apply_combat_context_defaults(snapshot, source)
+	DamageResolverScript.roll_source_critical(snapshot)
+	if role == &"primary" and source.runtime != null and source.runtime.is_guaranteed_crit_round(attack_uid):
+		if snapshot.damage_type != DamageCtx.DamageType.CRITICAL:
+			snapshot.damage_type = DamageCtx.DamageType.CRITICAL
+			snapshot.damage *= maxf(source.crit_multiplier, 1.5)
 	return source.action_damage(snapshot)
 
 
 # 处理弹跳链
-func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "") -> void:
-	var current_target = initial_target
+func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "") -> void:
 	var current_dest_pos = dest_pos
 	var current_target_unit_id = target_unit_id
+	var level := SOS.main.level_controller._cur_scene as Level
+	var retention := 1.0
+	if is_instance_valid(level) and level.combat_context != null:
+		retention = clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)), 0.0, 1.0)
 
 	# 弹跳处理
 	for bounce_count in range(source.bounce_times):
@@ -114,19 +125,20 @@ func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: 
 			break
 
 		# 寻找下一个弹跳目标
-		var next_target = get_units_in_range_physics_3d(current_dest_pos, source.bounce_distance, current_target_unit_id)
+		var next_target = get_units_in_range_physics_3d(current_dest_pos, source.bounce_distance, current_target_unit_id, source.player_group)
 
 		if not next_target:
 			break
 
 		# 计算新的发射位置
-		var new_fire_pos = Vector3(current_target.global_position.x, current_target._height / 2, current_target.global_position.z)
+		var new_fire_pos: Vector3 = current_dest_pos
 
 		var controller := SOS.main.level_controller
 		var session := controller.session_id
 		var snapshot := _create_attack_snapshot(source, next_target, attack_uid, &"bounce")
 		if snapshot == null:
 			return
+		snapshot.damage *= pow(retention, bounce_count + 1)
 		var bounce_result = await SystemUtil.barrage_system.action(source, new_fire_pos, next_target, fire_pos_mark, attack_uid, true)
 		if bounce_result.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
 			return
@@ -136,7 +148,6 @@ func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: 
 
 		current_dest_pos = bounce_result[0]
 		current_target_unit_id = bounce_result[1]
-		current_target = bounce_result[2]
 
 
 func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
@@ -147,11 +158,29 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 		return
 	var result := DamageResolverScript.resolve(context, false)
 	var level := SOS.main.level_controller._cur_scene as Level
+	var primary_event_id := 0
 	if context.hit_role == &"primary" and source_active and not result.missed and is_instance_valid(level) and level.combat_context != null:
-		var hit_payload := CombatEventPayload.create(&"on_primary_hit", context.attack_uid, source if source_active else null, target)
+		var hit_payload := CombatEventPayload.create(&"on_primary_hit", context.attack_uid, source, target, 0, {"attack_round": context.attack_round})
 		hit_payload.damage_ctx = context
 		hit_payload.damage_result = result
 		level.combat_context.emit_combat_event(&"on_primary_hit", hit_payload)
+		primary_event_id = hit_payload.event_id
+	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
+		var origin: Vector3 = target.global_position
+		for enemy in get_tree().get_nodes_in_group("enemy"):
+			if enemy != target and enemy is BaseUnit and enemy.is_alive() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
+				var splash_ctx := DamageCtx.new(source, enemy, context.damage * 0.35, context.damage_type, context.damage_source_type)
+				splash_ctx.attack_uid = context.attack_uid
+				splash_ctx.parent_event_id = primary_event_id
+				splash_ctx.proc_depth = context.proc_depth + 1
+				splash_ctx.hit_role = &"splash"
+				splash_ctx.is_secondary = true
+				splash_ctx.attack_element_type = context.attack_element_type
+				splash_ctx.damage_dealt_mult = context.damage_dealt_mult
+				splash_ctx.shell_multiplier = context.shell_multiplier
+				splash_ctx.armor_min_damage_ratio = context.armor_min_damage_ratio
+				splash_ctx.can_crit = false
+				DamageResolverScript.resolve(splash_ctx, false)
 	if result.target_alive and not result.missed and source_active and on_hit != null:
 		if is_instance_valid(level) and level.combat_context != null:
 			var source_ref: WeakRef = weakref(source)
@@ -204,9 +233,9 @@ func _vfx_projectile_destory(target: BaseUnit):
 
 
 # 范围内单位查找
-func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int) -> BaseUnit:
+func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1) -> BaseUnit:
 	for unit in SOS.main.get_tree().get_nodes_in_group("enemy"):
-		if unit is BaseUnit and unit.is_alive() and unit.get_instance_id() != target_unit_id:
+		if unit is BaseUnit and unit.is_alive() and unit.get_instance_id() != target_unit_id and unit.player_group != excluded_team:
 			if unit.global_position.distance_to(center_position) <= range_distance:
 				return unit
 	return null
@@ -221,12 +250,16 @@ func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 	if is_instance_valid(source) and is_instance_valid(target) and target.is_alive():
 		var ctx := DamageCtxPool.get_ctx(source, target, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
 		ctx.skill = skill
+		ctx.attack_element_type = source.attack_element_type
+		if skill is Object and skill.get(&"attack_element_type") != null and int(skill.get(&"attack_element_type")) > 0:
+			ctx.attack_element_type = int(skill.get(&"attack_element_type"))
 		if skill is Skill and skill.skill_meta_res:
 			ctx.can_crit = skill.skill_meta_res.can_crit
 			ctx.can_miss = skill.skill_meta_res.can_miss
 		elif skill is SkillMetaResource:
 			ctx.can_crit = skill.can_crit
 			ctx.can_miss = skill.can_miss
+		DamageResolverScript.apply_combat_context_defaults(ctx, source)
 		return target.take_skill_damage(ctx)
 	return true
 
@@ -261,9 +294,13 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		if edge_distance.length_squared() <= affect_range * affect_range:
 			var ctx := DamageCtxPool.get_ctx(source, unit, dmg_val, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
 			ctx.skill = skill
+			ctx.attack_element_type = source.attack_element_type
+			if skill is Object and skill.get(&"attack_element_type") != null and int(skill.get(&"attack_element_type")) > 0:
+				ctx.attack_element_type = int(skill.get(&"attack_element_type"))
 			if skill.skill_meta_res:
 				ctx.can_crit = skill.skill_meta_res.can_crit
 				ctx.can_miss = skill.skill_meta_res.can_miss
+			DamageResolverScript.apply_combat_context_defaults(ctx, source)
 			if unit.take_skill_damage(ctx):
 				affected.append(unit)
 	return affected
@@ -285,6 +322,7 @@ class DamageCtxPool extends RefCounted:
 		context.shell_multiplier = 1.0
 		context.damage_dealt_mult = 1.0
 		context.attack_uid = ""
+		context.attack_round = 0
 		context.proc_depth = 0
 		context.parent_event_id = 0
 		context.hit_role = &"primary"

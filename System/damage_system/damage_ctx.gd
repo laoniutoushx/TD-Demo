@@ -22,9 +22,12 @@ var damage_dealt_mult: float = 1.0
 var damage: float = 0.0
 var damage_type: DamageType = DamageType.NORMAL
 var damage_source_type: DamageSourceType = DamageSourceType.UNIT
+var attack_element_type: int = 0
+var armor_min_damage_ratio: float = 0.0
 var source: BaseUnit
 var target: BaseUnit
 var attack_uid := ""
+var attack_round := 0
 var proc_depth := 0
 var parent_event_id := 0
 var hit_role: StringName = &"primary"

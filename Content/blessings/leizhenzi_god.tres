@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="1_481p2"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_jog44"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_myftd"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_m8aef"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_tle42"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_73xrx"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="7_yn401"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="8_aull2"]
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="9_wihto"]
+
+[sub_resource type="Resource" id="Resource_mgre2"]
+script = ExtResource("3_myftd")
+attribute = &"bounce_times"
+op = 0
+
+[sub_resource type="Resource" id="Resource_g176r"]
+script = ExtResource("7_yn401")
+buff_id = &"pantheon_stun"
+group_id = &"stun"
+controls = Array[StringName]([&"CanMove"])
+duration = 0.5
+
+[sub_resource type="Resource" id="Resource_i6y5d"]
+script = ExtResource("8_aull2")
+buff_definition = SubResource("Resource_g176r")
+persist_after_phase = true
+
+[sub_resource type="Resource" id="AttackRoundCondition"]
+script = ExtResource("5_tle42")
+kind = 8
+int_value = 4
+
+[sub_resource type="Resource" id="Resource_bubo1"]
+script = ExtResource("4_m8aef")
+event_name = &"on_primary_hit"
+conditions = Array[ExtResource("5_tle42")]([SubResource("AttackRoundCondition")])
+effects = Array[ExtResource("6_73xrx")]([SubResource("Resource_i6y5d")])
+
+[sub_resource type="Resource" id="Resource_x3m41"]
+script = ExtResource("2_jog44")
+stat_modifiers = Array[ExtResource("3_myftd")]([SubResource("Resource_mgre2")])
+trigger_rules = Array[ExtResource("4_m8aef")]([SubResource("Resource_bubo1")])
+
+[resource]
+script = ExtResource("9_wihto")
+card_id = &"leizhenzi_god"
+title = "雷震子·普化天尊"
+desc = "弹跳次数 +1，每座塔每逢第 4、8、12…次普攻命中时，使目标短暂定身。"
+bundle = SubResource("Resource_x3m41")
+pantheon = &"thunder"
+rarity = 3

@@ -1,0 +1,27 @@
+{
+  "waves": [
+    { "wave": 1,  "count": 14, "spawn_interval": 1.0,  "armor_type": "normal", "hp": 80,   "armor": 0,  "shell": 0,   "shield": 0,   "magic_res": 0.0,  "gold": 5,  "elites": 0, "affixes": [], "boss_id": null },
+    { "wave": 2,  "count": 18, "spawn_interval": 0.9,  "armor_type": "wood",   "hp": 110,  "armor": 3,  "shell": 0,   "shield": 0,   "magic_res": 0.0,  "gold": 5,  "elites": 0, "affixes": [], "boss_id": null },
+    { "wave": 3,  "count": 22, "spawn_interval": 0.85, "armor_type": "earth",  "hp": 150,  "armor": 5,  "shell": 40,  "shield": 0,   "magic_res": 0.05, "gold": 5,  "elites": 1, "affixes": [], "boss_id": null },
+    { "wave": 4,  "count": 26, "spawn_interval": 0.8,  "armor_type": "water",  "hp": 210,  "armor": 7,  "shell": 60,  "shield": 0,   "magic_res": 0.05, "gold": 6,  "elites": 1, "affixes": ["swift"], "boss_id": null },
+    { "wave": 5,  "count": 18, "spawn_interval": 1.0,  "armor_type": "metal",  "hp": 280,  "armor": 9,  "shell": 90,  "shield": 40,  "magic_res": 0.10, "gold": 6,  "elites": 0, "affixes": [], "boss_id": "corrupted_treant" },
+
+    { "wave": 6,  "count": 28, "spawn_interval": 0.75, "armor_type": "metal",  "hp": 360,  "armor": 12, "shell": 120, "shield": 50,  "magic_res": 0.10, "gold": 6,  "elites": 2, "affixes": ["armored"], "boss_id": null },
+    { "wave": 7,  "count": 32, "spawn_interval": 0.70, "armor_type": "wood",   "hp": 470,  "armor": 14, "shell": 160, "shield": 60,  "magic_res": 0.12, "gold": 6,  "elites": 2, "affixes": ["splitter"], "boss_id": null },
+    { "wave": 8,  "count": 34, "spawn_interval": 0.65, "armor_type": "fire",   "hp": 620,  "armor": 16, "shell": 210, "shield": 80,  "magic_res": 0.12, "gold": 7,  "elites": 2, "affixes": ["swift", "regen"], "boss_id": null },
+    { "wave": 9,  "count": 38, "spawn_interval": 0.62, "armor_type": "earth",  "hp": 810,  "armor": 18, "shell": 280, "shield": 100, "magic_res": 0.15, "gold": 7,  "elites": 3, "affixes": ["armored", "splitter"], "boss_id": null },
+    { "wave": 10, "count": 26, "spawn_interval": 0.80, "armor_type": "water",  "hp": 1050, "armor": 22, "shell": 360, "shield": 140, "magic_res": 0.15, "gold": 7,  "elites": 1, "affixes": [], "boss_id": "thunder_lord" },
+
+    { "wave": 11, "count": 40, "spawn_interval": 0.58, "armor_type": "wood",   "hp": 1350, "armor": 25, "shell": 460, "shield": 180, "magic_res": 0.18, "gold": 8,  "elites": 3, "affixes": ["swift", "splitter"], "boss_id": null },
+    { "wave": 12, "count": 44, "spawn_interval": 0.54, "armor_type": "metal",  "hp": 1750, "armor": 28, "shell": 580, "shield": 220, "magic_res": 0.18, "gold": 8,  "elites": 4, "affixes": ["armored", "regen"], "boss_id": null },
+    { "wave": 13, "count": 46, "spawn_interval": 0.50, "armor_type": "fire",   "hp": 2250, "armor": 32, "shell": 740, "shield": 280, "magic_res": 0.20, "gold": 8,  "elites": 4, "affixes": ["splitter", "regen"], "boss_id": null },
+    { "wave": 14, "count": 50, "spawn_interval": 0.48, "armor_type": "earth",  "hp": 2900, "armor": 36, "shell": 920, "shield": 350, "magic_res": 0.20, "gold": 9,  "elites": 5, "affixes": ["armored", "splitter"], "boss_id": null },
+    { "wave": 15, "count": 30, "spawn_interval": 0.75, "armor_type": "water",  "hp": 3600, "armor": 40, "shell": 1200,"shield": 450, "magic_res": 0.22, "gold": 9,  "elites": 2, "affixes": ["regen"], "boss_id": "frost_golem" },
+
+    { "wave": 16, "count": 54, "spawn_interval": 0.44, "armor_type": "metal",  "hp": 4600, "armor": 44, "shell": 1500,"shield": 550, "magic_res": 0.22, "gold": 10, "elites": 5, "affixes": ["swift", "armored"], "boss_id": null },
+    { "wave": 17, "count": 58, "spawn_interval": 0.40, "armor_type": "fire",   "hp": 5900, "armor": 48, "shell": 1900,"shield": 700, "magic_res": 0.25, "gold": 10, "elites": 6, "affixes": ["splitter", "regen"], "boss_id": null },
+    { "wave": 18, "count": 62, "spawn_interval": 0.38, "armor_type": "earth",  "hp": 7500, "armor": 54, "shell": 2400,"shield": 900, "magic_res": 0.25, "gold": 11, "elites": 6, "affixes": ["armored", "splitter"], "boss_id": null },
+    { "wave": 19, "count": 68, "spawn_interval": 0.35, "armor_type": "wood",   "hp": 9600, "armor": 60, "shell": 3000,"shield": 1150,"magic_res": 0.28, "gold": 12, "elites": 7, "affixes": ["swift", "armored", "splitter"], "boss_id": null },
+    { "wave": 20, "count": 38, "spawn_interval": 0.65, "armor_type": "hero",   "hp": 11500,"armor": 65, "shell": 3600,"shield": 1400,"magic_res": 0.30, "gold": 12, "elites": 3, "affixes": ["regen"], "boss_id": "void_dragon" }
+  ]
+}
