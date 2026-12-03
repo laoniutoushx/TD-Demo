@@ -26,3 +26,10 @@ extends Resource
 @export var damage_threshold_to_detonate: float = 0.0
 @export var detonate_effects: Array[Resource] = []
 @export var hitch_share_ratio: float = 0.0
+@export var pierces_magic_immune: bool = false
+
+@export_group("Mana Shield")
+@export_range(0.0, 1.0, 0.01) var mana_shield_absorb_ratio: float = 0.0
+@export var mana_shield_mana_cost: float = 1.0
+@export var mana_shield_damage_blocked: float = 2.0
+@export var mana_shield_before_defense: bool = false

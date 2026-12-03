@@ -175,7 +175,13 @@ func _matches_scope(def: TriggerRuleDefinition, owner: Object, payload: CombatEv
 		TriggerRuleDefinition.RuleScope.UNIT:
 			if not is_instance_valid(owner):
 				return false
-			return payload.source == owner or payload.target == owner
+			match int(def.match_owner_role):
+				1:
+					return payload.source == owner
+				2:
+					return payload.target == owner
+				_:
+					return payload.source == owner or payload.target == owner
 		TriggerRuleDefinition.RuleScope.TOWER_TYPE:
 			if def.tower_type_filter == &"":
 				return is_instance_valid(payload.source)

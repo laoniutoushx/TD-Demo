@@ -65,13 +65,13 @@ var random_affixes: Dictionary = {}
 var is_growth_equip: bool = false
 var equip_level: int = 1
 var equip_exp: float = 0.0
-var equip_max_level: int = 10
+var equip_max_level: int = 15
 var stat_per_level: Dictionary = {}
 var refine_level: int = 0
 var guaranteed_crit_interval: int = 0
 
 
-func grant_equip_exp(amount: float, base_req: float = 80.0, exp_growth: float = 1.30) -> int:
+func grant_equip_exp(amount: float, base_req: float = 80.0, exp_growth: float = 1.22) -> int:
 	if not is_growth_equip or amount <= 0.0 or equip_level >= equip_max_level:
 		return 0
 	equip_exp += amount
@@ -116,6 +116,18 @@ func _exit_tree() -> void:
 	if _bundle_scope != null:
 		_bundle_scope.release_all()
 		_bundle_scope = null
+	if not _affix_leases.is_empty():
+		var loop := Engine.get_main_loop()
+		var su := (loop as SceneTree).root.get_node_or_null(^"SystemUtil") if loop is SceneTree else null
+		var bs: Variant = su.get(&"buff_system") if is_instance_valid(su) else null
+		var attr_svc: AttributeService = bs.get(&"attribute_service") as AttributeService if is_instance_valid(bs) else null
+		if attr_svc != null:
+			for l in _affix_leases:
+				if l != null and l.is_valid():
+					attr_svc.release(l)
+		_affix_leases.clear()
+	if is_instance_valid(unit) and unit.get(&"runtime") != null:
+		unit.runtime.unregister_attack_orb("item:%s" % id)
 	CommonUtil.release_detached_nodes(buff_map)
 	if is_instance_valid(chest) and not chest.is_inside_tree():
 		chest.free()

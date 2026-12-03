@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/goleling_evolved.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/ragnarok_aegis_plate.tres" id="10_ref"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/void_runic_shroud.tres" id="11_ref"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="99_bd"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/mana_shield_elite_t5.tres" id="20_buf"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/magic_immune.tres" id="21_buf"]
+
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
+use_layered_defense = true
+armor_shell = 25000.0
+affixes = Array[StringName]([&"armored", &"regen"])
+clz_name = "orc_wave_28"
+model_path = ExtResource("3_mdl")
+title = "诸神黄昏深渊军"
+defense_element_type = 5
+unit_move_type = 1
+armor_amount = 70.0
+magic_resistance = 0.46
+money_reward = 23
+max_health = 91000.0
+move_speed = 4.8
+turn_speed = 8.0
+anim_attack = ""
+anim_run = "Gallop"
+anim_walk = "Fast_Flying"
+anim_idle = "Idle"
+anim_death = "Death"
+anim_release = ""
+
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_28"
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.22
+enemy_amount = 80
+
+[sub_resource type="Resource" id="Resource_enemy_elite"]
+script = ExtResource("4_enm")
+use_layered_defense = true
+armor_shell = 68000.0
+population_weight = 3
+tree_damage = 3
+affixes = Array[StringName]([&"armored", &"regen"])
+clz_name = "orc_wave_elite_28"
+model_path = ExtResource("3_mdl")
+title = "诸神黄昏深渊军精锐"
+defense_element_type = 5
+unit_move_type = 1
+armor_amount = 80.0
+magic_resistance = 0.5
+money_reward = 88
+max_health = 245000.0
+move_speed = 4.5
+turn_speed = 8.0
+max_mana = 45000.0
+mana_recove_rate_factor = 400.0
+item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
+initial_buffs = Array[ExtResource("99_bd")]([ExtResource("20_buf"), ExtResource("21_buf")])
+anim_attack = ""
+anim_run = "Gallop"
+anim_walk = "Fast_Flying"
+anim_idle = "Idle"
+anim_death = "Death"
+anim_release = ""
+
+[sub_resource type="Resource" id="Resource_spawner_elite"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_elite_28"
+enemy_resource = SubResource("Resource_enemy_elite")
+spawn_start_delay = 1.5
+spawn_interval = 0.64
+enemy_amount = 10
+
+[resource]
+script = ExtResource("6_wav")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w28"
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm"), SubResource("Resource_spawner_elite")])

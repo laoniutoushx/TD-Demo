@@ -6,10 +6,26 @@ extends Node3D
 @export var max_pool_size := 64
 var available_texts: Array[Node3D] = []
 
+const NORMAL_MERGE_WINDOW_MS := 380
+const CRIT_MERGE_WINDOW_MS := 220
+const MAX_BUCKET_LIFETIME_MS := 1150
+const FAN_OFFSETS: Array[Vector3] = [
+	Vector3(0.0, 0.0, 0.0),
+	Vector3(-0.42, 0.14, 0.15),
+	Vector3(0.42, 0.14, -0.15),
+	Vector3(-0.28, 0.30, -0.22),
+	Vector3(0.28, 0.30, 0.22),
+]
+
+var _active_buckets: Dictionary = {} # bucket_key -> { "node": Node3D, "created_ms": int, "last_ms": int }
+var _target_fan_slots: Dictionary = {} # target_id -> int
+
+
 func _ready() -> void:
 	SystemUtil.floating_text_system = self
 	for i in mini(pool_size, max_pool_size):
 		available_texts.append(_create_instance())
+
 
 func _create_instance() -> Node3D:
 	var instance = floating_text_scene.instantiate()
@@ -17,18 +33,84 @@ func _create_instance() -> Node3D:
 	add_child(instance)
 	return instance
 
+
 func spawn(position: Vector3, text: String, color: Color = Color.WHITE, damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL) -> void:
 	var instance: Node3D = available_texts.pop_back() if not available_texts.is_empty() else _create_instance()
 	instance.global_position = position + Vector3(0, 1.5, 0)
 	instance.setup(text, color, damage_type)
 
+
+func spawn_damage(
+	target: Node,
+	position: Vector3,
+	amount: float,
+	damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL,
+	damage_category: DamageCtx.DamageCategory = DamageCtx.DamageCategory.AUTO
+) -> Node3D:
+	if amount <= 0.0:
+		return null
+	var target_id: int = target.get_instance_id() if is_instance_valid(target) else 0
+	var channel := _resolve_channel(damage_type, damage_category)
+	var bkey := "%d:%s" % [target_id, String(channel)]
+	var now_ms := Time.get_ticks_msec()
+	var is_crit_ch := channel == &"phys_crit" or channel == &"spell_crit"
+	var window_ms := CRIT_MERGE_WINDOW_MS if is_crit_ch else NORMAL_MERGE_WINDOW_MS
+
+	if target_id != 0 and _active_buckets.has(bkey):
+		var entry: Dictionary = _active_buckets[bkey]
+		var inst: Variant = entry.get("node")
+		var within_window := (now_ms - int(entry.get("last_ms", 0))) <= window_ms
+		var within_cap := (now_ms - int(entry.get("created_ms", 0))) <= MAX_BUCKET_LIFETIME_MS
+		if is_instance_valid(inst) and (inst as Node3D).visible and within_window and within_cap:
+			inst.accumulate_hit(amount, position + Vector3(0.0, 1.5, 0.0))
+			entry["last_ms"] = now_ms
+			return inst as Node3D
+		_active_buckets.erase(bkey)
+
+	var slot_idx: int = int(_target_fan_slots.get(target_id, 0))
+	_target_fan_slots[target_id] = (slot_idx + 1) % FAN_OFFSETS.size()
+	var fan_off: Vector3 = FAN_OFFSETS[slot_idx]
+
+	var instance: Node3D = available_texts.pop_back() if not available_texts.is_empty() else _create_instance()
+	instance.global_position = position + Vector3(0.0, 1.5, 0.0)
+	instance.setup_damage_bucket(bkey, channel, amount, damage_type, damage_category, fan_off)
+	if target_id != 0:
+		_active_buckets[bkey] = {
+			"node": instance,
+			"created_ms": now_ms,
+			"last_ms": now_ms,
+		}
+	return instance
+
+
+func _resolve_channel(damage_type: DamageCtx.DamageType, damage_category: DamageCtx.DamageCategory) -> StringName:
+	if damage_type == DamageCtx.DamageType.SPELL_CRITICAL:
+		return &"spell_crit"
+	if damage_type == DamageCtx.DamageType.CRITICAL:
+		return &"phys_crit"
+	if damage_category == DamageCtx.DamageCategory.PURE:
+		return &"pure"
+	if damage_category == DamageCtx.DamageCategory.MAGICAL:
+		return &"magic_normal"
+	return &"phys_normal"
+
+
 func _recycle_instance(instance: Node3D) -> void:
+	if is_instance_valid(instance) and "bucket_key" in instance:
+		var bkey: String = str(instance.get("bucket_key"))
+		if not bkey.is_empty() and _active_buckets.has(bkey):
+			var entry: Dictionary = _active_buckets[bkey]
+			if entry.get("node") == instance:
+				_active_buckets.erase(bkey)
 	if available_texts.size() >= max_pool_size:
 		instance.queue_free()
 	elif not available_texts.has(instance):
 		available_texts.append(instance)
 
+
 func reset_session() -> void:
+	_active_buckets.clear()
+	_target_fan_slots.clear()
 	available_texts.clear()
 	for instance in get_children():
 		instance.reset_for_pool()

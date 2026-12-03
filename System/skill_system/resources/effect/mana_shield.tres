@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/mana_shield_ability.tres" id="2_ab"]
+
+[resource]
+script = ExtResource("1_sm")
+code = "mana_shield"
+title = "魔法护盾"
+desc = "开启后 12 秒内以每 1 点魔法抵消 2.2 点伤害，吸收 70% 受到的伤害。"
+icon_path = "force_field"
+auto_release = true
+cooldown = 18.0
+mana_cost = 15.0
+disable_check = 1
+release_type = 2
+target_type = 8
+effect_type = 8
+ability_definition = ExtResource("2_ab")

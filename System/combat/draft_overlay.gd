@@ -270,4 +270,3 @@ func _cancel_targeting() -> void:
 	_title_label.text = "战术补给 · 三选一"
 	_cards_box.show()
 	_reroll_button.show()
-

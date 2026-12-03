@@ -37,10 +37,13 @@ func action(source: BaseUnit, target: BaseUnit):
 
 	var fire_pos_marks: Array = CommonUtil.get_fire_pos(source)
 
-	# 并发处理所有火力点 - 不等待完成
+	# 并发處理所有火力点 - 不等待完成
 	if not fire_pos_marks.is_empty():
 		source.runtime.attack_counter += 1
 		source.runtime.record_primary_attack_round(attack_uid)
+		var best_orb: Resource = source.runtime.get_best_enabled_orb()
+		if best_orb != null and not bool(best_orb.get(&"consume_per_projectile")):
+			source.runtime.consume_orb_for_attack(attack_uid, source)
 		var level := SOS.main.level_controller._cur_scene as Level
 		if is_instance_valid(level) and level.combat_context != null:
 			level.combat_context.emit_combat_event(&"on_attack_fired", CombatEventPayload.create(&"on_attack_fired", attack_uid, source, target))
@@ -78,19 +81,27 @@ func process_single_fire_position_async(source: BaseUnit, original_target: BaseU
 	var session := controller.session_id
 	var tower := source.clazz as TurretResource
 	var on_hit := tower.on_primary_hit_buff if tower != null else null
-	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, &"primary")
+	var per_proj_orb: Resource = source.runtime.get_best_enabled_orb() if source.runtime != null else null
+	if per_proj_orb != null and bool(per_proj_orb.get(&"consume_per_projectile")):
+		source.runtime.consume_orb_for_attack(attack_uid, source)
+	var rolled_atk: float = source.roll_attack_damage() if source.has_method(&"roll_attack_damage") else source.attack_value
+	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, &"primary", rolled_atk)
 	if snapshot == null:
 		return
-	var arrival = await SystemUtil.barrage_system.action(source, fire_pos, current_target, fire_pos_mark, attack_uid, true)
+	var proj_tint := Color.WHITE
+	if snapshot.attack_orb != null and snapshot.attack_orb.get(&"projectile_tint") != null:
+		proj_tint = snapshot.attack_orb.get(&"projectile_tint") as Color
+	var arrival = await SystemUtil.barrage_system.action(source, fire_pos, current_target, fire_pos_mark, attack_uid, true, proj_tint)
 	if arrival.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
 		return
 	_resolve_projectile_hit(snapshot, on_hit)
 	if is_instance_valid(source) and source.is_alive() and source.is_inside_tree() and is_instance_valid(fire_pos_mark):
-		await process_bounce_chain(source, current_target, arrival[0], arrival[1], fire_pos_mark, attack_uid)
+		await process_bounce_chain(source, current_target, arrival[0], arrival[1], fire_pos_mark, attack_uid, rolled_atk)
 
 
-func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName) -> DamageCtx:
-	var snapshot := DamageCtx.new(source, target, source.attack_value)
+func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName, base_damage_override: float = -1.0) -> DamageCtx:
+	var atk_dmg: float = base_damage_override if base_damage_override >= 0.0 else (source.roll_attack_damage() if source.has_method(&"roll_attack_damage") else source.attack_value)
+	var snapshot := DamageCtx.new(source, target, atk_dmg)
 	snapshot.attack_uid = attack_uid
 	snapshot.attack_round = source.runtime.attack_counter if source.runtime != null else 0
 	snapshot.hit_role = role
@@ -98,20 +109,48 @@ func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: Str
 	snapshot.damage_dealt_mult = source.damage_dealt_mult
 	snapshot.attack_element_type = source.attack_element_type
 	var tower := source.clazz as TurretResource
+	if tower != null and tower.attack_damage_category > 0:
+		snapshot.damage_category = (tower.attack_damage_category + 1) as DamageCtx.DamageCategory
 	snapshot.shell_multiplier = source.shell_damage_mult
 	if tower != null and is_equal_approx(snapshot.shell_multiplier, 1.0):
 		snapshot.shell_multiplier = tower.shell_damage_multiplier
+	var orb: Resource = source.runtime.get_empowered_orb(attack_uid) if (role == &"primary" and source.runtime != null) else null
+	if orb != null:
+		snapshot.attack_orb = orb
+		if not bool(orb.get(&"extra_damage_as_secondary")):
+			var extra := _compute_orb_bonus_damage(source, orb)
+			snapshot.damage += extra
+			var cat_ov := int(orb.get(&"damage_category_override"))
+			if cat_ov > 0:
+				snapshot.damage_category = cat_ov as DamageCtx.DamageCategory
+			var elem_ov := int(orb.get(&"attack_element_override"))
+			if elem_ov > 0:
+				snapshot.attack_element_type = elem_ov
+			if bool(orb.get(&"pierces_magic_immune")):
+				snapshot.pierces_magic_immune = true
 	DamageResolverScript.apply_combat_context_defaults(snapshot, source)
 	DamageResolverScript.roll_source_critical(snapshot)
 	if role == &"primary" and source.runtime != null and source.runtime.is_guaranteed_crit_round(attack_uid):
 		if snapshot.damage_type != DamageCtx.DamageType.CRITICAL:
 			snapshot.damage_type = DamageCtx.DamageType.CRITICAL
-			snapshot.damage *= maxf(source.crit_multiplier, 1.5)
+			snapshot.damage *= DamageResolverScript.effective_crit_multiplier(maxf(source.crit_multiplier, 1.5), target)
 	return source.action_damage(snapshot)
 
 
+func _compute_orb_bonus_damage(source: BaseUnit, orb: Resource) -> float:
+	if not is_instance_valid(source) or orb == null:
+		return 0.0
+	var spi := float(source.runtime.spirit) if source.runtime != null else 0.0
+	return maxf(0.0,
+		float(orb.get(&"bonus_flat_damage"))
+		+ source.attack_value * float(orb.get(&"bonus_atk_ratio"))
+		+ source.attack_value * spi * float(orb.get(&"bonus_spirit_ratio"))
+		+ source.mana * float(orb.get(&"bonus_current_mana_ratio"))
+	)
+
+
 # 处理弹跳链
-func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "") -> void:
+func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "", base_damage_override: float = -1.0) -> void:
 	var current_dest_pos = dest_pos
 	var current_target_unit_id = target_unit_id
 	var level := SOS.main.level_controller._cur_scene as Level
@@ -135,7 +174,7 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 
 		var controller := SOS.main.level_controller
 		var session := controller.session_id
-		var snapshot := _create_attack_snapshot(source, next_target, attack_uid, &"bounce")
+		var snapshot := _create_attack_snapshot(source, next_target, attack_uid, &"bounce", base_damage_override)
 		if snapshot == null:
 			return
 		snapshot.damage *= pow(retention, bounce_count + 1)
@@ -168,7 +207,7 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
 		var origin: Vector3 = target.global_position
 		for enemy in get_tree().get_nodes_in_group("enemy"):
-			if enemy != target and enemy is BaseUnit and enemy.is_alive() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
+			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
 				var splash_ctx := DamageCtx.new(source, enemy, context.damage * 0.35, context.damage_type, context.damage_source_type)
 				splash_ctx.attack_uid = context.attack_uid
 				splash_ctx.parent_event_id = primary_event_id
@@ -181,7 +220,9 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 				splash_ctx.armor_min_damage_ratio = context.armor_min_damage_ratio
 				splash_ctx.can_crit = false
 				DamageResolverScript.resolve(splash_ctx, false)
-	if result.target_alive and not result.missed and source_active and on_hit != null:
+	if context.hit_role == &"primary" and context.attack_orb != null and source_active and is_instance_valid(target) and target.is_alive() and not result.missed:
+		_apply_attack_orb_hit_effects(context, primary_event_id)
+	if result.target_alive and not result.missed and not result.immune and source_active and on_hit != null:
 		if is_instance_valid(level) and level.combat_context != null:
 			var source_ref: WeakRef = weakref(source)
 			var target_ref: WeakRef = weakref(target)
@@ -194,6 +235,57 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 	if is_instance_valid(target):
 		_under_attack_anim(target)
 		_vfx_projectile_destory(target)
+
+
+func _apply_attack_orb_hit_effects(context: DamageCtx, primary_event_id: int) -> void:
+	var orb := context.attack_orb
+	var source := context.source
+	var target := context.target
+	if orb == null or not is_instance_valid(source) or not is_instance_valid(target) or not target.is_alive():
+		return
+	if target.is_invulnerable():
+		return
+	if bool(orb.get(&"extra_damage_as_secondary")):
+		var extra := _compute_orb_bonus_damage(source, orb)
+		if extra > 0.0:
+			var o_ctx := DamageCtx.new(source, target, extra, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+			o_ctx.attack_uid = context.attack_uid
+			o_ctx.parent_event_id = primary_event_id
+			o_ctx.proc_depth = context.proc_depth + 1
+			o_ctx.hit_role = &"attack_orb"
+			o_ctx.is_secondary = true
+			var cat_ov := int(orb.get(&"damage_category_override"))
+			o_ctx.damage_category = (cat_ov as DamageCtx.DamageCategory) if cat_ov > 0 else DamageCtx.DamageCategory.MAGICAL
+			var elem_ov := int(orb.get(&"attack_element_override"))
+			o_ctx.attack_element_type = elem_ov if elem_ov > 0 else source.attack_element_type
+			o_ctx.pierces_magic_immune = bool(orb.get(&"pierces_magic_immune"))
+			DamageResolverScript.apply_combat_context_defaults(o_ctx, source)
+			DamageResolverScript.resolve(o_ctx, true, true)
+	if not target.is_alive():
+		return
+	var mb_flat := float(orb.get(&"target_mana_burn"))
+	var mb_ratio := float(orb.get(&"target_max_mana_burn_ratio"))
+	if (mb_flat > 0.0 or mb_ratio > 0.0) and target.mana > 0.0:
+		var is_boss: bool = target.clazz != null and target.clazz.get(&"is_boss") == true
+		var eff_ratio := mb_ratio * (0.5 if is_boss else 1.0)
+		var burned := minf(target.mana, mb_flat + target.max_mana * eff_ratio)
+		if burned > 0.0:
+			target.mana = maxf(0.0, target.mana - burned)
+			var mb_dmg := burned * maxf(0.0, float(orb.get(&"mana_burn_damage_ratio")))
+			if mb_dmg > 0.0:
+				var m_ctx := DamageCtx.new(source, target, mb_dmg, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+				m_ctx.attack_uid = context.attack_uid
+				m_ctx.parent_event_id = primary_event_id
+				m_ctx.proc_depth = context.proc_depth + 1
+				m_ctx.hit_role = &"mana_burn"
+				m_ctx.is_secondary = true
+				m_ctx.damage_category = DamageCtx.DamageCategory.MAGICAL
+				m_ctx.pierces_magic_immune = bool(orb.get(&"pierces_magic_immune"))
+				DamageResolverScript.apply_combat_context_defaults(m_ctx, source)
+				DamageResolverScript.resolve(m_ctx, true, true)
+	var buff_def := orb.get(&"on_hit_buff") as BuffDefinition
+	if buff_def != null and target.is_alive() and is_instance_valid(SystemUtil.buff_system) and SystemUtil.buff_system.buff_service != null:
+		SystemUtil.buff_system.buff_service.acquire(buff_def, source, target)
 
 
 # 受击动画处理
@@ -235,7 +327,7 @@ func _vfx_projectile_destory(target: BaseUnit):
 # 范围内单位查找
 func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1) -> BaseUnit:
 	for unit in SOS.main.get_tree().get_nodes_in_group("enemy"):
-		if unit is BaseUnit and unit.is_alive() and unit.get_instance_id() != target_unit_id and unit.player_group != excluded_team:
+		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and unit.player_group != excluded_team:
 			if unit.global_position.distance_to(center_position) <= range_distance:
 				return unit
 	return null
@@ -255,10 +347,16 @@ func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 			ctx.attack_element_type = int(skill.get(&"attack_element_type"))
 		if skill is Skill and skill.skill_meta_res:
 			ctx.can_crit = skill.skill_meta_res.can_crit
+			ctx.can_spell_crit = skill.skill_meta_res.can_spell_crit
 			ctx.can_miss = skill.skill_meta_res.can_miss
+			ctx.pierces_magic_immune = skill.skill_meta_res.pierces_magic_immune
+			ctx.damage_category = skill.skill_meta_res.damage_category as DamageCtx.DamageCategory
 		elif skill is SkillMetaResource:
 			ctx.can_crit = skill.can_crit
+			ctx.can_spell_crit = skill.can_spell_crit
 			ctx.can_miss = skill.can_miss
+			ctx.pierces_magic_immune = skill.pierces_magic_immune
+			ctx.damage_category = skill.damage_category as DamageCtx.DamageCategory
 		DamageResolverScript.apply_combat_context_defaults(ctx, source)
 		return target.take_skill_damage(ctx)
 	return true
@@ -299,7 +397,10 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 				ctx.attack_element_type = int(skill.get(&"attack_element_type"))
 			if skill.skill_meta_res:
 				ctx.can_crit = skill.skill_meta_res.can_crit
+				ctx.can_spell_crit = skill.skill_meta_res.can_spell_crit
 				ctx.can_miss = skill.skill_meta_res.can_miss
+				ctx.pierces_magic_immune = skill.skill_meta_res.pierces_magic_immune
+				ctx.damage_category = skill.skill_meta_res.damage_category as DamageCtx.DamageCategory
 			DamageResolverScript.apply_combat_context_defaults(ctx, source)
 			if unit.take_skill_damage(ctx):
 				affected.append(unit)
@@ -327,9 +428,17 @@ class DamageCtxPool extends RefCounted:
 		context.parent_event_id = 0
 		context.hit_role = &"primary"
 		context.can_crit = false
+		context.can_spell_crit = true
+		context.is_spell_crit = false
 		context.can_miss = false
 		context.is_secondary = false
 		context.from_ult = false
+		context.ignore_defense = false
+		context.is_hitch_echo = false
+		context.pierces_magic_immune = false
+		context.immune_reason = &""
+		context.attack_orb = null
+		context.damage_category = DamageCtx.DamageCategory.AUTO
 		context.skill = null
 		return context
 

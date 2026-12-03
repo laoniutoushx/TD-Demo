@@ -32,8 +32,8 @@ func _run() -> void:
 	var towers: Dictionary = factory.build_eastern_tower_roster()
 	var bosses: Dictionary = factory.build_western_boss_roster()
 	var waves_20: Array = factory.build_20_wave_campaign()
-	assert(towers.size() == 11 and bosses.size() == 4 and waves_20.size() == 20)
-	assert(waves_20[18].enemy_spawner_resource.size() == 2 and waves_20[19].enemy_spawner_resource.size() == 3)
+	assert(towers.size() == 11 and bosses.size() == 8 and waves_20.size() == 40)
+	assert(waves_20[18].enemy_spawner_resource.size() == 2 and waves_20[19].enemy_spawner_resource.size() == 2 and waves_20[38].enemy_spawner_resource.size() == 2 and waves_20[39].enemy_spawner_resource.size() == 2)
 	var pop_svc = load("res://System/combat/population_cap_service.gd").new()
 	var pop_hud = load("res://Components/hud/population_hud.gd").new()
 	pop_hud._ready()
@@ -280,7 +280,7 @@ func _run() -> void:
 		assert(camp_lvl.builder.skill_map.has(tid))
 	assert(camp_lvl.enable_pantheon_blessings == true)
 	assert(camp_lvl.wave_manager.use_population_cap_mode == true)
-	assert(camp_lvl.wave_manager.wave_resources.size() == 20)
+	assert(camp_lvl.wave_manager.wave_resources.size() == 40)
 	assert(is_instance_valid(camp_lvl.population_hud))
 	assert(is_instance_valid(camp_lvl.forge_overlay))
 	assert(is_instance_valid(camp_lvl.evolution_bar))
@@ -304,7 +304,7 @@ func _run() -> void:
 
 	# Bug #1: crisis_slow_boost applies when slowed + >=60% pop, and releases when external slow expires
 	camp_lvl.combat_context.global_stats[&"crisis_slow_boost"] = 0.25
-	camp_lvl.wave_manager.population_service.register_unit(999001, 30)  # >= 60% of 50
+	camp_lvl.wave_manager.population_service.register_unit(999001, int(ceil(camp_lvl.wave_manager.population_service.max_population * 0.62)))
 	var live_bs = root.get_node("SystemUtil").buff_system.buff_service
 	var slow_def = load("res://System/combat/buff_definition.gd").new()
 	slow_def.buff_id = &"test_ext_slow"
@@ -412,10 +412,10 @@ func _run() -> void:
 	camp_lvl.wave_manager.is_game_over = false
 	camp_lvl.wave_manager.all_spawning_finished = true
 	camp_lvl.wave_manager.live_enemies.clear()
-	var final_boss_res = camp_lvl.wave_manager.wave_resources[19].enemy_spawner_resource[2].enemy_resource
+	var final_boss_res = camp_lvl.wave_manager.wave_resources[39].enemy_spawner_resource[-1].enemy_resource
 	var final_boss_removed = main.unit_system.create_unit(final_boss_res, 1)
 	camp_lvl.add_child(final_boss_removed)
-	camp_lvl.wave_manager.register_enemy(final_boss_removed, 20)
+	camp_lvl.wave_manager.register_enemy(final_boss_removed, 40)
 	final_boss_removed.do_logical_death(&"removed")
 	await process_frame
 	assert(camp_lvl.wave_manager.final_boss_killed == false)
@@ -428,7 +428,7 @@ func _run() -> void:
 	camp_lvl.wave_manager.live_enemies.clear()
 	var final_boss_killed_unit = main.unit_system.create_unit(final_boss_res, 1)
 	camp_lvl.add_child(final_boss_killed_unit)
-	camp_lvl.wave_manager.register_enemy(final_boss_killed_unit, 20)
+	camp_lvl.wave_manager.register_enemy(final_boss_killed_unit, 40)
 	final_boss_killed_unit.do_logical_death(&"killed")
 	await process_frame
 	assert(camp_lvl.wave_manager.final_boss_killed == true)

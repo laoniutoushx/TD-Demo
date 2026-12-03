@@ -5,10 +5,14 @@
 [ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_cf2so"]
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_0btd7"]
 
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/mjolnir_thunder_ward.tres" id="10_eg"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/mana_shield_thor.tres" id="11_ib"]
+[ext_resource type="Resource" path="res://Content/buffs/boss/boss_thor_ascension.tres" id="12_hb"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="99_bd"]
+
 [resource]
 script = ExtResource("3_cf2so")
 use_layered_defense = true
-armor_shell = 5500.0
 population_weight = 6
 is_boss = true
 summon_interval = 14.0
@@ -20,10 +24,6 @@ model_path = ExtResource("2_ic4et")
 title = "西方雷神·索尔化身"
 defense_element_type = 6
 unit_move_type = 1
-armor_amount = 55.0
-magic_resistance = 0.2
-money_reward = 80
-max_health = 22000.0
 move_speed = 3.0
 turn_speed = 8.0
 anim_attack = "attack"
@@ -32,3 +32,15 @@ anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
+max_health = 62000.0
+armor_shell = 18000.0
+armor_amount = 60.0
+magic_resistance = 0.32
+enrage_seconds = 80.0
+money_reward = 85
+max_mana = 16000.0
+mana_recove_rate_factor = 160.0
+item_metas = Array[ExtResource("1_42k1j")]([ExtResource("10_eg")])
+initial_buffs = Array[ExtResource("99_bd")]([ExtResource("11_ib")])
+half_hp_buff = ExtResource("12_hb")
+half_hp_shield_ratio = 0.1

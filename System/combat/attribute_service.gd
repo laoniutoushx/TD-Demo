@@ -15,6 +15,8 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"shell_damage_mult": &"base_shell_damage_mult",
 	&"crit_chance": &"base_crit_chance",
 	&"crit_multiplier": &"base_crit_multiplier",
+	&"spell_crit_chance": &"base_spell_crit_chance",
+	&"spell_crit_multiplier": &"base_spell_crit_multiplier",
 	&"evasion_chance": &"base_evasion_chance",
 	&"splash_radius": &"base_splash_radius",
 	&"attack_num": &"base_attack_num",
@@ -26,30 +28,48 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"armor_pen": &"base_armor_pen",
 	&"armor_amount": &"base_armor_amount",
 	&"magic_resistance": &"base_magic_resistance",
+	&"magic_pen": &"base_magic_pen",
+	&"crit_chance_resist": &"base_crit_chance_resist",
+	&"crit_damage_reduction": &"base_crit_damage_reduction",
+	&"percent_hp_damage_resist": &"base_percent_hp_damage_resist",
+	&"max_hit_hp_ratio": &"base_max_hit_hp_ratio",
+	&"health_recove_rate_factor": &"base_health_recove_rate_factor",
+	&"health_regen_pct": &"base_health_regen_pct",
+	&"mana_recove_rate_factor": &"base_mana_recove_rate_factor",
 }
 
 const ATTRIBUTE_CLAMP_MAP: Dictionary = {
-	&"max_health": Vector2(1.0, 999999.0),
+	&"max_health": Vector2(1.0, 999999999.0),
 	&"move_speed": Vector2(0.0, 20.0),
-	&"attack_value": Vector2(0.0, 99999.0),
-	&"attack_rate": Vector2(0.1, 8.0),
+	&"attack_value": Vector2(0.0, 999999.0),
+	&"attack_rate": Vector2(0.1, 12.0),
 	&"attack_range": Vector2(1.0, 40.0),
-	&"max_mana": Vector2(0.0, 10000.0),
-	&"damage_dealt_mult": Vector2(0.1, 5.0),
-	&"damage_taken_mult": Vector2(0.2, 2.2),
+	&"max_mana": Vector2(0.0, 99999999.0),
+	&"damage_dealt_mult": Vector2(0.1, 20.0),
+	&"damage_taken_mult": Vector2(0.2, 3.0),
 	&"shell_damage_mult": Vector2(0.1, 5.0),
 	&"crit_chance": Vector2(0.0, 1.0),
-	&"crit_multiplier": Vector2(1.0, 5.0),
+	&"crit_multiplier": Vector2(1.0, 10.0),
+	&"spell_crit_chance": Vector2(0.0, 1.0),
+	&"spell_crit_multiplier": Vector2(1.0, 10.0),
 	&"evasion_chance": Vector2(0.0, 0.85),
 	&"splash_radius": Vector2(0.0, 12.0),
 	&"attack_num": Vector2(1.0, 8.0),
 	&"pierce_count": Vector2(0.0, 6.0),
 	&"bounce_times": Vector2(0.0, 10.0),
-	&"cooldown_scale": Vector2(0.25, 3.0),
+	&"cooldown_scale": Vector2(0.20, 3.0),
 	&"boss_dmg": Vector2(0.0, 3.0),
 	&"armor_pen": Vector2(0.0, 0.85),
-	&"armor_amount": Vector2(-25.0, 200.0),
-	&"magic_resistance": Vector2(-0.50, 0.90),
+	&"armor_amount": Vector2(-60.0, 400.0),
+	&"magic_resistance": Vector2(-0.65, 0.90),
+	&"magic_pen": Vector2(0.0, 0.85),
+	&"crit_chance_resist": Vector2(0.0, 0.75),
+	&"crit_damage_reduction": Vector2(0.0, 0.75),
+	&"percent_hp_damage_resist": Vector2(0.0, 0.95),
+	&"max_hit_hp_ratio": Vector2(0.0, 1.0),
+	&"health_recove_rate_factor": Vector2(0.0, 100000.0),
+	&"health_regen_pct": Vector2(0.0, 0.25),
+	&"mana_recove_rate_factor": Vector2(0.0, 10000.0),
 }
 
 const INT_ATTRIBUTES: Dictionary = {
@@ -189,6 +209,15 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			CombatTypes.ModOp.MULTIPLY:
 				multiply_prod *= val
 
+	var prev_max_hp := 0.0
+	var prev_hp := -1.0
+	if attribute == &"max_health":
+		var pm: Variant = target.get(&"max_health")
+		var ph: Variant = target.get(&"health")
+		if pm != null:
+			prev_max_hp = float(pm)
+		if ph != null:
+			prev_hp = float(ph)
 	var effective: float = (base_val + flat_sum) * (1.0 + percent_sum) * multiply_prod
 	var bounds: Vector2 = ATTRIBUTE_CLAMP_MAP.get(attribute, Vector2(0.0, INF))
 	effective = clampf(effective, bounds.x, bounds.y)
@@ -198,6 +227,25 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 		target.set(attribute, rounded)
 	else:
 		target.set(attribute, effective)
+	if attribute == &"max_health" and prev_max_hp > 0.0 and prev_hp > 0.0 and not is_equal_approx(effective, prev_max_hp):
+		target.set(&"health", clampf(prev_hp * (effective / prev_max_hp), 1.0, effective))
+	elif attribute == &"attack_value" and target.get(&"attack_value_min") != null and target.get(&"attack_value_max") != null:
+		var b_min_v: Variant = target.get(&"base_attack_value_min")
+		var b_max_v: Variant = target.get(&"base_attack_value_max")
+		var b_min := float(b_min_v) if b_min_v != null else 0.0
+		var b_max := float(b_max_v) if b_max_v != null else 0.0
+		if b_max <= 0.0 and base_val > 0.0:
+			var spr_v: Variant = target.get(&"attack_spread_ratio")
+			var spr := clampf(float(spr_v) if spr_v != null else 0.15, 0.0, 0.5)
+			b_min = base_val * (1.0 - spr)
+			b_max = base_val * (1.0 + spr)
+		var eff_min := clampf((b_min + flat_sum) * (1.0 + percent_sum) * multiply_prod, bounds.x, bounds.y)
+		var eff_max := clampf((b_max + flat_sum) * (1.0 + percent_sum) * multiply_prod, bounds.x, bounds.y)
+		if eff_max < eff_min:
+			eff_max = eff_min
+		target.set(&"attack_value_min", eff_min)
+		target.set(&"attack_value_max", eff_max)
+		target.set(&"_synced_attack_value", effective)
 	attribute_changed.emit(target, attribute, effective, base_val)
 	return effective
 

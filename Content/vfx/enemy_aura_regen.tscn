@@ -1,0 +1,30 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://Content/vfx/procedural_vfx_node.gd" id="1_vfx"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_1"]
+transparency = 1
+cull_mode = 2
+albedo_color = Color(0.55, 1.0, 0.3, 0.55)
+emission_enabled = true
+emission = Color(0.55, 1.0, 0.3, 1.0)
+emission_energy_multiplier = 2.2
+
+[sub_resource type="TorusMesh" id="Mesh_1"]
+inner_radius = 1.15
+outer_radius = 1.45
+rings = 24
+ring_segments = 10
+
+[node name="ProceduralVfx" type="Node3D"]
+script = ExtResource("1_vfx")
+auto_free_seconds = 0.0
+spin_speed = 1.8
+pulse_speed = 3.0
+pulse_amp = 0.06
+rise_speed = 0.0
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14, 0)
+material_override = SubResource("StandardMaterial3D_1")
+mesh = SubResource("Mesh_1")

@@ -28,12 +28,18 @@ attribute = &"crit_chance"
 op = 0
 value = 0.1
 
+[sub_resource type="Resource" id="Resource_mreg"]
+script = ExtResource("4_1asdh")
+attribute = &"mana_recove_rate_factor"
+op = 1
+value = 0.25
+
 [sub_resource type="Resource" id="Resource_ln8ku"]
 script = ExtResource("5_kt0lt")
 buff_id = &"trueshot_honor"
 group_id = &"trueshot_honor"
 title = "荣誉强击"
-modifiers = Array[ExtResource("4_1asdh")]([SubResource("Resource_d23yt"), SubResource("Resource_hp6g6")])
+modifiers = Array[ExtResource("4_1asdh")]([SubResource("Resource_d23yt"), SubResource("Resource_hp6g6"), SubResource("Resource_mreg")])
 lifetime_mode = 1
 tags = Array[StringName]([&"aura", &"buff"])
 

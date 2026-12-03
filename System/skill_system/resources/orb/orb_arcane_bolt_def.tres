@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="AttackOrbDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attack_orb_definition.gd" id="1_orb"]
+
+[resource]
+script = ExtResource("1_orb")
+orb_id = &"orb_arcane_bolt"
+title = "混元·奥术天球"
+desc = "每次攻击消耗 12 点法力，附加 40% 攻击力 + 6% 当前法力的纯粹伤害。"
+priority = 15
+mana_cost = 12.0
+bonus_atk_ratio = 0.4
+bonus_current_mana_ratio = 0.06
+damage_category_override = 3
+attack_element_override = 6
+extra_damage_as_secondary = true
+target_mana_burn = 0.0
+target_max_mana_burn_ratio = 0.0
+projectile_tint = Color(0.85, 0.45, 1, 1)

@@ -78,14 +78,37 @@ func _apply_skill_bundle(skill: Skill, source_unit: BaseUnit) -> void:
 		return
 	var level := SOS.main.level_controller._cur_scene as Level
 	if is_instance_valid(level) and level.combat_context != null:
+		var bundle_to_apply: ModifierBundle = skill.skill_meta_res.modifier_bundle
+		if source_unit.get(&"is_illusion") == true:
+			var rules_only := ModifierBundle.new()
+			rules_only.bundle_id = bundle_to_apply.bundle_id
+			rules_only.trigger_rules = bundle_to_apply.trigger_rules
+			bundle_to_apply = rules_only
 		var scope: CombatTypes.LeaseScope = level.combat_context.apply_bundle(
-			skill.skill_meta_res.modifier_bundle, source_unit, "skill:%s" % skill.id
+			bundle_to_apply, source_unit, "skill:%s" % skill.id
 		)
 		skill.set_meta(&"_bundle_scope", scope)
 		if not skill.tree_exiting.is_connected(_on_skill_bundle_exiting.bind(skill)):
 			skill.tree_exiting.connect(_on_skill_bundle_exiting.bind(skill), CONNECT_ONE_SHOT)
 		if not skill.skill_level_up.is_connected(_on_skill_bundle_level_up.bind(skill, source_unit)):
 			skill.skill_level_up.connect(_on_skill_bundle_level_up.bind(skill, source_unit))
+
+
+func _register_skill_orb(skill: Skill, source_unit: BaseUnit) -> void:
+	if not is_instance_valid(skill) or skill.skill_meta_res == null or not is_instance_valid(source_unit):
+		return
+	var orb: Resource = skill.skill_meta_res.get(&"attack_orb") as Resource
+	if orb == null or source_unit.get(&"runtime") == null:
+		return
+	var orb_key := "skill:%s" % skill.id
+	source_unit.runtime.register_attack_orb(orb_key, orb, skill.auto_release)
+	if not skill.tree_exiting.is_connected(_on_skill_orb_exiting.bind(source_unit, orb_key)):
+		skill.tree_exiting.connect(_on_skill_orb_exiting.bind(source_unit, orb_key), CONNECT_ONE_SHOT)
+
+
+func _on_skill_orb_exiting(source_unit: BaseUnit, orb_key: String) -> void:
+	if is_instance_valid(source_unit) and source_unit.get(&"runtime") != null:
+		source_unit.runtime.unregister_attack_orb(orb_key)
 
 
 func _on_skill_bundle_exiting(skill: Skill) -> void:
@@ -116,6 +139,7 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 			skill.name = skill.code
 			source_unit.add_child(skill)
 			_apply_skill_bundle(skill, source_unit)
+			_register_skill_orb(skill, source_unit)
 
 			# 被动技能注册（攻击、受击触发）
 			if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type)
@@ -166,6 +190,7 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 	skill.name = skill.code
 	source_unit.add_child(skill)
 	_apply_skill_bundle(skill, source_unit)
+	_register_skill_orb(skill, source_unit)
 	if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type)
 		and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)):
 		source_unit.attack_unit.connect(skill._on_unit_attack)
@@ -234,7 +259,7 @@ func _initialize_skill(source_unit: BaseUnit, skill_meta_res: SkillMetaResource,
 		# skill unit
 		skill.unit = source_unit
 
-		if skill_meta_res.ability_definition == null and skill_meta_res.modifier_bundle == null:
+		if skill_meta_res.ability_definition == null and skill_meta_res.modifier_bundle == null and skill_meta_res.attack_orb == null:
 			printerr("ERROR: %s skill ability_definition/modifier_bundle not define" % [skill.title])
 		
 		return skill
@@ -250,6 +275,18 @@ func release(skill_context: SkillContext) -> void:
 	if not is_instance_valid(skill) or not is_instance_valid(source_unit):
 		return
 	var generation = SOS.main.level_controller.session_id
+	if not skill_context.is_multicast_echo and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type) and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type):
+		var lvl := SOS.main.level_controller._cur_scene as Level
+		if is_instance_valid(lvl) and lvl.combat_context != null:
+			var cast_uid := "cast:%d:%s:%d" % [source_unit.get_instance_id(), skill.code, skill_context.release_id]
+			lvl.combat_context.emit_combat_event(&"on_skill_cast", CombatEventPayload.create(
+				&"on_skill_cast",
+				cast_uid,
+				source_unit,
+				skill_context.target,
+				0,
+				{"skill_context": skill_context, "skill": skill, "skill_code": skill.code}
+			))
 	if skill.skill_meta_res != null and skill.skill_meta_res.ability_definition != null:
 		_release_declarative(skill_context, skill.skill_meta_res.ability_definition, generation)
 
@@ -265,6 +302,10 @@ func _on_skill_auto_release(is_auto_release: bool, skill_context: SkillContext):
 	var skill: Skill = skill_context.skill
 	var source_unit: BaseUnit = skill_context.source
 	var target_unit: BaseUnit = skill_context.target
+	if is_instance_valid(skill) and skill.skill_meta_res != null and skill.skill_meta_res.get(&"attack_orb") != null:
+		if is_instance_valid(source_unit) and source_unit.get(&"runtime") != null:
+			source_unit.runtime.set_attack_orb_enabled("skill:%s" % skill.id, is_auto_release)
+		return
 
 	# await skill.ready
 	# await skill.unit.ready
@@ -346,7 +387,7 @@ func skill_release_right_now(skill_context: SkillContext) -> void:
 		var areas:Array[Area3D] =  skill._area_ai.get_overlapping_areas()
 		for area in areas:
 			var matched_unit = area.owner
-			if matched_unit is Enemy and matched_unit.is_alive() and matched_unit.player_group != SOS.main.player_controller.player_group_idx:
+			if matched_unit is Enemy and matched_unit.is_targetable_by_skill(skill) and matched_unit.player_group != SOS.main.player_controller.player_group_idx:
 				skill_context.source = skill.unit
 				skill_context.target = matched_unit
 				skill_context.target_position = matched_unit.global_position

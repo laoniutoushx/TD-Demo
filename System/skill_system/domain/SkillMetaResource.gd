@@ -93,7 +93,10 @@ class_name SkillMetaResource extends Resource
 
 # 技能伤害修饰器规则
 @export var can_crit: bool = false
+@export var can_spell_crit: bool = true
 @export var can_miss: bool = false
+@export var pierces_magic_immune: bool = false
+@export_enum("AUTO", "PHYSICAL", "MAGICAL", "PURE") var damage_category: int = 0
 
 # 技能禁用检查（魔法、健康值、金钱、木材）
 enum SKILL_DISABLE_CHECK{
@@ -180,3 +183,4 @@ enum SKILL_EFFECT_TYPE{
 # 声明式战斗效果定义（走 CombatTicker 执行器）
 @export var ability_definition: AbilityDefinition
 @export var modifier_bundle: ModifierBundle
+@export var attack_orb: Resource = null

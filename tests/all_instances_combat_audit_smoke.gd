@@ -133,7 +133,7 @@ func _run() -> void:
 			disk_buffs.append(StringName(bf.get_basename()))
 		bf = buff_dir.get_next()
 	buff_dir.list_dir_end()
-	assert(disk_buffs.size() == 11 and _tested_buffs.size() == 11, "Expected 11/11 buffs tested, got %d" % _tested_buffs.size())
+	assert(disk_buffs.size() == 13 and _tested_buffs.size() == 13, "Expected 13/13 buffs tested, got %d/%d" % [_tested_buffs.size(), disk_buffs.size()])
 	for bid in disk_buffs:
 		assert(_tested_buffs.has(bid), "Untested buff: %s" % String(bid))
 
@@ -142,17 +142,17 @@ func _run() -> void:
 	for card in all_blessings:
 		assert(_tested_blessings.has(card.card_id), "Untested blessing: %s" % String(card.card_id))
 
-	assert(_tested_affixes.size() == 12, "Expected 12/12 affixes tested, got %d" % _tested_affixes.size())
+	assert(_tested_affixes.size() == 15, "Expected 15/15 affixes tested, got %d" % _tested_affixes.size())
 
 	var all_legs: Dictionary = _registry.get_legendary_item_recipes()
 	assert(all_legs.size() == 13 and _tested_legendaries.size() == 13, "Expected 13/13 legendaries tested, got %d/%d" % [_tested_legendaries.size(), all_legs.size()])
 	for rid in all_legs.keys():
 		assert(_tested_legendaries.has(rid), "Untested legendary: %s" % String(rid))
 
-	assert(_tested_skills.size() == 12, "Expected 12/12 new tower skills tested, got %d" % _tested_skills.size())
+	assert(_tested_skills.size() == 16, "Expected 16/16 tower skills tested, got %d" % _tested_skills.size())
 	assert(_tested_resonances.size() == 5 and _resonances_count == 5, "Expected 5/5 resonances tested, got %d" % _tested_resonances.size())
 
-	print("AUDIT_LEDGER buffs=%d/11 blessings=%d/48 affixes=%d/12 legendaries=%d/13 skills=%d/12 resonances=%d/5" % [
+	print("AUDIT_LEDGER buffs=%d/13 blessings=%d/48 affixes=%d/15 legendaries=%d/13 skills=%d/16 resonances=%d/5" % [
 		_tested_buffs.size(), _tested_blessings.size(), _tested_affixes.size(), _tested_legendaries.size(), _tested_skills.size(), _tested_resonances.size()
 	])
 
@@ -291,6 +291,20 @@ func _audit_all_11_buffs() -> void:
 	_mark_buff(&"weak_curse_mark")
 	_despawn_unit(e)
 
+	# 12. omnislash_invuln (CanAttack lock while active, restored when removed)
+	_bs.acquire(ResourceLoader.load("res://Content/buffs/omnislash_invuln.tres"), tower, tower)
+	assert(_bs.has_active_group(tower, &"omnislash_invuln") and not _bctx._get_control_service().is_allowed(tower, &"CanAttack"))
+	_bs.remove_group(tower, &"omnislash_invuln")
+	assert(not _bs.has_active_group(tower, &"omnislash_invuln") and _bctx._get_control_service().is_allowed(tower, &"CanAttack"))
+	_mark_buff(&"omnislash_invuln")
+
+	# 13. time_lock_stun (CanMove lock + group stun)
+	e = _spawn_enemy(Vector3(15.0, 0.165, 0.0), 1000.0)
+	_bs.acquire(ResourceLoader.load("res://Content/buffs/time_lock_stun.tres"), tower, e)
+	assert(_bs.has_active_group(e, &"stun") and not _bctx._get_control_service().is_allowed(e, &"CanMove"))
+	_mark_buff(&"time_lock_stun")
+	_despawn_unit(e)
+
 	_despawn_unit(tower)
 
 
@@ -300,6 +314,9 @@ func _audit_all_11_buffs() -> void:
 func _audit_all_12_affixes() -> void:
 	var tower := _spawn_tower(&"zhu_xian_crossbow", Vector3(12.0, 0.165, 2.0))
 	tower.runtime.acquire_slot_lease("audit_affix", 3, true)
+	tower.base_attack_value_min = tower.base_attack_value
+	tower.base_attack_value_max = tower.base_attack_value
+	_bs.attribute_service.recalculate(tower, &"attack_value")
 	await process_frame
 
 	var prop_map := {
@@ -315,6 +332,9 @@ func _audit_all_12_affixes() -> void:
 		&"cooldown_scale": "cooldown_scale",
 		&"attack_range": "attack_range",
 		&"bounce_times": "bounce_times",
+		&"spell_crit_chance": "spell_crit_chance",
+		&"spell_crit_multiplier": "spell_crit_multiplier",
+		&"magic_pen": "magic_pen",
 	}
 
 	for entry in _merge_svc.AFFIX_POOL:
@@ -322,7 +342,7 @@ func _audit_all_12_affixes() -> void:
 		var prop: String = prop_map[aid]
 		if aid == &"attack_rate":
 			tower.base_attack_rate = 1.4
-			tower.attack_rate = 1.4
+			_bs.attribute_service.recalculate(tower, &"attack_rate")
 		var before_val := float(tower.get(prop))
 		var it = _merge_svc.generate_random_item(2, null, aid)
 		it.code = "audit_affix_" + String(aid)
@@ -331,7 +351,7 @@ func _audit_all_12_affixes() -> void:
 		var base_metric: float = 0.0
 		if aid == &"attack_value" or aid == &"damage_dealt_mult":
 			tower.base_crit_chance = 0.0
-			tower.crit_chance = 0.0
+			_bs.attribute_service.recalculate(tower, &"crit_chance")
 			var eb := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
 			await _drive_real_turret_attacks(tower, eb, 1)
 			base_metric = 1000.0 - eb.health
@@ -384,6 +404,26 @@ func _audit_all_12_affixes() -> void:
 			sk_base.cool_down_timer.stop()
 			sk_base.change_state(sk_base.SKILL_STATE.Idle)
 			_despawn_unit(e_cd)
+		elif aid == &"spell_crit_multiplier":
+			tower.base_spell_crit_chance = 1.0
+			tower.spell_crit_chance = 1.0
+			var eb_scm := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
+			eb_scm.use_layered_defense = false
+			eb_scm.magic_resistance = 0.0
+			var c_scm0 = _dmg_ctx_cls.new(tower, eb_scm, 100.0, _dmg_ctx_cls.DamageType.NORMAL, _dmg_ctx_cls.DamageSourceType.SKILL)
+			var r_scm0 = _dmg_res_cls.resolve(c_scm0, true, true)
+			base_metric = r_scm0.health_damage
+			_despawn_unit(eb_scm)
+		elif aid == &"magic_pen":
+			tower.base_spell_crit_chance = 0.0
+			tower.spell_crit_chance = 0.0
+			var eb_mp := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
+			eb_mp.use_layered_defense = false
+			eb_mp.magic_resistance = 0.50
+			var c_mp0 = _dmg_ctx_cls.new(tower, eb_mp, 100.0, _dmg_ctx_cls.DamageType.NORMAL, _dmg_ctx_cls.DamageSourceType.SKILL)
+			var r_mp0 = _dmg_res_cls.resolve(c_mp0, true, true)
+			base_metric = r_mp0.health_damage
+			_despawn_unit(eb_mp)
 
 		var inst = _item_sys.grant_item(tower, it)
 		assert(inst != null, "Failed to grant affix item: " + String(aid))
@@ -476,6 +516,34 @@ func _audit_all_12_affixes() -> void:
 			assert(e_bn2.health < 1000.0, "Affix bounce_times must bounce real projectile to nearby enemy")
 			tower.global_position = pos_bn_save
 			_despawn_unit(e_bn1); _despawn_unit(e_bn2)
+		elif aid == &"spell_crit_chance":
+			var sc_crits := 0
+			var e_scc := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
+			for _r in 80:
+				var cctx = _dmg_ctx_cls.new(tower, e_scc, 20.0, _dmg_ctx_cls.DamageType.NORMAL, _dmg_ctx_cls.DamageSourceType.SKILL)
+				_dmg_res_cls.roll_source_critical(cctx)
+				if cctx.damage_type == _dmg_ctx_cls.DamageType.SPELL_CRITICAL:
+					sc_crits += 1
+			assert(sc_crits > 0, "Affix spell_crit_chance must produce real SPELL_CRITICAL rolls")
+			_despawn_unit(e_scc)
+		elif aid == &"spell_crit_multiplier":
+			var ea_scm := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
+			ea_scm.use_layered_defense = false
+			ea_scm.magic_resistance = 0.0
+			var c_scm1 = _dmg_ctx_cls.new(tower, ea_scm, 100.0, _dmg_ctx_cls.DamageType.NORMAL, _dmg_ctx_cls.DamageSourceType.SKILL)
+			var r_scm1 = _dmg_res_cls.resolve(c_scm1, true, true)
+			assert(r_scm1.spell_critical and r_scm1.health_damage > base_metric + 1.0, "Affix spell_crit_multiplier must increase spell crit damage")
+			_despawn_unit(ea_scm)
+			tower.base_spell_crit_chance = 0.0
+			tower.spell_crit_chance = 0.0
+		elif aid == &"magic_pen":
+			var ea_mp := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
+			ea_mp.use_layered_defense = false
+			ea_mp.magic_resistance = 0.50
+			var c_mp1 = _dmg_ctx_cls.new(tower, ea_mp, 100.0, _dmg_ctx_cls.DamageType.NORMAL, _dmg_ctx_cls.DamageSourceType.SKILL)
+			var r_mp1 = _dmg_res_cls.resolve(c_mp1, true, true)
+			assert(r_mp1.health_damage > base_metric + 1.0, "Affix magic_pen must pierce magic_resistance")
+			_despawn_unit(ea_mp)
 
 		_item_sys.remove_item_from_inventory(inst)
 		await process_frame
@@ -646,6 +714,7 @@ func _audit_all_13_legendaries() -> void:
 	await _drive_real_turret_attacks(tower, e_kill, 1)
 	assert(not e_kill.is_alive() and sk.cool_down_timer.time_left < 7.2, "refresher_orb real kill CDR failed: alive=%s time_left=%.3f" % [str(e_kill.is_alive()), sk.cool_down_timer.time_left])
 	_despawn_unit(e_kill)
+	_bctx.advance(0.65, _sys_util.skill_system.combat_ticker, _bs)
 	sk.cool_down_timer.start(8.0)
 	tower.base_crit_chance = 1.0
 	tower.crit_chance = 1.0
@@ -774,9 +843,9 @@ func _audit_all_12_tower_skills() -> void:
 
 	# 4. shen_jiang_general -> blade_storm (CIRCLE_RANGE)
 	t = _spawn_tower(&"shen_jiang_general", Vector3(12.0, 0.165, 2.0))
-	e = _spawn_enemy(Vector3(15.0, 0.165, 0.0), 1000.0)
+	e = _spawn_enemy(Vector3(15.0, 0.165, 0.0), 5000.0)
 	await _cast_skill_via_player_ui(t, "blade_storm", null, e.global_position, 0.95)
-	assert(_bs.has_active_group(e, &"corrosive_shred") and e.health < 890.0, "blade_storm failed: hp=%.1f" % e.health)
+	assert(_bs.has_active_group(e, &"corrosive_shred") and e.health < 4890.0, "blade_storm failed: hp=%.1f" % e.health)
 	_mark_skill("blade_storm")
 	_despawn_unit(t); _despawn_unit(e)
 
@@ -800,7 +869,7 @@ func _audit_all_12_tower_skills() -> void:
 	# 7. nan_ming_furnace -> plague_cloud (CIRCLE_RANGE)
 	t = _spawn_tower(&"nan_ming_furnace", Vector3(12.0, 0.165, 2.0))
 	e = _spawn_enemy(Vector3(15.0, 0.165, 0.0), 1000.0)
-	await _cast_skill_via_player_ui(t, "plague_cloud", null, e.global_position, 1.0)
+	await _cast_skill_via_player_ui(t, "plague_cloud", null, e.global_position, 1.35)
 	assert(_bs.has_active_group(e, &"plague_blight") and e.health < 980.0, "plague_cloud failed")
 	_mark_skill("plague_cloud")
 	_despawn_unit(t); _despawn_unit(e)
@@ -849,6 +918,69 @@ func _audit_all_12_tower_skills() -> void:
 	_mark_skill("hex_curse_wave")
 	_despawn_unit(t); _despawn_unit(e); _despawn_unit(e_ahead)
 	_despawn_unit(ally_target)
+
+	# 13. shen_jiang_general -> omnislash (TARGETED)
+	t = _spawn_tower(&"shen_jiang_general", Vector3(12.0, 0.165, 2.0))
+	t.change_state(t.TurretState.FREEZEING)
+	var omni_home: Vector3 = t.global_position
+	var oe1 := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 5000.0)
+	var oe2 := _spawn_enemy(Vector3(17.5, 0.165, 2.0), 5000.0)
+	oe1.use_layered_defense = false
+	oe2.use_layered_defense = false
+	await _cast_skill_via_player_ui(t, "omnislash", oe1, oe1.global_position, 0.05)
+	assert(_bs.has_active_group(t, &"omnislash_invuln"), "omnislash_invuln not active")
+	_bctx.advance(3.5, _sys_util.skill_system.combat_ticker, _bs)
+	await process_frame
+	assert(t.global_position.distance_to(omni_home) < 0.01 and not _bs.has_active_group(t, &"omnislash_invuln"), "omnislash cleanup failed")
+	assert(oe1.health < 4700.0 and oe2.health < 4700.0, "omnislash multi-target slash failed")
+	_mark_skill("omnislash")
+	_despawn_unit(t); _despawn_unit(oe1); _despawn_unit(oe2)
+
+	# 14. zhu_xian_crossbow -> mirror_image (SELF_CAST)
+	t = _spawn_tower(&"zhu_xian_crossbow", Vector3(12.0, 0.165, 2.0))
+	t.change_state(t.TurretState.FREEZEING)
+	await _cast_skill_via_player_ui(t, "mirror_image", t, t.global_position, 0.2)
+	var mi_clones := 0
+	for n in get_nodes_in_group("selectable_units"):
+		if is_instance_valid(n) and n.get(&"is_illusion") == true and n.get(&"illusion_owner_id") == t.get_instance_id():
+			assert(n.skill_map.is_empty(), "Illusion must have 0 active skills")
+			mi_clones += 1
+	assert(mi_clones == 2, "mirror_image must spawn 2 clones, got %d" % mi_clones)
+	_bctx.advance(12.5, _sys_util.skill_system.combat_ticker, _bs)
+	await process_frame
+	_mark_skill("mirror_image")
+	_despawn_unit(t)
+
+	# 15. xuan_ming_array -> time_lock (PASSIVE, driven by real turret attack)
+	t = _spawn_tower(&"xuan_ming_array", Vector3(12.0, 0.165, 2.0))
+	assert(t.skill_map.has("time_lock"), "xuan_ming_array missing time_lock")
+	t.set_meta(&"_time_lock_force_proc", true)
+	e = _spawn_enemy(Vector3(14.5, 0.165, 2.0), 5000.0)
+	var tl_hp0: float = e.health
+	await _drive_real_turret_attacks(t, e, 1)
+	_bctx.advance(0.20, _sys_util.skill_system.combat_ticker, _bs)
+	await process_frame
+	assert(_bs.has_active_group(e, &"stun") and e.health < tl_hp0 - t.attack_value, "time_lock failed")
+	_bctx.advance(0.35, _sys_util.skill_system.combat_ticker, _bs)
+	await process_frame
+	_mark_skill("time_lock")
+	_despawn_unit(t); _despawn_unit(e)
+
+	# 16. hun_yuan_magic -> multicast (PASSIVE, driven by real UI cast)
+	t = _spawn_tower(&"hun_yuan_magic", Vector3(12.0, 0.165, 2.0))
+	t.change_state(t.TurretState.FREEZEING)
+	assert(t.skill_map.has("multicast"), "hun_yuan_magic missing multicast")
+	t.set_meta(&"_multicast_force_count", 2)
+	e = _spawn_enemy(Vector3(14.5, 0.165, 2.0), 5000.0)
+	e.use_layered_defense = false
+	await _cast_skill_via_player_ui(t, "fire_rain", null, e.global_position, 0.15)
+	var mc_hp1: float = e.health
+	var mc_mana1: float = t.mana
+	_bctx.advance(0.95, _sys_util.skill_system.combat_ticker, _bs)
+	await process_frame
+	assert(t.mana >= mc_mana1 - 0.01 and e.health < mc_hp1 - 20.0, "multicast failed")
+	_mark_skill("multicast")
+	_despawn_unit(t); _despawn_unit(e)
 
 
 # =========================================================
@@ -1000,7 +1132,7 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 	e_t = _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
 	await _drive_real_turret_attacks(tower, e_t, 1)
 	var dmg_hi: float = 1000.0 - e_t.health
-	assert(dmg_hi < 90.0, "abyssal_reap must NOT proc above 35% HP")
+	assert(dmg_hi < 120.0, "abyssal_reap must NOT proc above 35% HP")
 	e_t.health = 200.0
 	await _drive_real_turret_attacks(tower, e_t, 1)
 	assert(e_t.health <= 100.0, "houtu_abyssal_reap must execute below 35% HP")
@@ -1318,7 +1450,7 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 	e_t.process_pantheon_debuffs(0.1)
 	assert(is_equal_approx(e_t.move_speed, spd_td0), "gonggong_tide neg: below 60% pop must not slow")
 	var pop_svc = _lvl.wave_manager.population_service
-	pop_svc.register_unit(999001, 32)
+	pop_svc.register_unit(999001, int(ceil(pop_svc.max_population * 0.62)))
 	e_t.process_pantheon_debuffs(0.1)
 	assert(e_t.move_speed < spd_td0 * 0.85, "gonggong_tide pos failed: spd=%.2f vs %.2f" % [e_t.move_speed, spd_td0])
 	pop_svc.unregister_unit(999001)

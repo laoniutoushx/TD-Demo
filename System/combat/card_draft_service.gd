@@ -278,7 +278,11 @@ func roll_weighted_offer(
 		if is_card_eligible(card, deployed_tower_types) and not exclude_ids.has(card.card_id):
 			candidates.append(card)
 	var rw: Array[float] = [65.0, 28.0, 6.0, 1.0]
-	if current_wave >= 13:
+	if current_wave >= 31:
+		rw = [5.0, 20.0, 45.0, 30.0]
+	elif current_wave >= 21:
+		rw = [10.0, 32.0, 38.0, 20.0]
+	elif current_wave >= 13:
 		rw = [20.0, 42.0, 28.0, 10.0]
 	elif current_wave >= 6:
 		rw = [40.0, 40.0, 16.0, 4.0]
@@ -294,7 +298,7 @@ func roll_weighted_offer(
 				if is_card_eligible(c, deployed_tower_types) and c.rarity >= slot_min and not (c in picked):
 					slot_cands.append(c)
 		if slot_cands.is_empty():
-			if slot == 0 and slot_min > 0:
+			if slot == 0 and slot_min > 0 and not exclude_ids.is_empty():
 				return []
 			slot_cands = candidates.duplicate()
 		if slot_cands.is_empty():
@@ -320,6 +324,14 @@ func roll_weighted_offer(
 				break
 		picked.append(chosen)
 		candidates.erase(chosen)
+	if picked.is_empty() and exclude_ids.is_empty():
+		var late_fallback := TacticalCardDefinition.new()
+		late_fallback.card_id = &"field_supply_late"
+		late_fallback.title = "世界树余烬补给"
+		late_fallback.desc = "祝福池已满，立即获得 120 羽灵。"
+		late_fallback.unique_per_run = false
+		late_fallback.immediate_feathers = 120
+		picked.append(late_fallback)
 	current_offer = picked
 	offer_generated.emit(picked)
 	return picked

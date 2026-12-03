@@ -146,7 +146,7 @@ func switch_magic_form(form_id: StringName) -> bool:
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _physics_process(delta: float) -> void:
-	if not is_instance_valid(current_enemy) or not current_enemy.is_alive():
+	if not is_instance_valid(current_enemy) or not can_fire_at(current_enemy):
 		current_enemy = null
 	if not enemies.is_empty():
 		_dead_candidate_ids.clear()
@@ -241,11 +241,13 @@ func _physics_process(delta: float) -> void:
 
 
 func can_fire_at(target: BaseUnit) -> bool:
-	if not is_instance_valid(target) or not target.is_alive():
+	if not is_instance_valid(target) or not target.is_targetable():
 		return false
 	var resource := clazz as TurretResource
+	if resource != null and resource.attack_damage_category == 1 and not target.is_targetable_by_magic(false):
+		return false
 	if resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY:
-		return true
+		return target.player_group != player_group
 	return target.player_group != player_group and _horizontal_distance_squared(target) <= attack_range * attack_range
 
 
@@ -332,13 +334,11 @@ func attack(turret_top) -> void:
 		attack_unit.emit(self, current_enemy)	# 触发攻击事件
 
 	else:
-		# 选取 attack_num 个敌人
-		for i in range(attack_num):
-			if enemies.size() > i:
-				# projectile fire
-				(SystemUtil.damage_system as DamageSystem).action(self, enemies.values()[i])
-				attack_unit.emit(self, current_enemy)	# 触发攻击事件
-				i += 1
+		var legacy_targets := _ranked_targets()
+		for i in range(mini(attack_num, legacy_targets.size())):
+			var target := legacy_targets[i]
+			(SystemUtil.damage_system as DamageSystem).action(self, target)
+			attack_unit.emit(self, target)	# 触发攻击事件
 	pass
 
 

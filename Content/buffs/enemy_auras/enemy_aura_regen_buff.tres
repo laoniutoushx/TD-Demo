@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"health_regen_pct"
+op = 0
+value = 0.035
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+attribute = &"health_recove_rate_factor"
+op = 0
+value = 12.0
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"enemy_aura_regen_buff"
+group_id = &"enemy_aura_regen"
+title = "再生光环"
+desc = "光环庇护：周围友方敌军每秒回复 3.5% 最大生命 + 12 生命。"
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0"), SubResource("Resource_m1")])
+lifetime_mode = 1
+duration = 0.0
+stacking = 2
+tags = Array[StringName]([&"enemy_aura", &"buff"])

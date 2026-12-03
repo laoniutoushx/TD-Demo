@@ -12,23 +12,26 @@ enum RarityTier {
 	ORANGE = 5,
 }
 
-const STAT_MULT := [1.00, 1.25, 1.55, 1.90, 2.35, 2.90]
+const STAT_MULT := [1.00, 1.25, 1.55, 1.95, 2.45, 3.10]
 const AFFIX_COUNTS := [1, 2, 3, 3, 4, 4]
-const SALVAGE_DUST := [5, 12, 28, 60, 130, 300]
+const SALVAGE_DUST := [5, 12, 24, 48, 95, 180]
 
 const AFFIX_POOL := [
-	{"id": &"attack_value", "min": 0.08, "max": 0.14},
-	{"id": &"attack_rate", "min": 0.08, "max": 0.14},
-	{"id": &"crit_chance", "min": 0.04, "max": 0.08},
-	{"id": &"crit_multiplier", "min": 0.15, "max": 0.25},
-	{"id": &"damage_dealt_mult", "min": 0.06, "max": 0.11},
-	{"id": &"shell_damage_mult", "min": 0.10, "max": 0.20},
-	{"id": &"splash_radius", "min": 0.30, "max": 0.60},
-	{"id": &"boss_dmg", "min": 0.10, "max": 0.18},
-	{"id": &"armor_pen", "min": 0.08, "max": 0.14},
-	{"id": &"cooldown_scale", "min": -0.06, "max": -0.10},
-	{"id": &"attack_range", "min": 1.0, "max": 2.2},
+	{"id": &"attack_value", "min": 0.07, "max": 0.12},
+	{"id": &"attack_rate", "min": 0.07, "max": 0.12},
+	{"id": &"crit_chance", "min": 0.035, "max": 0.07},
+	{"id": &"crit_multiplier", "min": 0.13, "max": 0.22},
+	{"id": &"damage_dealt_mult", "min": 0.05, "max": 0.095},
+	{"id": &"shell_damage_mult", "min": 0.09, "max": 0.17},
+	{"id": &"splash_radius", "min": 0.30, "max": 0.55},
+	{"id": &"boss_dmg", "min": 0.085, "max": 0.15},
+	{"id": &"armor_pen", "min": 0.07, "max": 0.12},
+	{"id": &"cooldown_scale", "min": -0.05, "max": -0.085},
+	{"id": &"attack_range", "min": 1.0, "max": 2.0},
 	{"id": &"bounce_times", "min": 1.0, "max": 1.0},
+	{"id": &"spell_crit_chance", "min": 0.045, "max": 0.085},
+	{"id": &"spell_crit_multiplier", "min": 0.15, "max": 0.26},
+	{"id": &"magic_pen", "min": 0.07, "max": 0.13},
 ]
 
 const AFFIX_NAME_PREFIX := {
@@ -44,6 +47,9 @@ const AFFIX_NAME_PREFIX := {
 	&"cooldown_scale": "时光",
 	&"attack_range": "追星",
 	&"bounce_times": "惊雷",
+	&"spell_crit_chance": "秘法",
+	&"spell_crit_multiplier": "星陨",
+	&"magic_pen": "破魔",
 }
 
 const TIER_WEAPON_NOUN := ["短刃", "战符", "灵宝", "玄兵", "仙器", "神兵"]
@@ -61,6 +67,9 @@ const AFFIX_ICONS := {
 	&"cooldown_scale": "res://Asserts/Images/icon/skill/force_field.png",
 	&"attack_range": "res://Asserts/Images/icon/skill/mult_attack.png",
 	&"bounce_times": "res://Asserts/Images/icon/skill/thunder_chain.png",
+	&"spell_crit_chance": "res://Asserts/Images/icon/skill/starfall.png",
+	&"spell_crit_multiplier": "res://Asserts/Images/icon/skill/starfall.png",
+	&"magic_pen": "res://Asserts/Images/icon/skill/ice_storm.png",
 }
 
 
@@ -104,7 +113,7 @@ static func generate_random_item(rarity: int, rng: RandomNumberGenerator = null,
 		item.icon_path = str(AFFIX_ICONS.get(lead_key, "res://Asserts/Images/icon/item/axe.png"))
 	if tier == RarityTier.ORANGE:
 		item.is_growth_equip = true
-		item.equip_max_level = 10
+		item.equip_max_level = 15
 		item.stat_per_level = {"agi": 1.5, "str": 0.5}
 	return item
 

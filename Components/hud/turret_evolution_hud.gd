@@ -139,7 +139,7 @@ func _is_evolvable_turret(u: Variant) -> bool:
 	if not (u is Turret) or not is_instance_valid(u):
 		return false
 	var t := u as Turret
-	if not t.is_alive() or t.player_group != 0:
+	if not t.is_alive() or t.player_group != 0 or t.is_illusion:
 		return false
 	if t.clazz == null:
 		return false
@@ -189,14 +189,24 @@ func refresh_info_label() -> void:
 	var up_cost: int = TowerEvolutionServiceScript.get_star_up_cost(_selected_turret)
 	var t_name := str(_selected_turret.clazz.get(&"title")) if _selected_turret.clazz != null else "防御塔"
 	var atk := float(_selected_turret.attack_value)
+	var atk_bounds: Vector2 = _selected_turret.get_attack_damage_bounds() if _selected_turret.has_method(&"get_attack_damage_bounds") else Vector2(atk, atk)
+	var atk_str := "%.0f-%.0f" % [atk_bounds.x, atk_bounds.y] if (atk_bounds.y - atk_bounds.x) >= 0.5 else "%.0f" % atk
 	var aspd := float(_selected_turret.attack_speed)
 	var rng := float(_selected_turret.attack_range)
 	var crit_c := float(_selected_turret.crit_chance) * 100.0 if _selected_turret.get(&"crit_chance") != null else 0.0
 	var crit_m := float(_selected_turret.crit_multiplier) if _selected_turret.get(&"crit_multiplier") != null else 1.5
+	var sc_c := float(_selected_turret.spell_crit_chance) * 100.0 if _selected_turret.get(&"spell_crit_chance") != null else 0.0
+	var sc_m := float(_selected_turret.spell_crit_multiplier) if _selected_turret.get(&"spell_crit_multiplier") != null else 1.5
+	var m_pen := float(_selected_turret.magic_pen) * 100.0 if _selected_turret.get(&"magic_pen") != null else 0.0
 	var unlocked: int = int(rt.call(&"get_unlocked_item_slots")) if rt != null and rt.has_method(&"get_unlocked_item_slots") else 3
 	var max_slots: int = int(rt.call(&"get_max_item_slots")) if rt != null and rt.has_method(&"get_max_item_slots") else 3
-	info_label.text = "%s (%d★) | 攻:%.0f 速:%.2f/s 射程:%.0f 暴:%.0f%%(×%.1f) | 槽位:%d/%d(上限%d)\n力:%.0f 敏:%.0f 灵:%.0f 骨:%.0f | 升星:%d金" % [
-		t_name, star, atk, aspd, rng, crit_c, crit_m, _selected_turret.item_map.size(), unlocked, max_slots,
+	var spell_part := ""
+	if sc_c > 0.0 or m_pen > 0.0:
+		spell_part = " 法暴:%.0f%%(×%.1f)" % [sc_c, sc_m]
+		if m_pen > 0.0:
+			spell_part += " 法穿:%.0f%%" % m_pen
+	info_label.text = "%s (%d★) | 攻:%s 速:%.2f/s 射程:%.0f 暴:%.0f%%(×%.1f)%s | 槽位:%d/%d(上限%d)\n力:%.0f 敏:%.0f 灵:%.0f 骨:%.0f | 升星:%d金" % [
+		t_name, star, atk_str, aspd, rng, crit_c, crit_m, spell_part, _selected_turret.item_map.size(), unlocked, max_slots,
 		rt.strength, rt.agility, rt.spirit, rt.constitution, up_cost
 	]
 

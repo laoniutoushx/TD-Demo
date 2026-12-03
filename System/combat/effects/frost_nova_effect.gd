@@ -8,6 +8,8 @@ const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 @export var radius: float = 7.5
 @export var primary_damage: float = 260.0
 @export var aoe_damage: float = 150.0
+@export var primary_attack_multiplier: float = 0.0
+@export var aoe_attack_multiplier: float = 0.0
 @export var vfx_name: String = "frost_nova"
 @export var impact_buff: BuffDefinition = null
 @export var primary_freeze_buff: BuffDefinition = null
@@ -100,10 +102,12 @@ class _FrostNovaRuntime extends EffectRuntime:
 			var pos: Vector3 = enemy.global_position
 			if Vector2(pos.x - _target_pos.x, pos.z - _target_pos.z).length_squared() <= r_sq:
 				var is_primary := enemy == _primary_target
-				var dmg := _def.primary_damage if is_primary else _def.aoe_damage
+				var atk_val := float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
+				var dmg := (_def.primary_damage + atk_val * _def.primary_attack_multiplier) if is_primary else (_def.aoe_damage + atk_val * _def.aoe_attack_multiplier)
 				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
+				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dctx, _source)
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and buff_svc != null and enemy.is_alive():
 					if is_primary and _def.primary_freeze_buff != null:

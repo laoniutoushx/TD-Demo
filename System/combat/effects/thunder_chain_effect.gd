@@ -121,8 +121,9 @@ class _ThunderChainRuntime extends EffectRuntime:
 					sparks.call("play")
 		if is_instance_valid(tgt_u):
 			RTS_CTRL.add_trauma(0.12, tgt_u.global_position)
-		if is_instance_valid(src_u) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):
-			dmg_sys.call(&"skill_damage", _skill, src_u, tgt_u)
+		var dmg_caster: BaseUnit = _skill.unit if (is_instance_valid(_skill) and is_instance_valid(_skill.unit)) else src_u
+		if is_instance_valid(dmg_caster) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):
+			dmg_sys.call(&"skill_damage", _skill, dmg_caster, tgt_u)
 		if _def != null and _def.get(&"on_hit_buff") != null and is_instance_valid(tgt_u) and tgt_u.is_alive():
 			var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 			var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null

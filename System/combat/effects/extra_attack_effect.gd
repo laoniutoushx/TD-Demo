@@ -44,7 +44,7 @@ class _ExtraAttackRuntime extends EffectRuntime:
 				_fire_secondary(resolver, dmg_ctx_cls, ally, victim, ctx)
 
 	func _fire_secondary(resolver, dmg_ctx_cls, attacker: Object, victim: Object, ctx: ExecutionContext) -> void:
-		var atk: float = float(attacker.get(&"attack_value")) if attacker.get(&"attack_value") != null else 0.0
+		var atk: float = float(attacker.call(&"roll_attack_damage")) if attacker.has_method(&"roll_attack_damage") else (float(attacker.get(&"attack_value")) if attacker.get(&"attack_value") != null else 0.0)
 		var hit = dmg_ctx_cls.new(attacker, victim, atk * _def.damage_ratio)
 		hit.is_secondary = true
 		hit.hit_role = &"secondary"

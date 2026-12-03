@@ -12,6 +12,7 @@ const KNOWN_EVENTS: Array[StringName] = [
 	&"on_wave_clear",
 	&"on_enemy_leaked",
 	&"on_hit",
+	&"on_skill_cast",
 ]
 
 const VALID_SCENE_ROOT_TYPES := {
@@ -27,6 +28,7 @@ const TowerFormDefinitionScript = preload("res://System/combat/tower_form_defini
 const CampaignDefinitionScript = preload("res://System/combat/campaign_definition.gd")
 const TowerFusionRecipeScript = preload("res://System/combat/tower_fusion_recipe.gd")
 const LegendaryItemRecipeScript = preload("res://System/item_system/domain/legendary_item_recipe.gd")
+const AttackOrbDefinitionScript = preload("res://System/combat/attack_orb_definition.gd")
 
 
 static func collect_known_tower_ids(extra_ids: Dictionary = {}) -> Dictionary:
@@ -93,6 +95,11 @@ static func scan_project(roots: Array = ["res://System", "res://Unit", "res://Le
 			validate_enemy_resource(res as EnemyResource, path, diag)
 		elif res is WaveResource and path.begins_with("res://Content/"):
 			validate_wave(res as WaveResource, path, diag)
+		elif res.get_script() == AttackOrbDefinitionScript:
+			if StringName(res.get(&"orb_id")) == &"":
+				diag.add_error("%s::orb_id" % path, "AttackOrbDefinition.orb_id is required")
+			if float(res.get(&"mana_cost")) < 0.0:
+				diag.add_error("%s::mana_cost" % path, "AttackOrbDefinition.mana_cost must be >= 0")
 
 	return diag
 
@@ -463,6 +470,9 @@ static func _validate_buff_res(
 	var b_diag := CombatCompiler.validate_buff(buff)
 	for err in b_diag.errors:
 		diag.add_error("%s::%s" % [path, str(err.get("path", ""))], str(err.get("message", "")))
+	if buff.get(&"mana_shield_absorb_ratio") != null and float(buff.get(&"mana_shield_absorb_ratio")) > 0.0:
+		if float(buff.get(&"mana_shield_mana_cost")) <= 0.0 or float(buff.get(&"mana_shield_damage_blocked")) <= 0.0:
+			diag.add_error(path, "Mana Shield requires mana_shield_mana_cost > 0 and mana_shield_damage_blocked > 0")
 	var gkey: StringName = buff.group_id if buff.group_id != &"" else buff.buff_id
 	if gkey != &"":
 		if buff_group_policies.has(gkey):

@@ -11,6 +11,8 @@ func setup_for_unit(unit_map: Dictionary):
 		for code in skill_map.keys():
 			if _slot_num <= 20:
 				var skill: Skill = skill_map[code]
+				if unit.get(&"is_illusion") == true and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type):
+					continue
 				var _slot = _create_skill_slot(skill)
 				skill.slot = _slot
 				_bind_mapping_key(_slot, _slot_num)
@@ -95,6 +97,9 @@ func _on_slot_clicked(slot: BaseSlot):
 
 	# 技能禁用状态检测
 	# 前置条件检查（魔耗）
+	if is_instance_valid(skill.unit) and skill.unit.get(&"is_illusion") == true:
+		SOS.main.message_bar.set_message("幻象无法使用主动技能")
+		return
 	if skill._is_disabled:
 		var reason := SOS.main.player_controller.validate_skill_cost(skill.skill_context)
 		SOS.main.message_bar.set_message(reason if reason != "" else "技能当前不可用")

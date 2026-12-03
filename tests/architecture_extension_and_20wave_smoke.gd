@@ -25,7 +25,7 @@ func _run() -> void:
 	var scan_diag = validator.scan_project(["res://Content"])
 	assert(scan_diag.is_ok())
 	assert(registry.get_towers().size() == 11)
-	assert(registry.get_bosses().size() == 4)
+	assert(registry.get_bosses().size() == 8)
 	assert(registry.get_tower_fusion_recipes().size() == 3)
 	assert(registry.get_legendary_item_recipes().size() == 13)
 	assert(registry.get_blessings().size() == 48)
@@ -242,7 +242,8 @@ func _run() -> void:
 		else:
 			# Both projectiles in round 3 share guaranteed crit & apply multiplier once
 			assert(snap_a.damage_type == 1 and snap_b.damage_type == 1)
-			assert(is_equal_approx(snap_a.damage, crit_tower.attack_value * 2.0))
+			var c_bounds: Vector2 = crit_tower.get_attack_damage_bounds()
+			assert(snap_a.damage >= c_bounds.x * 2.0 - 0.01 and snap_a.damage <= c_bounds.y * 2.0 + 0.01)
 	# Already-critical shot must NOT double-multiply crit_multiplier
 	crit_tower.crit_chance = 1.0
 	crit_tower.base_crit_chance = 1.0
@@ -250,7 +251,8 @@ func _run() -> void:
 	crit_tower.runtime.record_primary_attack_round("ext_r5")
 	crit_tower.runtime.record_primary_attack_round("ext_r6")
 	var already_crit_snap = main.damage_system._create_attack_snapshot(crit_tower, crit_dummy, "ext_r6", &"primary")
-	assert(already_crit_snap.damage_type == 1 and is_equal_approx(already_crit_snap.damage, crit_tower.attack_value * 2.0))
+	var c_bounds2: Vector2 = crit_tower.get_attack_damage_bounds()
+	assert(already_crit_snap.damage_type == 1 and already_crit_snap.damage >= c_bounds2.x * 2.0 - 0.01 and already_crit_snap.damage <= c_bounds2.y * 2.0 + 0.01)
 	# Unequipping resets guaranteed crit lease and armor_pen
 	assert(main.item_system.unequip_item_to_backpack(equipped_bow, crit_tower))
 	assert(is_equal_approx(crit_tower.armor_pen, 0.0))
@@ -342,10 +344,13 @@ func _run() -> void:
 	camp_lvl.turret_manager.add_child(shrine)
 	camp_lvl.combat_context.register_unit(shrine)
 
-	# 5. Drive ALL 20 WAVES in a SINGLE SESSION covering all 4 Bosses & formal Victory Settlement
+	# 5. Drive ALL 40 WAVES in a SINGLE SESSION covering all 8 Bosses & formal Victory Settlement
 	var wm = camp_lvl.wave_manager
-	assert(wm.wave_resources.size() == 20)
-	var expected_boss_waves := {5: &"skullcrusher", 10: &"thor_avatar", 15: &"ymir_giant", 20: &"odin_projection"}
+	assert(wm.wave_resources.size() == 40)
+	var expected_boss_waves := {
+		5: &"skullcrusher", 10: &"thor_avatar", 15: &"ymir_giant", 20: &"odin_projection",
+		25: &"fenrir_devourer", 30: &"jormungandr_serpent", 35: &"surtr_muspel_lord", 40: &"odin_allfather_true",
+	}
 	var defeated_bosses: Dictionary = {}
 
 	# Compress spawn intervals on session-cloned waves so all 20 waves spawn rapidly in headless mode
@@ -363,7 +368,7 @@ func _run() -> void:
 		fast_waves.append(wc)
 	wm.wave_resources.assign(fast_waves)
 
-	for w in range(1, 21):
+	for w in range(1, 41):
 		# Resolve any pending blessing draft cleanly before next wave
 		while is_instance_valid(camp_lvl.draft_overlay) and camp_lvl.draft_overlay.visible:
 			if not camp_lvl.combat_context.draft.current_offer.is_empty():
@@ -403,10 +408,10 @@ func _run() -> void:
 
 	for _f in 6:
 		await process_frame
-	assert(defeated_bosses.size() == 4)
+	assert(defeated_bosses.size() == 8)
 	assert(wm.final_boss_killed == true)
 	assert(lc.result.get("is_win", false) == true)
-	assert(int(lc.result.get("waves", 0)) == 20)
+	assert(int(lc.result.get("waves", 0)) == 40)
 	var stage_rewards: Dictionary = lc.result.get("stage_rewards", {})
 	assert(stage_rewards.get("saved", false) == true)
 	assert(lc.save_service.is_stage_unlocked(2))

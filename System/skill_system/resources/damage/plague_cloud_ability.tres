@@ -16,7 +16,7 @@ anim_semantic = &"cast"
 
 [sub_resource type="Resource" id="Resource_r2s0s"]
 script = ExtResource("5_l2c2c")
-damage_multiplier = 0.0
+damage_multiplier = 0.45
 flat_bonus = 22.0
 force_skill_source = true
 apply_source_modifiers = false

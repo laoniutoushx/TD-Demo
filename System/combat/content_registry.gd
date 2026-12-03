@@ -12,6 +12,7 @@ const TOWER_FUSIONS_DIR := "res://Content/recipes/tower_fusions"
 const LEGENDARY_ITEMS_DIR := "res://Content/recipes/legendary_items"
 const BLESSINGS_DIR := "res://Content/blessings"
 const RESONANCES_DIR := "res://Content/resonances"
+const ENEMY_AURAS_DIR := "res://Content/buffs/enemy_auras"
 
 static var _loaded: bool = false
 static var _campaigns: Dictionary = {}          # StringName -> CampaignDefinition
@@ -21,6 +22,7 @@ static var _tower_fusions: Dictionary = {}      # StringName -> TowerFusionRecip
 static var _legendary_items: Dictionary = {}    # StringName -> LegendaryItemRecipe
 static var _blessings: Dictionary = {}          # StringName -> TacticalCardDefinition
 static var _resonances: Dictionary = {}         # StringName -> SynergyDefinition
+static var _enemy_auras: Dictionary = {}        # StringName -> ModifierBundle
 static var _last_errors: Array[Dictionary] = []
 
 
@@ -38,6 +40,7 @@ static func reload() -> CombatCompiler.Diagnostics:
 	_legendary_items.clear()
 	_blessings.clear()
 	_resonances.clear()
+	_enemy_auras.clear()
 	_last_errors.clear()
 
 	var diag := CombatCompiler.Diagnostics.new()
@@ -120,6 +123,18 @@ static func reload() -> CombatCompiler.Diagnostics:
 				_append_errors(diag, r_diag)
 		else:
 			diag.add_error(path, "Expected SynergyDefinition")
+
+	for path in _list_tres(ENEMY_AURAS_DIR):
+		var res := ResourceLoader.load(path)
+		if res is ModifierBundle:
+			var bundle := res as ModifierBundle
+			if bundle.aura_buff != null:
+				var a_diag := CombatCompiler.Diagnostics.new()
+				ContentValidatorScript._validate_bundle(bundle, path, buff_policies, a_diag)
+				if a_diag.is_ok():
+					_enemy_auras[bundle.bundle_id] = bundle
+				else:
+					_append_errors(diag, a_diag)
 
 	for path in _list_tres(CAMPAIGNS_DIR):
 		var res := ResourceLoader.load(path)
@@ -263,6 +278,23 @@ static func get_resonance(synergy_id: StringName) -> SynergyDefinition:
 	return _resonances.get(synergy_id) as SynergyDefinition
 
 
+static func get_enemy_auras() -> Array[ModifierBundle]:
+	ensure_loaded()
+	var list: Array[ModifierBundle] = []
+	var keys: Array = _enemy_auras.keys()
+	keys.sort_custom(func(a, b) -> bool: return String(a) < String(b))
+	for k in keys:
+		var b: Variant = _enemy_auras[k]
+		if b is ModifierBundle:
+			list.append(b as ModifierBundle)
+	return list
+
+
+static func get_enemy_aura(aura_id: StringName) -> ModifierBundle:
+	ensure_loaded()
+	return _enemy_auras.get(aura_id) as ModifierBundle
+
+
 static func register_campaign(campaign: Resource, source_path: String = "<runtime>") -> CombatCompiler.Diagnostics:
 	ensure_loaded()
 	var seen_campaigns: Dictionary = {}
@@ -334,5 +366,6 @@ static func clear_cache() -> void:
 	_legendary_items.clear()
 	_blessings.clear()
 	_resonances.clear()
+	_enemy_auras.clear()
 	_last_errors.clear()
 	_loaded = false

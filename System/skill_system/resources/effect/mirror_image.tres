@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/mirror_image_ability.tres" id="2_ab"]
+
+[resource]
+script = ExtResource("1_meta")
+code = "mirror_image"
+title = "镜像分身"
+desc = "在身旁召唤 2 个持续 12 秒的青蓝全息幻象，继承主体 45% 攻击力与全部被动/暴击特效（不可使用任何主动技能）。"
+icon_path = "res://Asserts/Images/icon/skill/mult_attack.png"
+cooldown = 16.0
+mana_cost = 28.0
+range = 4.0
+release_distance = 4.0
+disable_check = 1
+release_type = 2
+target_type = 12
+effect_type = 8
+ability_definition = ExtResource("2_ab")

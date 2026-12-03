@@ -106,9 +106,11 @@ func _slot_info(_slot: BaseSlot) -> void:
 		element_phase.visible = false
 
 	var atk := float(unit.attack_value)
+	var atk_bounds: Vector2 = unit.get_attack_damage_bounds() if unit.has_method(&"get_attack_damage_bounds") else Vector2(atk, atk)
+	var atk_str := "%.0f-%.0f" % [atk_bounds.x, atk_bounds.y] if (atk_bounds.y - atk_bounds.x) >= 0.5 else "%.0f" % atk
 	var aspd := float(unit.attack_speed)
-	var dps := atk * aspd
-	damage.text = "攻击：%.0f · 攻速：%.2f/s · DPS：%.0f" % [atk, aspd, dps]
+	var dps := atk * float(unit.attack_rate)
+	damage.text = "攻击：%s · 间隔：%.2fs · DPS：%.0f" % [atk_str, aspd, dps]
 	damage.visible = true
 
 	var crit_c := float(unit.crit_chance) * 100.0 if unit.get(&"crit_chance") != null else 0.0

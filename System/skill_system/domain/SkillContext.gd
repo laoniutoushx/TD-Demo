@@ -18,6 +18,8 @@ var paid_mana: float = 0.0
 var paid_wood: int = 0
 var paid_money: int = 0
 var release_id := 0
+var is_multicast_echo: bool = false
+var multicast_index: int = 0
 
 func snapshot() -> SkillContext:
 	var copy := SkillContext.new(skill, target, source, target_position)
@@ -29,6 +31,8 @@ func snapshot() -> SkillContext:
 	copy.paid_wood = paid_wood
 	copy.paid_money = paid_money
 	copy.release_id = release_id
+	copy.is_multicast_echo = is_multicast_echo
+	copy.multicast_index = multicast_index
 	return copy
 
 

@@ -10,6 +10,7 @@ enum RuleScope {
 @export var rule_id: StringName = &""
 @export var event_name: StringName = &""
 @export var scope: RuleScope = RuleScope.UNIT
+@export_enum("ANY", "SOURCE_ONLY", "TARGET_ONLY") var match_owner_role: int = 0
 @export var tower_type_filter: StringName = &""
 @export var ignore_secondary_events: bool = true
 @export var cooldown: float = 0.0

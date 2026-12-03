@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/demon.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
+[ext_resource type="Resource" path="res://Content/bosses/surtr_muspel_lord.tres" id="10_ref"]
+
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
+use_layered_defense = true
+armor_shell = 75000.0
+clz_name = "orc_wave_35"
+model_path = ExtResource("3_mdl")
+title = "虚空神罚军团"
+defense_element_type = 4
+unit_move_type = 1
+armor_amount = 82.0
+magic_resistance = 0.56
+money_reward = 34
+max_health = 265000.0
+move_speed = 4.9
+turn_speed = 8.0
+anim_attack = ""
+anim_run = "Gallop"
+anim_walk = "Flying_Idle"
+anim_idle = "Idle"
+anim_death = "Death"
+anim_release = ""
+
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_35"
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.25
+enemy_amount = 64
+
+[sub_resource type="Resource" id="Resource_spawner_boss"]
+script = ExtResource("1_spw")
+enemy_res_name = "surtr_muspel_lord"
+enemy_resource = ExtResource("10_ref")
+spawn_start_delay = 2.0
+spawn_interval = 1.0
+enemy_amount = 1
+
+[resource]
+script = ExtResource("6_wav")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w35"
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm"), SubResource("Resource_spawner_boss")])

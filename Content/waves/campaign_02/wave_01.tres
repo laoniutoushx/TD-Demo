@@ -1,22 +1,26 @@
 [gd_resource type="Resource" script_class="WaveResource" format=3]
 
-[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_ghkxb"]
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_fnhp8"]
-[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_nlbws"]
-[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_555us"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_ob4fx"]
-[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_fw64f"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
 
-[sub_resource type="Resource" id="Resource_kxqve"]
-script = ExtResource("4_555us")
-clz_name = "ember_orc_w01"
-model_path = ExtResource("3_nlbws")
-title = "余烬兽人军团"
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
+use_layered_defense = false
+armor_shell = 0.0
+clz_name = "ember_w01"
+model_path = ExtResource("3_mdl")
+title = "余烬西方兽人先锋"
+defense_element_type = 0
 unit_move_type = 1
-armor_amount = 3.0
-money_reward = 5
-max_health = 100.0
-move_speed = 4.0
+armor_amount = 0.0
+magic_resistance = 0.05
+money_reward = 4
+max_health = 132.0
+move_speed = 4.6
 turn_speed = 8.0
 anim_attack = "attack"
 anim_run = "running"
@@ -25,16 +29,16 @@ anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
 
-[sub_resource type="Resource" id="Resource_68oo7"]
-script = ExtResource("1_ghkxb")
-enemy_res_name = "ember_orc_w01"
-enemy_resource = SubResource("Resource_kxqve")
-spawn_interval = 1.0
-enemy_amount = 16
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
+enemy_res_name = "ember_w01"
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.495
+enemy_amount = 22
 
 [resource]
-script = ExtResource("6_fw64f")
+script = ExtResource("6_wav")
 start_delay = 1.0
 next_wave_delay = 4.0
 level_code = "campaign2_w01"
-enemy_spawner_resource = Array[ExtResource("1_ghkxb")]([SubResource("Resource_68oo7")])
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm")])

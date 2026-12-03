@@ -9,11 +9,15 @@ enum WaveState {
 }
 
 const PopulationCapServiceScript = preload("res://System/combat/population_cap_service.gd")
+const ContentRegistryScript = preload("res://System/combat/content_registry.gd")
 
 @export var use_population_cap_mode := false
 @export var loop_enemy_path := false
+@export var boss_loop_path := false
 @export var max_population: int = 50
 @export var grace_seconds: float = 5.0
+@export_range(0.0, 1.0, 0.01) var enemy_aura_chance: float = 0.0
+@export var enemy_aura_min_wave: int = 2
 
 var cur_wave_index: int = 1
 var current_state: WaveState
@@ -53,7 +57,8 @@ func cancel_spawning() -> void:
 		cur_wave_spawner.spawning_finished.emit()
 
 func register_enemy(enemy: Enemy, index: int) -> void:
-	if loop_enemy_path and is_instance_valid(enemy):
+	var is_boss_unit := enemy.clazz is EnemyResource and (enemy.clazz as EnemyResource).is_boss
+	if (loop_enemy_path or (boss_loop_path and is_boss_unit)) and is_instance_valid(enemy):
 		enemy.set_meta(&"loop_path", true)
 	var level := get_parent() as Level
 	if level != null and level.combat_context != null:
@@ -84,6 +89,30 @@ func register_enemy(enemy: Enemy, index: int) -> void:
 				, CONNECT_ONE_SHOT)
 			enemy.boss_summon_requested.connect(_on_boss_summon_requested.bind(index))
 			enemy.boss_jam_requested.connect(_on_boss_jam_requested)
+		elif enemy_aura_chance > 0.0 and index >= enemy_aura_min_wave and level != null and level.combat_context != null:
+			var is_split := enemy.has_meta(&"is_split_child") and bool(enemy.get_meta(&"is_split_child"))
+			if not is_split and String(er.clz_name) != "boss_summon_add" and not enemy.has_meta(&"enemy_aura_id"):
+				var eff_chance := clampf(enemy_aura_chance + float(maxi(0, index - enemy_aura_min_wave)) * 0.002, 0.0, 0.22)
+				var auras: Array[ModifierBundle] = ContentRegistryScript.get_enemy_auras()
+				if not auras.is_empty() and level.combat_context.rng.randf() < eff_chance:
+					var chosen := auras[level.combat_context.rng.randi_range(0, auras.size() - 1)]
+					apply_enemy_aura_bundle(enemy, chosen, level)
+
+
+func apply_enemy_aura_bundle(enemy: Enemy, aura_bundle: ModifierBundle, level: Level = null) -> bool:
+	if not is_instance_valid(enemy) or aura_bundle == null:
+		return false
+	var lvl: Level = level if is_instance_valid(level) else (get_parent() as Level)
+	if lvl == null or lvl.combat_context == null:
+		return false
+	lvl.combat_context.apply_unit_bundle(aura_bundle, enemy, "enemy_aura")
+	enemy.set_meta(&"enemy_aura_id", aura_bundle.bundle_id)
+	if aura_bundle.aura_buff != null and not aura_bundle.aura_buff.title.is_empty():
+		enemy.title = "[%s] %s" % [aura_bundle.aura_buff.title, enemy.title]
+	enemy.scale *= 1.12
+	if enemy.money_reward > 0:
+		enemy.money_reward = maxi(enemy.money_reward + 2, roundi(float(enemy.money_reward) * 1.25))
+	return true
 
 
 func _spawn_minion_on_path(source_enemy: Enemy, res: EnemyResource, count: int, wave_idx: int, is_split_child: bool = false) -> void:
@@ -212,7 +241,9 @@ func _check_clear() -> void:
 			cleared_waves[index] = true
 			if manual_waves:
 				if ctx != null:
-					var reward := float(ctx.global_stats.get(&"wave_reward_base", 45.0)) + float(ctx.global_stats.get(&"wave_bonus_gold", 0.0))
+					var base_rw := float(ctx.global_stats.get(&"wave_reward_base", 45.0))
+					var per_w := float(ctx.global_stats.get(&"wave_reward_per_wave", 7.0))
+					var reward := base_rw + float(maxi(0, index - 1)) * per_w + float(ctx.global_stats.get(&"wave_bonus_gold", 0.0))
 					ctx.grant_feathers(maxi(0, roundi(reward)))
 				else:
 					var player := SOS.main.player_controller

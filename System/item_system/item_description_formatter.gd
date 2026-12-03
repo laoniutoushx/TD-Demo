@@ -14,6 +14,8 @@ const ATTR_NAMES := {
 	&"attack_speed": "攻速",
 	&"crit_chance": "暴击率",
 	&"crit_multiplier": "暴击伤害",
+	&"spell_crit_chance": "法术暴击率",
+	&"spell_crit_multiplier": "法术暴击伤害",
 	&"damage_dealt_mult": "伤害加成",
 	&"shell_damage_mult": "破壳倍率",
 	&"splash_radius": "溅射范围",
@@ -26,6 +28,14 @@ const ATTR_NAMES := {
 	&"armor_pen": "护甲穿透",
 	&"cooldown_scale": "冷却缩减",
 	&"magic_resistance": "魔抗",
+	&"magic_pen": "法术穿透",
+	&"crit_chance_resist": "抗暴击率",
+	&"crit_damage_reduction": "抗暴击伤害",
+	&"percent_hp_damage_resist": "抗百分比伤害",
+	&"max_hit_hp_ratio": "单次承伤上限",
+	&"health_recove_rate_factor": "生命回复",
+	&"health_regen_pct": "百分比回血",
+	&"mana_recove_rate_factor": "法力回复",
 	&"move_speed": "移速",
 	&"str": "力量",
 	&"agi": "敏捷",
@@ -37,12 +47,19 @@ const PERCENT_KEYS := {
 	&"attack_rate": true,
 	&"crit_chance": true,
 	&"crit_multiplier": true,
+	&"spell_crit_chance": true,
+	&"spell_crit_multiplier": true,
 	&"damage_dealt_mult": true,
 	&"shell_damage_mult": true,
 	&"boss_dmg": true,
 	&"armor_pen": true,
 	&"cooldown_scale": true,
 	&"magic_resistance": true,
+	&"magic_pen": true,
+	&"crit_chance_resist": true,
+	&"crit_damage_reduction": true,
+	&"percent_hp_damage_resist": true,
+	&"max_hit_hp_ratio": true,
 }
 
 
@@ -172,7 +189,15 @@ static func format_item_bbcode(item_obj: Variant) -> String:
 			effect_parts.append("光环效果")
 	lines.append("[color=#A7F3D0]【特效与词条】[/color]" + ("；".join(effect_parts) if not effect_parts.is_empty() else "无特殊被动"))
 
-	# 4. 【合成与分解】
+	# 4. 【合成与分解】 / 【敌方/首领武装】
+	var is_enemy_only: bool = (res != null and res.get(&"is_enemy_gear") == true) or item_obj.get(&"is_enemy_gear") == true
+	if not is_enemy_only and item_obj.get(&"unit") != null:
+		var owner_u: Variant = item_obj.get(&"unit")
+		if is_instance_valid(owner_u) and owner_u.get(&"player_group") != null and int(owner_u.get(&"player_group")) != 0:
+			is_enemy_only = true
+	if is_enemy_only:
+		lines.append("[color=#F87171]【敌方/首领武装】[/color]敌方单位专属穿戴武装（仅可查看）")
+		return "\n".join(lines)
 	var path_str := ""
 	if tier < 4:
 		var next_short := get_rarity_short(tier + 1)

@@ -4,8 +4,11 @@ signal blessing_draft_requested(trigger_kind: StringName, pick_count: int, min_r
 
 const STREAK_WINDOW := 2.0
 const STREAK_MILESTONES := [5, 10, 20]
-const KILL_BLESSING_THRESHOLDS := [25, 60, 105, 160, 225, 300, 390, 490, 600, 720, 860, 1020]
-const WAVE_BLESSING_TRIGGERS := [3, 6, 9, 12, 15, 18]
+const KILL_BLESSING_THRESHOLDS := [
+	20, 52, 92, 145, 210, 290, 385, 495, 620, 760, 915, 1085, 1275, 1485, 1715, 1965,
+	2240, 2540, 2860, 3200, 3560, 3940, 4340, 4760,
+]
+const WAVE_BLESSING_TRIGGERS := [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]
 const WaveClearGoldEffectScript = preload("res://System/combat/effects/wave_clear_gold_effect.gd")
 
 var _event_serial := 0
@@ -29,6 +32,7 @@ var _ally_units: Dictionary[int, WeakRef] = {}
 
 var global_stats: Dictionary[StringName, float] = {
 	&"wave_reward_base": 45.0,
+	&"wave_reward_per_wave": 7.0,
 	&"sell_refund_ratio": 0.5,
 	&"tree_damage_block_per_wave": 0.0,
 	&"armor_min_damage_ratio": 0.0,
@@ -180,18 +184,31 @@ func register_unit(unit: BaseUnit) -> void:
 	if _units.has(id):
 		return
 	_units[id] = weakref(unit)
-	if unit.player_group == 0:
+	var is_illu: bool = unit.get(&"is_illusion") == true
+	if unit.player_group == 0 and not is_illu:
 		_ally_units[id] = weakref(unit)
 	unit.runtime.session_id = session_id
 	unit.runtime.instance_id = id
 	unit.set_meta(&"_combat_context_ref", weakref(self))
 	unit.logical_death.connect(_on_unit_left.bind(id), CONNECT_ONE_SHOT)
 	unit.tree_exiting.connect(_on_unit_tree_exiting.bind(id), CONNECT_ONE_SHOT)
-	if unit.player_group == 0:
+	if unit.player_group == 0 and not is_illu:
+		var attr_svc := _get_attribute_service()
+		if attr_svc != null and unit.get(&"runtime") != null:
+			unit.runtime.sync_attribute_leases(unit, attr_svc)
+		if unit.clazz != null and unit.clazz.get(&"attack_orb") != null and unit.get(&"runtime") != null:
+			unit.runtime.register_attack_orb("clazz_orb", unit.clazz.get(&"attack_orb"), true)
 		for subscription in _scoped_bundles.values():
 			_mount_scoped_bundle(subscription, unit)
 		_mount_unit_declarative_economy_bundle(unit)
 		recompute_synergies()
+	elif unit.player_group != 0 and unit.clazz != null:
+		var init_buffs: Variant = unit.clazz.get(&"initial_buffs")
+		var bs := resolve_buff_service()
+		if bs != null and init_buffs is Array:
+			for b_def in init_buffs:
+				if b_def is BuffDefinition:
+					bs.acquire(b_def as BuffDefinition, unit, unit)
 
 
 func _mount_unit_declarative_economy_bundle(unit: BaseUnit) -> void:
@@ -375,6 +392,7 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 	if is_instance_valid(target) and bundle.aura_buff != null:
 		var emitter := AreaEffectEmitter.new()
 		emitter.radius = bundle.aura_radius if bundle.aura_radius > 0.0 else 4.0
+		emitter.reconcile_interval = 0.25
 		emitter.on_enter_damage_once = false
 		emitter.on_enter_buff = bundle.aura_buff
 		if bundle.aura_selector != null:
@@ -467,13 +485,14 @@ func record_kill(payload: CombatEventPayload) -> void:
 
 	# Grant unit EXP to killing source if available
 	if is_instance_valid(payload.source) and payload.source.get(&"runtime") != null:
-		var exp_amt := 10.0
+		var wave_step := float(maxi(0, current_wave_index - 1))
+		var exp_amt := 10.0 + wave_step * 0.6
 		if is_instance_valid(payload.target) and payload.target.get(&"clazz") != null:
 			var t_clz: Variant = payload.target.get(&"clazz")
 			if t_clz.get(&"is_boss") == true:
-				exp_amt = 150.0
+				exp_amt = 150.0 + wave_step * 12.0
 			elif int(t_clz.get(&"population_weight")) >= 2:
-				exp_amt = 40.0
+				exp_amt = 40.0 + wave_step * 2.5
 		var gained: int = payload.source.runtime.grant_exp(exp_amt)
 		if gained > 0:
 			var attr_svc := _get_attribute_service()
@@ -533,7 +552,8 @@ func on_wave_start(wave_index: int) -> void:
 
 func on_wave_cleared_check(wave_index: int) -> void:
 	if wave_index in WAVE_BLESSING_TRIGGERS:
-		blessing_draft_requested.emit(&"wave_clear", 4, 1)
+		var min_rar := 2 if wave_index >= 21 else 1
+		blessing_draft_requested.emit(&"wave_clear", 4, min_rar)
 
 
 func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:

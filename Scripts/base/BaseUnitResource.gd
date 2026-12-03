@@ -34,8 +34,17 @@ enum ELEMENT_PHASE_STR{
 # armor（护甲）
 @export var armor_amount: float = 0
 @export_flags("INVINCIBLE", "NORMAL", "HERO", "ENEMY", "FRIEND") var armor_type = 0
-# 魔法抗性
-@export var magic_resistance: float = 0.0	
+# 魔法抗性与法术战斗属性
+@export var magic_resistance: float = 0.0
+@export var magic_pen: float = 0.0
+@export var crit_chance: float = 0.0
+@export var crit_multiplier: float = 1.5
+@export var spell_crit_chance: float = 0.0
+@export var spell_crit_multiplier: float = 1.5
+@export_range(0.0, 0.75, 0.01) var crit_chance_resist: float = 0.0
+@export_range(0.0, 0.75, 0.01) var crit_damage_reduction: float = 0.0
+@export_range(0.0, 0.95, 0.01) var percent_hp_damage_resist: float = 0.0
+@export_range(0.0, 1.0, 0.01) var max_hit_hp_ratio: float = 0.0
 
 # create mesh outline
 @export var is_mesh_outline: bool = false
@@ -70,8 +79,12 @@ enum ELEMENT_PHASE_STR{
 @export var bounce_times: int = 0	# 弹射次数
 @export var bounce_distance: float = 20.0	# 弹射距离
 @export var bounce_decay_factor: float = 0.3	# 衰减因子
+@export var splash_radius: float = 0.0
 
 @export var attack_value: float	# 伤害值
+@export var attack_value_min: float = 0.0	# 攻击下限（<=0 时按 attack_value 与波动比自动推导）
+@export var attack_value_max: float = 0.0	# 攻击上限（<=0 时按 attack_value 与波动比自动推导）
+@export_range(0.0, 0.5, 0.01) var attack_spread_ratio: float = 0.15	# 未显式配置上下限时的默认攻击波动比例
 @export var unit_growth_factor: float = 0.0     # 单位成长率
 @export var strength_range := Vector2(5.0, 9.0)
 @export var agility_range := Vector2(5.0, 9.0)
@@ -86,6 +99,7 @@ enum ELEMENT_PHASE_STR{
 @export var projectile_speed: float = 100.0		# 弹道速率
 
 @export var health_recove_rate_factor: float = 0.0		# 生命值恢复速率
+@export var health_regen_pct: float = 0.0		# 每秒百分比最大生命回复（例如 0.035 = 3.5%/s）
 @export var mana_recove_rate_factor: float = 0.0		# 魔法值恢复速率
 @export var synergy_tags: Array[StringName] = []		# 羁绊与分类标签
 

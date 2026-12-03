@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_mb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="3_tr"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="4_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/custom_formula_random_strike_effect.gd" id="5_eff"]
+[ext_resource type="PackedScene" path="res://Content/vfx/distant_strike_palm.tscn" id="6_vfx"]
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("5_eff")
+trigger_chance = 0.35
+search_radius = 9.0
+target_count = 2
+exclude_primary_target = true
+flat_damage = 40.0
+source_attack_ratio = 0.85
+source_str_ratio = 3.5
+source_mana_ratio = 0.45
+damage_category = 2
+can_spell_crit = true
+strike_vfx = ExtResource("6_vfx")
+
+[sub_resource type="Resource" id="Resource_rule"]
+script = ExtResource("3_tr")
+rule_id = &"distant_strike"
+event_name = &"on_primary_hit"
+match_owner_role = 1
+cooldown = 0.35
+effects = Array[ExtResource("4_ed")]([SubResource("Resource_eff")])
+
+[sub_resource type="Resource" id="Resource_bundle"]
+script = ExtResource("2_mb")
+bundle_id = &"distant_strike"
+trigger_rules = Array[ExtResource("3_tr")]([SubResource("Resource_rule")])
+
+[resource]
+script = ExtResource("1_sm")
+code = "distant_strike"
+title = "隔山打牛"
+desc = "攻击时有 35% 几率气劲隔空震击目标周围 9 米内随机 2 名敌人，造成可定制复合属性伤害（40 + 85%攻击 + 3.5×力量 + 45%当前法力）。"
+icon_path = "storm_hammer"
+release_type = 32
+target_type = 32
+effect_type = 1
+modifier_bundle = SubResource("Resource_bundle")

@@ -39,11 +39,11 @@ func _run() -> void:
 	# Bug #1 (Blocker): Opening blessing open -> NO auto-start, wave 0/20, zero enemies, start_next_wave blocked!
 	var wm = camp_lvl.wave_manager
 	assert(wm.manual_waves == true and wm.use_population_cap_mode == true)
-	assert(wm.wave_resources.size() == 20)
+	assert(wm.wave_resources.size() == 40)
 	assert(wm.cur_wave_index == 0)
 	assert(wm.live_enemies.is_empty())
 	var wave_lbl = camp_lvl.ui.find_child("WaveLabel", true, false)
-	assert(is_instance_valid(wave_lbl) and wave_lbl.text == "Wave: 0/20")
+	assert(is_instance_valid(wave_lbl) and wave_lbl.text == "Wave: 0/40")
 	assert(camp_lvl.draft_overlay.visible == true)
 	assert(camp_lvl.campaign_start_wave_button.disabled == true)
 	assert(not wm.start_next_wave())
@@ -171,7 +171,7 @@ func _run() -> void:
 	assert(lc.current_stage_id == 1)
 	assert(lc.current_campaign_id == &"stage_01_campaign_20")
 	var restarted_lvl = lc._cur_scene
-	assert(is_instance_valid(restarted_lvl) and restarted_lvl.wave_manager.wave_resources.size() == 20)
+	assert(is_instance_valid(restarted_lvl) and restarted_lvl.wave_manager.wave_resources.size() == 40)
 	assert(restarted_lvl.wave_manager.cur_wave_index == 0 and restarted_lvl.wave_manager.live_enemies.is_empty())
 	assert(restarted_lvl.draft_overlay.visible == true)
 

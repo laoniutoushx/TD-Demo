@@ -37,7 +37,7 @@ func _physics_process(delta: float) -> void:
 
 # Completion belongs to the projectile, not a dynamically allocated signal on
 # this persistent system. Cancellation always resolves the waiting attack.
-func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_uid := "", independent := false) -> Array:
+func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_uid := "", independent := false, tint: Color = Color.WHITE) -> Array:
 	if not is_instance_valid(source) or not is_instance_valid(target) or not is_instance_valid(fire_pos_mark):
 		return []
 	if fire_pos_mark.fire_projectile == null:
@@ -51,6 +51,8 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_u
 	projectile.speed = source.projectile_speed
 	projectile.damage = source.attack_value
 	var effect = fire_pos_mark.fire_projectile.instantiate()
+	if tint != Color.WHITE and effect is Node:
+		_tint_projectile_effect(effect, tint)
 	projectile.add_child(effect)
 	var target_id = target.get_instance_id()
 	add_child(projectile)
@@ -69,6 +71,19 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_u
 	if not is_inside_tree() or not is_instance_valid(target) or (not independent and not is_instance_valid(source)):
 		return []
 	return [completion[0], target_id, target]
+
+
+func _tint_projectile_effect(root: Node, tint: Color) -> void:
+	if root is GeometryInstance3D:
+		var gi := root as GeometryInstance3D
+		var mat := gi.material_override
+		if mat is StandardMaterial3D:
+			var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+			dup.albedo_color = tint
+			dup.emission = tint
+			gi.material_override = dup
+	for child in root.get_children():
+		_tint_projectile_effect(child, tint)
 
 
 func reset_session() -> void:

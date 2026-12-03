@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="ModifierBundle" format=3]
+
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="1_mb"]
+[ext_resource type="Script" path="res://System/combat/target_selector.gd" id="2_ts"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="3_pres"]
+[ext_resource type="Resource" path="res://Content/buffs/enemy_auras/enemy_aura_speed_buff.tres" id="4_buff"]
+[ext_resource type="PackedScene" path="res://Content/vfx/enemy_aura_speed.tscn" id="5_vfx"]
+
+[sub_resource type="Resource" id="Resource_sel"]
+script = ExtResource("2_ts")
+team = 1
+exclude_source = false
+require_alive = true
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("3_pres")
+cue_id = &"enemy_aura_speed.ring"
+vfx = ExtResource("5_vfx")
+end_mode = 0
+
+[resource]
+script = ExtResource("1_mb")
+bundle_id = &"enemy_aura_speed"
+aura_buff = ExtResource("4_buff")
+aura_radius = 7.0
+aura_selector = SubResource("Resource_sel")
+cues = Array[Resource]([SubResource("Resource_cue")])

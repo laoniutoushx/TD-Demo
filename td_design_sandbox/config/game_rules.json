@@ -1,14 +1,38 @@
 {
-  "max_population": 50,
+  "max_population": 55,
   "grace_seconds": 5.0,
   "total_waves": 20,
   "tick_seconds": 0.25,
-  "starting_gold": 160,
+  "starting_gold": 240,
   "max_tower_slots": 12,
-  "wave_clear_base_gold": 25,
-  "wave_clear_per_wave_gold": 4,
-  "kill_blessing_thresholds": [25, 60, 105, 160, 225, 300, 390, 490, 600, 720, 860, 1020],
-  "wave_blessing_triggers": [3, 6, 9, 12, 15, 18],
+  "wave_clear_base_gold": 38,
+  "wave_clear_per_wave_gold": 7,
+  "kill_blessing_thresholds": [
+    18,
+    45,
+    80,
+    125,
+    180,
+    245,
+    320,
+    405,
+    500,
+    610,
+    730,
+    860,
+    1000,
+    1150,
+    1320,
+    1500
+  ],
+  "wave_blessing_triggers": [
+    3,
+    6,
+    9,
+    12,
+    15,
+    18
+  ],
   "kill_pick_count": 3,
   "wave_pick_count": 4,
   "initial_rerolls": 2,
@@ -17,17 +41,75 @@
     "armor_min_damage_ratio": 0.15,
     "base_crit_mult": 1.5,
     "max_slow_pct": 0.65,
-    "boss_stun_resistance": 0.70,
+    "boss_stun_resistance": 0.7,
     "burn_max_stacks": 10,
     "burn_duration": 4.0
   },
   "damage_type_matrix": {
-    "normal": { "normal": 1.00, "metal": 0.90, "wood": 0.90, "water": 0.90, "fire": 0.90, "earth": 0.90, "hero": 0.65 },
-    "metal":  { "normal": 1.00, "metal": 1.00, "wood": 1.35, "water": 1.00, "fire": 0.75, "earth": 1.00, "hero": 0.75 },
-    "wood":   { "normal": 1.00, "metal": 0.75, "wood": 1.00, "water": 1.00, "fire": 1.00, "earth": 1.35, "hero": 0.75 },
-    "water":  { "normal": 1.00, "metal": 1.00, "wood": 1.00, "water": 1.00, "fire": 1.35, "earth": 0.75, "hero": 0.75 },
-    "fire":   { "normal": 1.00, "metal": 1.35, "wood": 1.00, "water": 0.75, "fire": 1.00, "earth": 1.00, "hero": 0.75 },
-    "earth":  { "normal": 1.00, "metal": 1.00, "wood": 0.75, "water": 1.35, "fire": 1.00, "earth": 1.00, "hero": 0.75 },
-    "divine": { "normal": 1.25, "metal": 1.25, "wood": 1.25, "water": 1.25, "fire": 1.25, "earth": 1.25, "hero": 1.00 }
-  }
+    "normal": {
+      "normal": 1.0,
+      "metal": 0.9,
+      "wood": 0.9,
+      "water": 0.9,
+      "fire": 0.9,
+      "earth": 0.9,
+      "hero": 0.65
+    },
+    "metal": {
+      "normal": 1.0,
+      "metal": 1.0,
+      "wood": 1.35,
+      "water": 1.0,
+      "fire": 0.75,
+      "earth": 1.0,
+      "hero": 0.75
+    },
+    "wood": {
+      "normal": 1.0,
+      "metal": 0.75,
+      "wood": 1.0,
+      "water": 1.0,
+      "fire": 1.0,
+      "earth": 1.35,
+      "hero": 0.75
+    },
+    "water": {
+      "normal": 1.0,
+      "metal": 1.0,
+      "wood": 1.0,
+      "water": 1.0,
+      "fire": 1.35,
+      "earth": 0.75,
+      "hero": 0.75
+    },
+    "fire": {
+      "normal": 1.0,
+      "metal": 1.35,
+      "wood": 1.0,
+      "water": 0.75,
+      "fire": 1.0,
+      "earth": 1.0,
+      "hero": 0.75
+    },
+    "earth": {
+      "normal": 1.0,
+      "metal": 1.0,
+      "wood": 0.75,
+      "water": 1.35,
+      "fire": 1.0,
+      "earth": 1.0,
+      "hero": 0.75
+    },
+    "divine": {
+      "normal": 1.25,
+      "metal": 1.25,
+      "wood": 1.25,
+      "water": 1.25,
+      "fire": 1.25,
+      "earth": 1.25,
+      "hero": 1.0
+    }
+  },
+  "base_life": 30,
+  "boss_loop_path": true
 }

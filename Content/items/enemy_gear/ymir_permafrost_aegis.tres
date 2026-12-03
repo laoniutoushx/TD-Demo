@@ -1,0 +1,107 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="3_mb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="4_tr"]
+[ext_resource type="Script" path="res://System/combat/rule_condition.gd" id="5_rc"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="6_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="7_ab"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="8_bd"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/physical_immune_disk.tres" id="9_b0"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/divine_invulnerability_short.tres" id="9_b1"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"armor_amount"
+op = 0
+value = 28.0
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+attribute = &"damage_taken_mult"
+op = 2
+value = 0.62
+
+[sub_resource type="Resource" id="Resource_m2"]
+script = ExtResource("2_mod")
+attribute = &"crit_chance_resist"
+op = 0
+value = 0.25
+
+[sub_resource type="Resource" id="Resource_m3"]
+script = ExtResource("2_mod")
+attribute = &"crit_damage_reduction"
+op = 0
+value = 0.42
+
+[sub_resource type="Resource" id="Resource_m4"]
+script = ExtResource("2_mod")
+attribute = &"percent_hp_damage_resist"
+op = 0
+value = 0.82
+
+[sub_resource type="Resource" id="Resource_m5"]
+script = ExtResource("2_mod")
+attribute = &"max_hit_hp_ratio"
+op = 0
+value = 0.05
+
+[sub_resource type="Resource" id="Resource_cond_0"]
+script = ExtResource("5_rc")
+kind = 10
+float_value = 0.65
+
+[sub_resource type="Resource" id="Resource_eff_0"]
+script = ExtResource("7_ab")
+buff_definition = ExtResource("9_b0")
+persist_after_phase = true
+apply_to_source = true
+
+[sub_resource type="Resource" id="Resource_rule_0"]
+script = ExtResource("4_tr")
+rule_id = &"ymir_disk"
+event_name = &"on_damage_dealt"
+match_owner_role = 2
+ignore_secondary_events = false
+cooldown = 22.0
+max_triggers_per_wave = 0
+conditions = Array[ExtResource("5_rc")]([SubResource("Resource_cond_0")])
+effects = Array[ExtResource("6_ed")]([SubResource("Resource_eff_0")])
+
+[sub_resource type="Resource" id="Resource_cond_1"]
+script = ExtResource("5_rc")
+kind = 10
+float_value = 0.35
+
+[sub_resource type="Resource" id="Resource_eff_1"]
+script = ExtResource("7_ab")
+buff_definition = ExtResource("9_b1")
+persist_after_phase = true
+apply_to_source = true
+
+[sub_resource type="Resource" id="Resource_rule_1"]
+script = ExtResource("4_tr")
+rule_id = &"ymir_invuln"
+event_name = &"on_damage_dealt"
+match_owner_role = 2
+ignore_secondary_events = false
+cooldown = 30.0
+max_triggers_per_wave = 0
+conditions = Array[ExtResource("5_rc")]([SubResource("Resource_cond_1")])
+effects = Array[ExtResource("6_ed")]([SubResource("Resource_eff_1")])
+
+[sub_resource type="Resource" id="Resource_bundle"]
+script = ExtResource("3_mb")
+bundle_id = &"boss_ymir_permafrost_aegis_bundle"
+trigger_rules = Array[ExtResource("4_tr")]([SubResource("Resource_rule_0"), SubResource("Resource_rule_1")])
+[resource]
+script = ExtResource("1_ir")
+code = "boss_ymir_permafrost_aegis"
+title = "霜巨人永冻圣甲"
+desc = "尤弥尔专属：护甲+28，承伤 0.62x，抗暴率+25%，抗暴伤+42%，抗百分比+82%，单次上限 5%；≤65% 触发盘子，≤35% 触发「无敌」。"
+icon_path = "res://Asserts/Images/icon/item/axe.png"
+rarity_tier = 5
+is_enemy_gear = true
+modifier_bundle = SubResource("Resource_bundle")
+unique_modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0"), SubResource("Resource_m1"), SubResource("Resource_m2"), SubResource("Resource_m3"), SubResource("Resource_m4"), SubResource("Resource_m5")])

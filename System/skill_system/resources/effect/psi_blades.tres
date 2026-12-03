@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_mb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="3_tr"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="4_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/line_pierce_spill_effect.gd" id="5_eff"]
+[ext_resource type="PackedScene" path="res://Content/vfx/psi_blade_beam.tscn" id="6_vfx"]
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("5_eff")
+spill_length = 11.0
+spill_width = 2.6
+spill_damage_ratio = 0.85
+damage_category = 3
+pierces_magic_immune = true
+beam_vfx = ExtResource("6_vfx")
+
+[sub_resource type="Resource" id="Resource_rule"]
+script = ExtResource("3_tr")
+rule_id = &"psi_blades"
+event_name = &"on_primary_hit"
+match_owner_role = 1
+cooldown = 0.0
+effects = Array[ExtResource("4_ed")]([SubResource("Resource_eff")])
+
+[sub_resource type="Resource" id="Resource_bundle"]
+script = ExtResource("2_mb")
+bundle_id = &"psi_blades"
+trigger_rules = Array[ExtResource("3_tr")]([SubResource("Resource_rule")])
+
+[resource]
+script = ExtResource("1_sm")
+code = "psi_blades"
+title = "灵能之刃·穿透攻击"
+desc = "攻击穿透主目标，对攻击者与目标延长线上后方 11 米、宽 2.6 米内的所有敌人造成 85% 纯粹伤害。"
+icon_path = "mult_attack"
+release_type = 32
+target_type = 32
+effect_type = 1
+modifier_bundle = SubResource("Resource_bundle")

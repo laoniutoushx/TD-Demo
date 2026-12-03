@@ -5,31 +5,44 @@
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_il4mc"]
 [ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_q7j46"]
 [ext_resource type="Resource" path="res://System/skill_system/resources/effect/silence_seal.tres" id="4_f3dl8"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/mirror_image.tres" id="5_mirror"]
 
 [resource]
 script = ExtResource("3_q7j46")
 stage_names = Array[String](["凡器·木弩哨", "灵宝·连珠弩", "仙器·追风神弩", "神器·诛仙灭神弩"])
 can_branch_element_at_star2 = true
+attack_num = 1
+crit_chance = 0.14
+crit_multiplier = 1.8
+strength_range = Vector2(4, 7)
+growth_rate_ranges = {
+"agi": Vector2(2.2, 3),
+"con": Vector2(1, 1.4),
+"spi": Vector2(0.8, 1.2),
+"str": Vector2(1, 1.5)
+}
 clz_name = "zhu_xian_crossbow"
 model_path = ExtResource("2_f3dl8")
 title = "追风神弩台"
 icon_path = "res://Asserts/Images/icon/skill/mult_attack.png"
 attack_element_type = 1
-money_cost = 75.0
+money_cost = 60.0
 max_health = 300.0
-max_mana = 100.0
+max_mana = 120.0
 turn_speed = 10.0
-attack_speed = 1.4
-attack_range = 18.0
-attack_value = 24.0
-agility_range = Vector2(11, 16)
-spirit_range = Vector2(2, 5)
-constitution_range = Vector2(3, 7)
-mana_recove_rate_factor = 2.0
+attack_speed = 0.44
+attack_range = 16.0
+attack_value = 30.0
+attack_value_min = 26.0
+attack_value_max = 34.0
+agility_range = Vector2(13, 18)
+spirit_range = Vector2(3, 6)
+constitution_range = Vector2(4, 8)
+mana_recove_rate_factor = 10.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("3_il4mc")]([ExtResource("4_f3dl8")])
+skill_metas = Array[ExtResource("3_il4mc")]([ExtResource("4_f3dl8"), ExtResource("5_mirror")])

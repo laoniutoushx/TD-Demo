@@ -80,3 +80,5 @@ enum ITEM_RELEASE_TYPE{
 @export var stat_per_level: Dictionary = {}
 @export var guaranteed_crit_interval: int = 0
 @export var unique_modifiers: Array[AttributeModifierDef] = []
+@export var is_enemy_gear: bool = false
+@export var attack_orb: Resource = null

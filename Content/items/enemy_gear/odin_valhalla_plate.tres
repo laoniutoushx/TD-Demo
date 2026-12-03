@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"armor_amount"
+op = 0
+value = 40.0
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+attribute = &"damage_taken_mult"
+op = 2
+value = 0.44
+
+[sub_resource type="Resource" id="Resource_m2"]
+script = ExtResource("2_mod")
+attribute = &"crit_damage_reduction"
+op = 0
+value = 0.5
+
+[sub_resource type="Resource" id="Resource_m3"]
+script = ExtResource("2_mod")
+attribute = &"max_hit_hp_ratio"
+op = 0
+value = 0.035
+[resource]
+script = ExtResource("1_ir")
+code = "boss_odin_valhalla_plate"
+title = "英灵神王战甲"
+desc = "奥丁套装甲：护甲+40，承伤 0.44x，抗暴伤+50%，单次上限 3.5%。"
+icon_path = "res://Asserts/Images/icon/item/axe.png"
+rarity_tier = 5
+is_enemy_gear = true
+unique_modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0"), SubResource("Resource_m1"), SubResource("Resource_m2"), SubResource("Resource_m3")])

@@ -5,7 +5,12 @@ const DamageTypeMatrixScript = preload("res://System/damage_system/damage_type_m
 class DamageResult extends RefCounted:
 	var target_alive := false
 	var missed := false
+	var immune := false
+	var immune_reason: StringName = &""
 	var critical := false
+	var spell_critical := false
+	var mana_shield_damage := 0.0
+	var mana_consumed := 0.0
 	var shell_damage := 0.0
 	var shield_damage := 0.0
 	var health_damage := 0.0
@@ -55,7 +60,29 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		target.notify_damage_resolved(ctx, 0.0)
 		return result
 
-	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL
+	var dmg_cat: DamageCtx.DamageCategory = ctx.resolve_damage_category()
+	if target_modifiers:
+		if target.has_method(&"is_invulnerable") and bool(target.call(&"is_invulnerable")):
+			result.immune = true
+			result.immune_reason = &"invulnerable"
+			ctx.immune_reason = &"invulnerable"
+			target.notify_damage_resolved(ctx, 0.0)
+			return result
+		if dmg_cat == DamageCtx.DamageCategory.PHYSICAL and target.has_method(&"is_physical_immune") and bool(target.call(&"is_physical_immune")):
+			result.immune = true
+			result.immune_reason = &"physical_immune"
+			ctx.immune_reason = &"physical_immune"
+			target.notify_damage_resolved(ctx, 0.0)
+			return result
+		if dmg_cat == DamageCtx.DamageCategory.MAGICAL and not ctx.pierces_magic_immune and target.has_method(&"is_magic_immune") and bool(target.call(&"is_magic_immune")):
+			result.immune = true
+			result.immune_reason = &"magic_immune"
+			ctx.immune_reason = &"magic_immune"
+			target.notify_damage_resolved(ctx, 0.0)
+			return result
+
+	result.spell_critical = ctx.is_spell_crit or ctx.damage_type == DamageCtx.DamageType.SPELL_CRITICAL
+	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL or result.spell_critical
 
 
 	var active_level := _get_active_level()
@@ -77,10 +104,17 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	var remaining: float = maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult * boss_mult * orig_mult
 	if target.get(&"_boss_enraged_flag") == true:
 		remaining *= 0.45
-	if target_modifiers and target.use_layered_defense and not ctx.ignore_defense:
-		if ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
-			remaining *= clampf(1.0 - clampf(target.magic_resistance, -0.50, 0.95), 0.05, 1.50)
-		else:
+	var ms_spec: Dictionary = buff_service.get_mana_shield_spec(target) if (target_modifiers and buff_service != null) else {}
+	if not ms_spec.is_empty() and bool(ms_spec.get("before_defense", false)):
+		remaining = _apply_mana_shield(target, ms_spec, remaining, result)
+	if target_modifiers and not ctx.bypasses_defense():
+		if dmg_cat == DamageCtx.DamageCategory.MAGICAL:
+			if target.use_layered_defense or not is_zero_approx(target.magic_resistance):
+				var m_pen := clampf(float(ctx.source.get(&"magic_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"magic_pen") != null) else 0.0
+				var raw_mr: float = target.magic_resistance
+				var eff_mr: float = raw_mr * (1.0 - m_pen) if raw_mr >= 0.0 else raw_mr
+				remaining *= clampf(1.0 - clampf(eff_mr, -0.65, 0.90), 0.10, 1.65)
+		elif target.use_layered_defense:
 			var pen := clampf(float(ctx.source.get(&"armor_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"armor_pen") != null) else 0.0
 			var eff_armor := target.armor_amount * (1.0 - pen) if target.armor_amount >= 0.0 else target.armor_amount
 			if eff_armor < 0.0:
@@ -89,11 +123,21 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 				remaining = maxf(remaining * ctx.armor_min_damage_ratio, remaining - eff_armor)
 			else:
 				remaining = maxf(0.0, remaining - eff_armor)
-		var shell_multiplier := maxf(ctx.shell_multiplier, 0.001)
-		result.shell_damage = minf(target.armor_shell_remaining, remaining * shell_multiplier)
-		target.armor_shell_remaining -= result.shell_damage
-		remaining = maxf(0.0, remaining - result.shell_damage / shell_multiplier)
-		result.shell_broken = result.shell_damage > 0.0 and target.armor_shell_remaining <= 0.0
+		if target_modifiers and target.get(&"max_hit_hp_ratio") != null and float(target.get(&"max_hit_hp_ratio")) > 0.0 and target.max_health > 0.0:
+			remaining = minf(remaining, target.max_health * float(target.get(&"max_hit_hp_ratio")))
+		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
+			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
+		if target.use_layered_defense:
+			var shell_multiplier := maxf(ctx.shell_multiplier, 0.001)
+			result.shell_damage = minf(target.armor_shell_remaining, remaining * shell_multiplier)
+			target.armor_shell_remaining -= result.shell_damage
+			remaining = maxf(0.0, remaining - result.shell_damage / shell_multiplier)
+			result.shell_broken = result.shell_damage > 0.0 and target.armor_shell_remaining <= 0.0
+	else:
+		if target_modifiers and target.get(&"max_hit_hp_ratio") != null and float(target.get(&"max_hit_hp_ratio")) > 0.0 and target.max_health > 0.0:
+			remaining = minf(remaining, target.max_health * float(target.get(&"max_hit_hp_ratio")))
+		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
+			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
 	if target_modifiers:
 		result.shield_damage = target.runtime.absorb_temporary_shield_damage(remaining)
 		remaining -= result.shield_damage
@@ -172,20 +216,60 @@ static func apply_combat_context_defaults(ctx: DamageCtx, source: Object = null)
 		ctx.armor_min_damage_ratio = float(lvl.get(&"combat_context").global_stats.get(&"armor_min_damage_ratio", 0.0))
 
 
+static func _apply_mana_shield(target: BaseUnit, ms_spec: Dictionary, remaining: float, result: DamageResult) -> float:
+	if remaining <= 0.0 or not is_instance_valid(target) or target.mana <= 0.0:
+		return remaining
+	var absorb_ratio := clampf(float(ms_spec.get("absorb_ratio", 0.0)), 0.0, 1.0)
+	var dpm := maxf(0.001, float(ms_spec.get("damage_per_mana", 1.0)))
+	if absorb_ratio <= 0.0:
+		return remaining
+	var absorbed := minf(remaining * absorb_ratio, target.mana * dpm)
+	if absorbed <= 0.0:
+		return remaining
+	var mana_spent := absorbed / dpm
+	target.mana = maxf(0.0, target.mana - mana_spent)
+	result.mana_shield_damage += absorbed
+	result.mana_consumed += mana_spent
+	return maxf(0.0, remaining - absorbed)
+
+
+static func effective_crit_multiplier(raw_mult: float, target: Object) -> float:
+	var cd_red := 0.0
+	if is_instance_valid(target) and target.get(&"crit_damage_reduction") != null:
+		cd_red = clampf(float(target.get(&"crit_damage_reduction")), 0.0, 0.75)
+	return 1.0 + maxf(0.0, raw_mult - 1.0) * (1.0 - cd_red)
+
+
 static func roll_source_critical(ctx: DamageCtx) -> void:
 	var source := ctx.source
 	if not is_instance_valid(source) or ctx.damage_type != DamageCtx.DamageType.NORMAL:
 		return
-	if ctx.damage_source_type != DamageCtx.DamageSourceType.SKILL or ctx.can_crit:
-		for id in source.runtime.legacy_critical_rolls:
-			var roll: ProbabilityController = source.runtime.legacy_critical_rolls[id]
-			if roll != null and roll.next():
+	var dmg_cat: DamageCtx.DamageCategory = ctx.resolve_damage_category()
+	if dmg_cat == DamageCtx.DamageCategory.PURE:
+		return
+	var crit_res := 0.0
+	if is_instance_valid(ctx.target) and ctx.target.get(&"crit_chance_resist") != null:
+		crit_res = clampf(float(ctx.target.get(&"crit_chance_resist")), 0.0, 0.75)
+	if dmg_cat == DamageCtx.DamageCategory.PHYSICAL:
+		if ctx.damage_source_type != DamageCtx.DamageSourceType.SKILL or ctx.can_crit:
+			for id in source.runtime.legacy_critical_rolls:
+				var roll: ProbabilityController = source.runtime.legacy_critical_rolls[id]
+				if roll != null and roll.next():
+					ctx.damage_type = DamageCtx.DamageType.CRITICAL
+					ctx.damage *= effective_crit_multiplier(source.runtime.legacy_critical_multipliers[id], ctx.target)
+		var eff_crit := maxf(0.0, source.crit_chance - crit_res)
+		if ctx.damage_type == DamageCtx.DamageType.NORMAL and eff_crit > 0.0:
+			if (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_crit) and randf() < eff_crit:
 				ctx.damage_type = DamageCtx.DamageType.CRITICAL
-				ctx.damage *= source.runtime.legacy_critical_multipliers[id]
-	if ctx.damage_type == DamageCtx.DamageType.NORMAL and source.crit_chance > 0.0:
-		if (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_crit) and randf() < source.crit_chance:
-			ctx.damage_type = DamageCtx.DamageType.CRITICAL
-			ctx.damage *= maxf(source.crit_multiplier, 1.0)
+				ctx.damage *= effective_crit_multiplier(maxf(source.crit_multiplier, 1.0), ctx.target)
+	elif dmg_cat == DamageCtx.DamageCategory.MAGICAL:
+		if ctx.can_spell_crit and source.get(&"spell_crit_chance") != null:
+			var sc_chance: float = maxf(0.0, float(source.get(&"spell_crit_chance")) - crit_res)
+			if sc_chance > 0.0 and randf() < sc_chance:
+				var sc_mult: float = float(source.get(&"spell_crit_multiplier")) if source.get(&"spell_crit_multiplier") != null else 1.5
+				ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
+				ctx.is_spell_crit = true
+				ctx.damage *= effective_crit_multiplier(maxf(sc_mult, 1.0), ctx.target)
 
 
 static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target_buff_tags: Array[StringName], target_buff_stacks: Dictionary) -> void:
@@ -212,8 +296,15 @@ static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target
 		shell_payload.damage_result = result
 		level.combat_context.emit_combat_event(&"on_shell_broken", shell_payload)
 	if result.killed:
-		var kill_payload := CombatEventPayload.create(&"on_unit_killed", root_id, ctx.source, ctx.target, ctx.proc_depth, {
-			"from_ult": ctx.from_ult, "tags": target_buff_tags, "buff_stacks": target_buff_stacks,
+		var kill_src: BaseUnit = ctx.source
+		var by_illusion := false
+		if is_instance_valid(kill_src) and kill_src.has_method(&"resolve_credit_unit"):
+			var credited: Variant = kill_src.call(&"resolve_credit_unit")
+			if is_instance_valid(credited) and credited != kill_src:
+				kill_src = credited as BaseUnit
+				by_illusion = true
+		var kill_payload := CombatEventPayload.create(&"on_unit_killed", root_id, kill_src, ctx.target, ctx.proc_depth, {
+			"from_ult": ctx.from_ult, "tags": target_buff_tags, "buff_stacks": target_buff_stacks, "killed_by_illusion": by_illusion,
 		})
 		kill_payload.parent_event_id = ctx.parent_event_id
 		kill_payload.damage_ctx = ctx

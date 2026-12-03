@@ -15,6 +15,7 @@ enum Kind {
 	TARGET_HP_BELOW_RATIO,
 	TARGET_HAS_BUFF_GROUP,
 	TARGET_CURSE_COUNT_AT_LEAST,
+	IS_SPELL_CRITICAL,
 }
 
 @export var kind: Kind = Kind.TARGET_HAS_TAG
@@ -79,10 +80,15 @@ func evaluate(payload: CombatEventPayload, _owner: Object = null) -> bool:
 			var attack_round := int(payload.meta.get("attack_round", 0))
 			return attack_round > 0 and int_value > 0 and attack_round % int_value == 0
 		Kind.IS_CRITICAL:
-			var is_c: bool = payload.damage_ctx != null and payload.damage_ctx.damage_type == 1
+			var is_c: bool = payload.damage_ctx != null and (payload.damage_ctx.damage_type == 1 or payload.damage_ctx.damage_type == 6)
 			if payload.damage_result != null and "critical" in payload.damage_result:
 				is_c = is_c or bool(payload.damage_result.critical)
 			return is_c == bool_value
+		Kind.IS_SPELL_CRITICAL:
+			var is_sc: bool = payload.damage_ctx != null and (payload.damage_ctx.damage_type == 6 or payload.damage_ctx.is_spell_crit)
+			if payload.damage_result != null and "spell_critical" in payload.damage_result:
+				is_sc = is_sc or bool(payload.damage_result.spell_critical)
+			return is_sc == bool_value
 		Kind.TARGET_HP_BELOW_RATIO:
 			if not is_instance_valid(payload.target):
 				return false

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"time_lock_stun"
+group_id = &"stun"
+title = "时间锁定"
+desc = "被虚空时间幻影击中并定身眩晕。"
+controls = Array[StringName]([&"CanMove", &"CanCast"])
+duration = 0.75
+tags = Array[StringName]([&"stun", &"control"])

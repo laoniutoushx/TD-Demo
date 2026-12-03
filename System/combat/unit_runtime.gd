@@ -36,6 +36,67 @@ var focus_elapsed := 0.0
 var wave_flags: Dictionary[StringName, int] = {}
 var _guaranteed_crit_leases: Dictionary = {}  # lease_key -> {"interval": int, "count": int}
 var _guaranteed_crit_uid: String = ""
+var _attack_orbs: Dictionary = {}  # orb_key -> {"orb": Resource, "enabled": bool}
+var _empowered_orbs: Dictionary = {}  # attack_uid -> Resource
+var _empowered_orb_order: Array[String] = []
+var devour_count: int = 0
+
+
+func register_attack_orb(lease_key: String, orb: Resource, enabled: bool = true) -> void:
+	if lease_key.is_empty() or orb == null:
+		return
+	_attack_orbs[lease_key] = {"orb": orb, "enabled": enabled}
+
+
+func unregister_attack_orb(lease_key: String) -> void:
+	_attack_orbs.erase(lease_key)
+
+
+func set_attack_orb_enabled(lease_key: String, enabled: bool) -> void:
+	if _attack_orbs.has(lease_key):
+		_attack_orbs[lease_key]["enabled"] = enabled
+
+
+func get_best_enabled_orb() -> Resource:
+	var best: Resource = null
+	var best_prio := -999999
+	for entry in _attack_orbs.values():
+		if not bool(entry.get("enabled", false)):
+			continue
+		var orb: Resource = entry.get("orb") as Resource
+		if orb == null:
+			continue
+		var prio := int(orb.get(&"priority")) if orb.get(&"priority") != null else 0
+		if best == null or prio > best_prio:
+			best = orb
+			best_prio = prio
+	return best
+
+
+func consume_orb_for_attack(attack_uid: String, unit: Object) -> Resource:
+	if attack_uid.is_empty() or not is_instance_valid(unit):
+		return null
+	var orb := get_best_enabled_orb()
+	if orb == null:
+		return null
+	var cost := maxf(0.0, float(orb.get(&"mana_cost")) if orb.get(&"mana_cost") != null else 0.0)
+	var cur_mp := float(unit.get(&"mana")) if unit.get(&"mana") != null else 0.0
+	if cur_mp + 0.0001 < cost:
+		return null
+	if cost > 0.0:
+		unit.set(&"mana", maxf(0.0, cur_mp - cost))
+	_empowered_orbs[attack_uid] = orb
+	_empowered_orb_order.append(attack_uid)
+	while _empowered_orb_order.size() > 32:
+		var old_uid: String = _empowered_orb_order.pop_front()
+		_empowered_orbs.erase(old_uid)
+	return orb
+
+
+func get_empowered_orb(attack_uid: String) -> Resource:
+	if attack_uid.is_empty():
+		return null
+	return _empowered_orbs.get(attack_uid) as Resource
 
 
 func register_guaranteed_crit_interval(lease_key: String, interval: int) -> void:
@@ -133,7 +194,7 @@ func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null)
 		recompute_item_slots()
 
 
-func grant_exp(amount: float, max_level: int = 15, base_exp: float = 60.0, exp_growth: float = 1.28) -> int:
+func grant_exp(amount: float, max_level: int = 25, base_exp: float = 60.0, exp_growth: float = 1.20) -> int:
 	if amount <= 0.0 or unit_level >= max_level:
 		return 0
 	unit_exp += amount
@@ -217,8 +278,25 @@ func sync_attribute_leases(unit: Object, attr_svc: AttributeService) -> void:
 	if agility > 0.0:
 		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, agility * 0.015, &"unit_four_stats"))
 		_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, agility * 0.0025, &"unit_four_stats"))
+	if spirit > 0.0:
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, spirit * 0.002, &"unit_four_stats"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"mana_recove_rate_factor", CombatTypes.ModOp.FLAT_ADD, spirit * 0.15, &"unit_four_stats"))
 	if constitution > 0.0:
 		_stat_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, constitution * 0.02, &"unit_four_stats"))
+	if star_level >= 2:
+		var atk_m := 1.32 if star_level == 2 else (1.75 if star_level == 3 else 2.35)
+		var rate_m := 1.10 if star_level == 2 else (1.22 if star_level == 3 else 1.38)
+		var dmg_m := 1.08 if star_level == 2 else (1.18 if star_level == 3 else 1.32)
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.MULTIPLY, atk_m, &"unit_star_tier"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.MULTIPLY, rate_m, &"unit_star_tier"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.MULTIPLY, dmg_m, &"unit_star_tier"))
+		if star_level >= 4:
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier"))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier"))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"armor_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier"))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"magic_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier"))
+	if devour_count > 0:
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.FLAT_ADD, 0.08 * float(mini(devour_count, 3)), &"unit_devour_bonus"))
 
 
 func reset_wave_flags() -> void:

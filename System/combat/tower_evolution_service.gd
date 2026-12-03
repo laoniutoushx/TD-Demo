@@ -15,6 +15,8 @@ static func can_build_tower(tower_res: Resource, active_allies: Array) -> bool:
 	for u in active_allies:
 		if not is_instance_valid(u):
 			continue
+		if u.get(&"is_illusion") == true:
+			continue
 		if u.has_method(&"is_alive") and not u.call(&"is_alive"):
 			continue
 		var clz: Variant = u.get(&"clazz")
@@ -24,11 +26,13 @@ static func can_build_tower(tower_res: Resource, active_allies: Array) -> bool:
 
 
 static func evolve_star(tower: BaseUnit, attr_svc: AttributeService = null, max_star: int = 4) -> bool:
-	if not is_instance_valid(tower) or not tower.is_alive() or tower.player_group != 0 or tower.runtime == null:
+	if not is_instance_valid(tower) or not tower.is_alive() or tower.player_group != 0 or tower.runtime == null or tower.is_illusion:
 		return false
 	if tower.runtime.star_level >= max_star:
 		return false
-	tower.runtime.apply_star_growth(2.5)
+	var next_star := tower.runtime.star_level + 1
+	var growth_mult := 2.5 if next_star == 2 else (3.0 if next_star == 3 else 3.5)
+	tower.runtime.apply_star_growth(growth_mult)
 	if tower.runtime.star_level == 3 and attr_svc != null:
 		if tower.bounce_times > 0:
 			attr_svc.acquire_modifier(tower, &"bounce_times", CombatTypes.ModOp.FLAT_ADD, 1.0, &"star3_evolve")
@@ -41,7 +45,7 @@ static func evolve_star(tower: BaseUnit, attr_svc: AttributeService = null, max_
 
 
 static func branch_attack_element(tower: BaseUnit, new_attack_element: int) -> bool:
-	if not is_instance_valid(tower) or not tower.is_alive() or tower.player_group != 0 or tower.runtime == null or tower.clazz == null:
+	if not is_instance_valid(tower) or not tower.is_alive() or tower.player_group != 0 or tower.runtime == null or tower.clazz == null or tower.is_illusion:
 		return false
 	if tower.clazz.get(&"can_branch_element_at_star2") != true:
 		return false
@@ -53,8 +57,10 @@ static func branch_attack_element(tower: BaseUnit, new_attack_element: int) -> b
 	return true
 
 
-static func devour_support_tower(carrier: BaseUnit, fodder: BaseUnit, attr_svc: AttributeService = null, ratio: float = 0.40, enforce_tier_roles: bool = true) -> bool:
+static func devour_support_tower(carrier: BaseUnit, fodder: BaseUnit, attr_svc: AttributeService = null, ratio: float = 0.45, enforce_tier_roles: bool = true) -> bool:
 	if not is_instance_valid(carrier) or not is_instance_valid(fodder) or carrier == fodder:
+		return false
+	if carrier.is_illusion or fodder.is_illusion:
 		return false
 	if not carrier.is_alive() or not fodder.is_alive() or carrier.player_group != 0 or fodder.player_group != 0:
 		return false
@@ -69,6 +75,8 @@ static func devour_support_tower(carrier: BaseUnit, fodder: BaseUnit, attr_svc: 
 	carrier.runtime.agility += fodder.runtime.agility * ratio
 	carrier.runtime.spirit += fodder.runtime.spirit * ratio
 	carrier.runtime.constitution += fodder.runtime.constitution * ratio
+	if enforce_tier_roles:
+		carrier.runtime.devour_count = mini(3, carrier.runtime.devour_count + 1)
 	if attr_svc != null:
 		carrier.runtime.sync_attribute_leases(carrier, attr_svc)
 	if fodder.has_method(&"do_logical_death"):
@@ -104,7 +112,7 @@ static func request_evolve_star(tower: BaseUnit, player_ctrl: Object, attr_svc: 
 
 
 static func request_fuse_recipe(primary: BaseUnit, secondary: BaseUnit, recipe_id: StringName, attr_svc: AttributeService = null, enforce_recipe_types: bool = true, battle_ctx: Object = null) -> bool:
-	if not is_instance_valid(primary) or not is_instance_valid(secondary):
+	if not is_instance_valid(primary) or not is_instance_valid(secondary) or primary.is_illusion or secondary.is_illusion:
 		return false
 	if primary.runtime == null or secondary.runtime == null:
 		return false

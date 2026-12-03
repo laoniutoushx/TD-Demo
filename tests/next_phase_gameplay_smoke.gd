@@ -23,7 +23,7 @@ func _run() -> void:
 	var campaigns: Dictionary = registry.get_campaigns()
 	assert(campaigns.has(&"stage_01_campaign_20") and campaigns.has(&"stage_02_embers_20"))
 	var s2_def: Resource = registry.get_campaign(&"stage_02_embers_20")
-	assert(int(s2_def.get(&"stage_id")) == 2 and int(s2_def.get(&"max_population")) == 45)
+	assert(int(s2_def.get(&"stage_id")) == 2 and int(s2_def.get(&"max_population")) == 50)
 	assert((s2_def.get(&"waves") as Array).size() == 20)
 
 	# Invalid max_population & unknown first_clear_unlock_towers must be blocked
@@ -71,8 +71,8 @@ func _run() -> void:
 	assert(lc.current_stage_id == 2 and lc.current_campaign_id == &"stage_02_embers_20")
 	assert(s2_lvl.wave_manager.wave_resources.size() == 20)
 	assert(s2_lvl.wave_manager.wave_resources[0].level_code == "campaign2_w01")
-	assert(s2_lvl.wave_manager.max_population == 45)
-	assert(s2_lvl.population_hud._pop_label.text == "全屏人口: 0 / 45")
+	assert(s2_lvl.wave_manager.max_population == 50)
+	assert(s2_lvl.population_hud._pop_label.text == "全屏人口: 0 / 50")
 
 	# Forge dynamic empty-selection hint
 	var ext_leg = leg_cls.new()

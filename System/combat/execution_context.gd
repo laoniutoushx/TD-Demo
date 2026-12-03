@@ -32,18 +32,21 @@ static func create_for_cast(
 	if is_instance_valid(source):
 		ctx.source_ref = weakref(source)
 		if source is Node3D:
-			ctx.origin_pos = (source as Node3D).global_position
+			var src_node := source as Node3D
+			ctx.origin_pos = src_node.global_position if src_node.is_inside_tree() else src_node.position
 		ctx.source_snapshot = _snapshot_source(source)
 	if is_instance_valid(target):
 		ctx.target_ref = weakref(target)
 		if target is Node3D and p_target_pos == Vector3.ZERO:
-			ctx.target_pos = (target as Node3D).global_position
+			var tgt_node := target as Node3D
+			ctx.target_pos = tgt_node.global_position if tgt_node.is_inside_tree() else tgt_node.position
 	var delta_vec := ctx.target_pos - ctx.origin_pos
 	delta_vec.y = 0.0
 	if delta_vec.length_squared() > 0.0001:
 		ctx.direction = delta_vec.normalized()
 	elif source is Node3D:
-		var fwd := -(source as Node3D).global_basis.z
+		var src_node_dir := source as Node3D
+		var fwd := -(src_node_dir.global_basis.z if src_node_dir.is_inside_tree() else src_node_dir.basis.z)
 		fwd.y = 0.0
 		if fwd.length_squared() > 0.0001:
 			ctx.direction = fwd.normalized()

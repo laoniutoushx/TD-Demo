@@ -129,7 +129,7 @@ func _run() -> void:
 	_check(not buffs.has_active_group(far, &"move_slow"), "cold current excludes distant enemy")
 	_pick(&"gonggong_tide")
 	_pick(&"gonggong_buzhou")
-	level.wave_manager.population_service.register_unit(-1, 31)
+	level.wave_manager.population_service.register_unit(-1, int(ceil(level.wave_manager.population_service.max_population * 0.62)))
 	first.armor_shell_remaining = 1.0
 	_deal_damage(first, 12.0)
 	var stun: Dictionary = buffs.get_group_snapshot(first, &"stun")

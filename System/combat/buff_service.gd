@@ -421,6 +421,36 @@ func get_hitch_targets(exclude_target: Object) -> Array:
 	return out
 
 
+func get_mana_shield_spec(target: Object) -> Dictionary:
+	if not is_instance_valid(target):
+		return {}
+	var target_id: int = target.get_instance_id()
+	if not _groups.has(target_id):
+		return {}
+	var best_ratio := 0.0
+	var best_def: BuffDefinition = null
+	for grp in _groups[target_id].values():
+		if grp.get("lease_ids", []).is_empty():
+			continue
+		var def: BuffDefinition = grp.get("definition") as BuffDefinition
+		if def != null and def.mana_shield_absorb_ratio > best_ratio:
+			best_ratio = def.mana_shield_absorb_ratio
+			best_def = def
+	if best_def == null or best_ratio <= 0.0:
+		return {}
+	var x_cost := maxf(0.001, best_def.mana_shield_mana_cost)
+	var n_block := maxf(0.0, best_def.mana_shield_damage_blocked)
+	if n_block <= 0.0:
+		return {}
+	return {
+		"absorb_ratio": clampf(best_ratio, 0.0, 1.0),
+		"mana_cost": x_cost,
+		"damage_blocked": n_block,
+		"damage_per_mana": n_block / x_cost,
+		"before_defense": best_def.mana_shield_before_defense,
+	}
+
+
 func notify_damage_taken(target: Object, dmg: float, _source: Object = null) -> void:
 	if dmg <= 0.0 or not is_instance_valid(target):
 		return
@@ -689,6 +719,12 @@ func _alloc_lease_id() -> int:
 
 
 func _is_immune(target: Object, definition: BuffDefinition) -> bool:
+	var is_negative: bool = (&"debuff" in definition.tags) or (&"curse" in definition.tags) or (not (&"buff" in definition.tags) and not definition.controls.is_empty())
+	if is_negative:
+		if target.has_method(&"is_invulnerable") and bool(target.call(&"is_invulnerable")):
+			return true
+		if not definition.pierces_magic_immune and target.has_method(&"is_magic_immune") and bool(target.call(&"is_magic_immune")):
+			return true
 	if definition.tags.is_empty():
 		return false
 	var immune_tags: Variant = target.get(&"immune_tags")

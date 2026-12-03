@@ -7,6 +7,7 @@ class_name EnemyResource extends BaseUnitResource
 @export_range(1, 20, 1) var population_weight: int = 1
 @export var affixes: Array[StringName] = []
 @export var tags: Array[StringName] = []
+@export var initial_buffs: Array[BuffDefinition] = []
 
 @export_group("Boss Mechanics")
 @export var is_boss: bool = false
@@ -18,3 +19,5 @@ class_name EnemyResource extends BaseUnitResource
 @export var jam_interval: float = 18.0
 @export var jam_count: int = 1
 @export var jam_duration: float = 4.0
+@export var half_hp_buff: BuffDefinition = null
+@export var half_hp_shield_ratio: float = 0.0

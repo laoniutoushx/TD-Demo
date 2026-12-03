@@ -1,27 +1,27 @@
 [gd_resource type="Resource" script_class="WaveResource" format=3]
 
-[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_pp0o7"]
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_o6v8n"]
-[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_ic7hh"]
-[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_0vofx"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_edra6"]
-[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_hjues"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/iron_plate_shard.tres" id="10_ref"]
 
-[sub_resource type="Resource" id="Resource_hnd4n"]
-script = ExtResource("4_0vofx")
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 144.0
-affixes = Array[StringName]([&"armored"])
-clz_name = "ember_orc_w06"
-model_path = ExtResource("3_ic7hh")
-title = "余烬兽人军团"
+armor_shell = 216.0
+clz_name = "ember_w06"
+model_path = ExtResource("3_mdl")
+title = "余烬霜火维京军"
 defense_element_type = 1
 unit_move_type = 1
-armor_amount = 15.0
-magic_resistance = 0.1
+armor_amount = 15.7
+magic_resistance = 0.23
 money_reward = 6
-max_health = 450.0
-move_speed = 4.0
+max_health = 816.0
+move_speed = 4.7
 turn_speed = 8.0
 anim_attack = "attack"
 anim_run = "running"
@@ -30,30 +30,31 @@ anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
 
-[sub_resource type="Resource" id="Resource_dgd66"]
-script = ExtResource("1_pp0o7")
-enemy_res_name = "ember_orc_w06"
-enemy_resource = SubResource("Resource_hnd4n")
-spawn_interval = 0.75
-enemy_amount = 30
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
+enemy_res_name = "ember_w06"
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.36
+enemy_amount = 36
 
-[sub_resource type="Resource" id="Resource_c088s"]
-script = ExtResource("4_0vofx")
+[sub_resource type="Resource" id="Resource_enemy_elite"]
+script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 230.0
+armor_shell = 780.0
 population_weight = 2
-affixes = Array[StringName]([&"armored"])
-clz_name = "ember_orc_w06"
-model_path = ExtResource("3_ic7hh")
-title = "余烬兽人军团"
+tree_damage = 2
+clz_name = "ember_welite_06"
+model_path = ExtResource("3_mdl")
+title = "余烬霜火维京军精锐"
 defense_element_type = 1
 unit_move_type = 1
-armor_amount = 23.799999999999997
-magic_resistance = 0.1
+armor_amount = 22.4
+magic_resistance = 0.27
 money_reward = 18
-max_health = 990.0
-move_speed = 4.0
+max_health = 2880.0
+move_speed = 4.2
 turn_speed = 8.0
+item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref")])
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
@@ -61,17 +62,17 @@ anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
 
-[sub_resource type="Resource" id="Resource_2r3gk"]
-script = ExtResource("1_pp0o7")
-enemy_res_name = "ember_orc_w06"
-enemy_resource = SubResource("Resource_c088s")
+[sub_resource type="Resource" id="Resource_spawner_elite"]
+script = ExtResource("1_spw")
+enemy_res_name = "ember_welite_06"
+enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 2.25
-enemy_amount = 4
+spawn_interval = 1.08
+enemy_amount = 3
 
 [resource]
-script = ExtResource("6_hjues")
+script = ExtResource("6_wav")
 start_delay = 2.0
 next_wave_delay = 4.0
 level_code = "campaign2_w06"
-enemy_spawner_resource = Array[ExtResource("1_pp0o7")]([SubResource("Resource_dgd66"), SubResource("Resource_2r3gk")])
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm"), SubResource("Resource_spawner_elite")])

@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/impale_line_effect.gd" id="4_imp"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/impale_stun.tres" id="5_stun"]
+[ext_resource type="PackedScene" path="res://Content/vfx/impale_spike.tscn" id="6_vfx"]
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_imp")
+max_distance = 18.0
+line_width = 3.4
+travel_duration = 0.50
+knockup_height = 2.6
+knockup_duration = 0.55
+flat_damage = 95.0
+attack_multiplier = 2.8
+damage_category = 2
+can_spell_crit = true
+stun_buff = ExtResource("5_stun")
+spike_vfx = ExtResource("6_vfx")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+on_enter = Array[ExtResource("3_ed")]([])
+sustained = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 1.35
+timeout_target = &"end"
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"impale"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

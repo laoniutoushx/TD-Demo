@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_searing_arrows_def.tres" id="2_orb"]
+
+[resource]
+script = ExtResource("1_sm")
+code = "orb_searing_arrows"
+title = "南明·灼热火箭"
+desc = "每次攻击消耗 8 点法力，附加 35% 攻击力火系魔法伤害并施加灼烧。"
+icon_path = "fire_rain"
+auto_release = true
+cooldown = 0.5
+mana_cost = -1.0
+release_type = 34
+target_type = 8
+effect_type = 8
+attack_orb = ExtResource("2_orb")

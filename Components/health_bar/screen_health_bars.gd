@@ -93,10 +93,10 @@ class UnitHudState:
 
 	func reconcile(ally_group: int, selected_count: int) -> void:
 		is_friendly = (player_group == ally_group)
-		has_mp_bar = is_friendly
+		has_mp_bar = is_friendly or max_mana > 0.0
 		hp_ratio = clampf(health / maxf(max_health, 0.001), 0.0, 1.0)
 		mp_ratio = clampf(mana / maxf(max_mana, 0.001), 0.0, 1.0) if (has_mp_bar and max_mana > 0.0) else 0.0
-		var is_damaged := health < (max_health - 0.05)
+		var is_damaged := health < (max_health - 0.05) or (max_mana > 0.0 and mana < (max_mana - 0.05))
 		visible_in_hud = alive and in_tree and (is_friendly or is_damaged or is_selected or is_hovered)
 		# 友方悬停或单选时显数；敌方显示 HUD 时即同时显示内部数值
 		show_numbers = (not is_friendly) or is_hovered or (is_selected and selected_count <= 1)

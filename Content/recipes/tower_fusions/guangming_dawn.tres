@@ -14,9 +14,9 @@
 
 [sub_resource type="Resource" id="Resource_j7i44"]
 script = ExtResource("7_lq7pn")
-damage_multiplier = 0.25
-shielded_damage_multiplier = 0.65
-shell_multiplier = 2.0
+damage_multiplier = 0.55
+shielded_damage_multiplier = 1.05
+shell_multiplier = 2.5
 attack_element_override = 6
 hit_role = &"fused_dawn"
 force_skill_source = true
@@ -53,13 +53,13 @@ trigger_rules = Array[ExtResource("4_pd31x")]([SubResource("Resource_g2cdm")])
 script = ExtResource("3_gyeqp")
 attribute = &"shell_damage_mult"
 op = 0
-value = 1.5
+value = 2.0
 
 [sub_resource type="Resource" id="Resource_3cjde"]
 script = ExtResource("3_gyeqp")
 attribute = &"damage_dealt_mult"
 op = 0
-value = 0.25
+value = 0.45
 
 [resource]
 script = ExtResource("11_idc53")

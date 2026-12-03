@@ -49,7 +49,7 @@ func _run() -> void:
 	assert(host_unit.attack_value >= atk_lv1)
 
 	# 4. Salvage dust
-	assert(merge_svc.salvage_item(orange) == 300)
+	assert(merge_svc.salvage_item(orange) == 180)
 
 	item_sys._release_affix_leases(item_node, attr_svc)
 	item_node.free()

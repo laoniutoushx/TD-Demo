@@ -387,3 +387,32 @@
 **3. 双端验收与全量回归实测结果（独立 `APPDATA`）：**
 - **逐实例专项（无头 & Forward+ 实窗双通过）**：`tests/all_instances_combat_audit_smoke.gd` 均以退出码 `0` 通过，输出 `AUDIT_LEDGER buffs=11/11 blessings=48/48 affixes=12/12 legendaries=13/13 skills=12/12 resonances=5/5` 与 `ALL_INSTANCES_COMBAT_AUDIT_OK`，`0` 脚本错误、`0` 断言失败、`0` `ObjectDB` 泄漏。
 - **20 / 20 全量回归全部通过**：19 项无头回归（`.godot\iso_full_20`）+ 1 项 Forward+ 实窗回归 `tests/verify_four_fixes_smoke.gd`（`.godot\iso_four_fixes_20`，37 项断言 `failures=0` → `VERIFY_FOUR_FIXES_OK`）全部 `rc=0`、`SCRIPT ERROR = False`、`Assertion failed = False`、`ObjectDB instances were leaked = False`。
+
+
+## 经典技能扩充、法术暴击/法抗管线与漂浮伤害手感验收（2026-12-02）
+
+完成 4 项经典技能、法术暴击与通用法抗/法穿伤害管线、以及 3D 漂浮伤害合并与打击感优化的开发与双端（无头 + Forward+ 实窗）全量验收：
+
+**1. 4 项经典技能挂载至正式防御塔与规则落地：**
+- **剑圣·无敌斩 (`omnislash`)** → `Content/towers/shen_jiang_general.tres`（`System/combat/effects/omnislash_effect.gd`）：随攻速提升 6~12 次瞬移斩击、残影材质 `omnislash_afterimage_mat.tres`、无敌与普攻锁定 Buff `omnislash_invuln.tres`；统一 `_cleanup()` 入口经实测覆盖正常结束、施法者退场与 `session_reset` 全路径归位与解锁。
+- **镜像分身 (`mirror_image`)** → `Content/towers/zhu_xian_crossbow.tres`（`System/combat/effects/mirror_image_effect.gd`）：召唤 2 个青蓝全息幻象（`illusion_phantom_mat.tres`），召唤时单次快照主体含装备与祝福的最终战斗属性并仅对攻击力乘以 `0.45`（无重复计算），仅继承被动（0 主动技能、0 蓝量），严格隔离 UI 选卡/升星/转职/吞噬/合体/穿戴/拾取/建塔上限，击杀经 `BaseUnit.resolve_credit_unit()` 归属主体。
+- **虚空·时间锁定 (`time_lock`)** → `Content/towers/xuan_ming_array.tres`（`System/combat/effects/time_lock_effect.gd`）：普攻命中概率召唤紫晶幻影重击并施加 `time_lock_stun.tres` 眩晕。
+- **食人魔·多重施法 (`multicast`)** → `Content/towers/hun_yuan_magic.tres`（`System/combat/effects/multicast_effect.gd`）：监听 `on_skill_cast` 单次掷骰累计门槛（`4x=15%`、`3x=15%`、`2x=45%`、`1x=25%`），0 耗蓝/0 冷却延迟重放，实测覆盖原目标死亡自动转火、无目标安全跳过、施法者退场与战斗会话重置。
+
+**2. 法术暴击与通用法抗/法穿管线：**
+- `System/damage_system/damage_ctx.gd` & `damage_resolver.gd`：新增 `DamageCategory { AUTO, PHYSICAL, MAGICAL, PURE }`、`DamageType.SPELL_CRITICAL`、`spell_crit_chance` / `spell_crit_multiplier` / `magic_pen`，明确 `ignore_defense = true` 优先级高于显式 `damage_category`，保留既有 `TRUE`、强制暴击与分层防御，确认 `can_spell_crit = true` 默认使既有法师法术在获得法暴属性后也可触发法术暴击；通用 `magic_resistance` 在 `use_layered_defense == false` 时亦生效，且 `magic_pen` 仅削减正法抗而不削弱负法抗增伤。
+- `System/item_system/item_merge_service.gd` & `Content/towers/*.tres` & `Components/hud/turret_evolution_hud.gd`：随机词条扩充至 **15 项**（新增 `spell_crit_chance`、`spell_crit_multiplier`、`magic_pen`），为 4 座法师塔配置初始法暴，HUD 显示`法暴`与`法穿`。
+
+**3. 漂浮伤害文字视觉升级与短窗合并：**
+- `Components/floating_text/{floating_text.tscn,FloatingText3D.gd,FloatingTextSystem.gd}` & `BaseUnit.gd`：粗黑描边（`outline_size = 20`）+ `no_depth_test` + 5 通道高对比配色（物普/物暴/法普/法暴/纯粹）、弹性放大弹出、同目标同通道短窗数值合并（`×N` + 白色闪光重弹 + 上限保护）、扇形错峰偏移及节流式暴击微震。
+
+**4. 验证期发现并同步修复的缺陷：**
+- `System/combat/effects/omnislash_effect.gd`：修复大步长 `advance(delta)` 跳过连续斩击判定与残影清理时序的问题。
+- `System/combat/effects/omnislash_effect.gd` & `multicast_effect.gd`：修复 `_is_alive_enemy()` 未过滤敌人子节点 `AttackedScope`/`CollisionShape3D`（同属 `"enemy"` 组）导致弹跳目标误选自身子节点的问题。
+- `System/combat/effects/time_lock_effect.gd`：使用 `has_meta()` 判断 `_time_lock_prob_ctrl`，消除无默认值 `get_meta` 引擎报错。
+- `System/combat/effects/damage_effect.gd`：去除编译期 `DamageCtx.DamageCategory` 强类型转换以恢复 `SceneTree` 测试早加载隔离。
+
+**5. 双端全量验收实测结果（独立 `APPDATA`）：**
+- **新增专项 `tests/advanced_skills_and_combat_feel_smoke.gd`**：无头模式（`.godot\iso_adv_smoke`）与 Forward+ 实窗（`.godot\iso_adv_win`）双通过（6/6 阶段 `PASS` → `ADVANCED_SKILLS_AND_COMBAT_FEEL_OK`，0 错误、0 泄漏），实窗截图 `verify_adv_01_mirror_illusion.png` 与 `verify_adv_02_multicast_floating_dmg.png` 核验通过。
+- **逐实例专项 `tests/all_instances_combat_audit_smoke.gd`**：无头与 Forward+ 实窗均通过，输出 `AUDIT_LEDGER buffs=13/13 blessings=48/48 affixes=15/15 legendaries=13/13 skills=16/16 resonances=5/5` 与 `ALL_INSTANCES_COMBAT_AUDIT_OK`，0 错误、0 泄漏。
+- **全量回归 21 / 21 全部通过**：20 项无头回归（`.godot\iso_full_21`，含新增 `advanced_skills_and_combat_feel_smoke.gd`）`HEADLESS_SUMMARY pass=20/20 fail=0` + 1 项 Forward+ 实窗回归 `tests/verify_four_fixes_smoke.gd`（`.godot\iso_four_fixes_21` → `VERIFY_FOUR_FIXES_OK`），全量 `rc=0`、零脚本错误、零断言失败、零 `ObjectDB` 泄漏。

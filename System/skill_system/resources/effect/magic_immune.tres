@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/magic_immune_ability.tres" id="2_ab"]
+
+[resource]
+script = ExtResource("1_sm")
+code = "magic_immune"
+title = "魔法免疫"
+desc = "开启后 5 秒内免疫普通魔法伤害，期间无法被魔法技能选中。"
+icon_path = "force_field"
+auto_release = true
+cooldown = 20.0
+mana_cost = 20.0
+disable_check = 1
+release_type = 2
+target_type = 8
+effect_type = 8
+ability_definition = ExtResource("2_ab")

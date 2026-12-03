@@ -14,6 +14,10 @@ const ANCHOR_UNIT_HP := 30.0
 @export var apply_source_modifiers := true
 @export var is_secondary := false
 @export var ignore_defense: bool = false
+@export_enum("AUTO", "PHYSICAL", "MAGICAL", "PURE") var damage_category: int = 0
+@export var can_crit: bool = false
+@export var can_spell_crit: bool = true
+@export var pierces_magic_immune: bool = false
 @export var target_max_hp_ratio: float = 0.0
 @export var boss_hp_ratio_scale: float = 0.25
 @export var target_missing_hp_ratio: float = 0.0
@@ -49,16 +53,18 @@ class _DamageRuntime extends EffectRuntime:
 			+ _def.flat_bonus + _def.anchor_hp_ratio * ANCHOR_UNIT_HP
 		if _def.target_max_hp_ratio > 0.0 and target.get(&"max_health") != null:
 			var mhp := maxf(0.0, float(target.get(&"max_health")))
+			var pct_res := clampf(float(target.get(&"percent_hp_damage_resist")), 0.0, 0.95) if target.get(&"percent_hp_damage_resist") != null else 0.0
 			var t_clz: Variant = target.get(&"clazz")
 			var is_boss_t: bool = t_clz != null and t_clz.get(&"is_boss") == true
-			var ratio_eff := _def.target_max_hp_ratio * (_def.boss_hp_ratio_scale if is_boss_t else 1.0)
-			base_dmg += mhp * ratio_eff
+			var mult_pct := (1.0 - pct_res) if pct_res > 0.0 else (_def.boss_hp_ratio_scale if is_boss_t else 1.0)
+			base_dmg += mhp * _def.target_max_hp_ratio * mult_pct
 		if _def.target_missing_hp_ratio > 0.0 and target.get(&"max_health") != null and target.get(&"health") != null:
 			var missing := maxf(0.0, float(target.get(&"max_health")) - float(target.get(&"health")))
+			var pct_res2 := clampf(float(target.get(&"percent_hp_damage_resist")), 0.0, 0.95) if target.get(&"percent_hp_damage_resist") != null else 0.0
 			var t_clz2: Variant = target.get(&"clazz")
 			var is_boss_t2: bool = t_clz2 != null and t_clz2.get(&"is_boss") == true
-			var m_ratio := _def.target_missing_hp_ratio * (_def.boss_hp_ratio_scale if is_boss_t2 else 1.0)
-			base_dmg += missing * m_ratio
+			var mult_pct2 := (1.0 - pct_res2) if pct_res2 > 0.0 else (_def.boss_hp_ratio_scale if is_boss_t2 else 1.0)
+			base_dmg += missing * _def.target_missing_hp_ratio * mult_pct2
 		if _def.scale_by_buff_stacks_group != &"":
 			var bs := _resolve_buff_service(ctx)
 			if bs != null:
@@ -79,6 +85,10 @@ class _DamageRuntime extends EffectRuntime:
 			dmg_ctx.shell_multiplier = _def.shell_multiplier
 			dmg_ctx.is_secondary = _def.is_secondary
 			dmg_ctx.ignore_defense = _def.ignore_defense
+			dmg_ctx.damage_category = int(_def.damage_category)
+			dmg_ctx.can_crit = _def.can_crit
+			dmg_ctx.can_spell_crit = _def.can_spell_crit
+			dmg_ctx.pierces_magic_immune = _def.pierces_magic_immune
 			if _def.hit_role != &"":
 				dmg_ctx.hit_role = _def.hit_role
 			if _def.attack_element_override >= 0:

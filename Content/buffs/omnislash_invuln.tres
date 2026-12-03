@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"omnislash_invuln"
+group_id = &"omnislash_invuln"
+title = "无敌斩·剑影状态"
+desc = "无敌斩瞬移连斩期间无法被常规攻击打断。"
+controls = Array[StringName]([&"CanAttack"])
+duration = 4.0
+tags = Array[StringName]([&"invulnerable", &"buff"])

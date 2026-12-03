@@ -13,6 +13,10 @@ const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 @export var apply_source_modifiers := true
 @export var spread_buff_group: StringName = &""
 @export var ignore_defense: bool = false
+@export_enum("AUTO", "PHYSICAL", "MAGICAL", "PURE") var damage_category: int = 0
+@export var can_crit: bool = false
+@export var can_spell_crit: bool = true
+@export var pierces_magic_immune: bool = false
 @export var target_max_hp_ratio: float = 0.0
 @export var boss_hp_ratio_scale: float = 0.25
 @export var scale_by_buff_stacks_group: StringName = &""
@@ -102,9 +106,11 @@ class _AoeBurstRuntime extends EffectRuntime:
 				continue
 			var per_target_dmg := dmg_val
 			if max_hp_r > 0.0 and e.get(&"max_health") != null:
+				var pct_res := clampf(float(e.get(&"percent_hp_damage_resist")), 0.0, 0.95) if e.get(&"percent_hp_damage_resist") != null else 0.0
 				var e_clz: Variant = e.get(&"clazz")
 				var is_b: bool = e_clz != null and e_clz.get(&"is_boss") == true
-				per_target_dmg += maxf(0.0, float(e.get(&"max_health"))) * max_hp_r * (boss_hp_sc if is_b else 1.0)
+				var mult_pct := (1.0 - pct_res) if pct_res > 0.0 else (boss_hp_sc if is_b else 1.0)
+				per_target_dmg += maxf(0.0, float(e.get(&"max_health"))) * max_hp_r * mult_pct
 			if bs != null and bs_scale_grp != &"":
 				var s_cnt: int = bs.get_group_stacks(e, bs_scale_grp)
 				if s_cnt > 0:
@@ -117,10 +123,14 @@ class _AoeBurstRuntime extends EffectRuntime:
 					f_ctx.attack_element_type = elem_ov
 				f_ctx.is_secondary = true
 				f_ctx.ignore_defense = ign_def
+				f_ctx.damage_category = int(_def.get(&"damage_category")) as DamageCtxScript.DamageCategory
+				f_ctx.can_crit = bool(_def.get(&"can_crit"))
+				f_ctx.can_spell_crit = bool(_def.get(&"can_spell_crit"))
+				f_ctx.pierces_magic_immune = bool(_def.get(&"pierces_magic_immune"))
 				f_ctx.hit_role = role_name
 				ctx.apply_lineage_to_damage(f_ctx)
+				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(f_ctx, source)
 				if not bool(_def.get(&"apply_source_modifiers")) and e.has_method(&"receive_damage"):
-					load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(f_ctx, source)
 					e.call(&"receive_damage", f_ctx, false, true)
 				else:
 					e.call(&"take_damage", f_ctx)

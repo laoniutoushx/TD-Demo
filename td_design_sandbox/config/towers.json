@@ -4,6 +4,8 @@
     "spd_pct_per_agi": 0.015,
     "crit_per_agi": 0.0025,
     "skill_pct_per_spi": 0.025,
+    "spell_crit_per_spi": 0.002,
+    "mana_regen_per_spi": 0.15,
     "shell_mult_per_con": 0.02,
     "jam_resist_per_con": 0.012
   },
@@ -20,66 +22,85 @@
     {
       "id": "zhu_xian_crossbow",
       "name": "追风神弩台",
-      "stage_names": ["凡器·木弩哨", "灵宝·连珠弩", "仙器·追风神弩", "神器·诛仙灭神弩"],
+      "stage_names": [
+        "凡器·木弩哨",
+        "灵宝·连珠弩",
+        "仙器·追风神弩",
+        "神器·诛仙灭神弩"
+      ],
       "tier": "main",
       "attack_type": "metal",
       "archetype": "物理速射流",
       "role": "single_dps",
-      "cost": 75,
-      "base_atk": 24,
-      "attack_speed": 1.40,
+      "cost": 60,
+      "base_atk": 30,
+      "attack_speed": 2.27,
       "bounce_times": 0,
       "shell_damage_multiplier": 1.0,
-      "crit_chance": 0.15,
-      "crit_mult": 1.65,
+      "crit_chance": 0.14,
+      "crit_mult": 1.8,
       "slow_pct": 0.0,
       "burn_dps": 0.0,
       "armor_shred_aura": 0.0,
       "speed_aura": 0.0,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [5, 9],   "agi": [11, 16], "spi": [2, 5],   "con": [3, 7] },
-      "growth_rates_range": { "str": [1.1, 1.9], "agi": [2.1, 3.0], "spi": [0.4, 0.9], "con": [0.7, 1.3] }
+      "base_stats_range": {
+        "str": [
+          4,
+          7
+        ],
+        "agi": [
+          13,
+          18
+        ],
+        "spi": [
+          3,
+          6
+        ],
+        "con": [
+          4,
+          8
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          1.0,
+          1.5
+        ],
+        "agi": [
+          2.2,
+          3.0
+        ],
+        "spi": [
+          0.8,
+          1.2
+        ],
+        "con": [
+          1.0,
+          1.4
+        ]
+      }
     },
     {
       "id": "jiu_xiao_thunder",
       "name": "九霄引雷塔",
-      "stage_names": ["凡器·引雷石", "灵宝·九霄雷塔", "仙器·天劫雷宫", "神器·紫霄神雷塔"],
+      "stage_names": [
+        "凡器·引雷石",
+        "灵宝·九霄雷塔",
+        "仙器·天劫雷宫",
+        "神器·紫霄神雷塔"
+      ],
       "tier": "main",
       "attack_type": "divine",
       "archetype": "雷链清杂流",
       "role": "bounce_clear",
       "cost": 90,
-      "base_atk": 23,
-      "attack_speed": 0.92,
-      "bounce_times": 3,
+      "base_atk": 42,
+      "attack_speed": 1.15,
+      "bounce_times": 4,
       "shell_damage_multiplier": 1.0,
-      "crit_chance": 0.08,
-      "crit_mult": 1.50,
-      "slow_pct": 0.0,
-      "burn_dps": 0.0,
-      "armor_shred_aura": 0.0,
-      "speed_aura": 0.0,
-      "base_equip_slots": 2,
-      "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [6, 10],  "agi": [8, 13],  "spi": [6, 10],  "con": [4, 8] },
-      "growth_rates_range": { "str": [1.4, 2.2], "agi": [1.6, 2.5], "spi": [1.1, 1.9], "con": [0.8, 1.5] }
-    },
-    {
-      "id": "zhen_yue_cannon",
-      "name": "镇岳破军炮",
-      "stage_names": ["凡器·震山炮", "灵宝·破军重炮", "仙器·镇岳重炮", "神器·盘古开天炮"],
-      "tier": "main",
-      "attack_type": "earth",
-      "archetype": "重炮破壳流",
-      "role": "shell_breaker",
-      "max_instance_count": 99,
-      "cost": 100,
-      "base_atk": 68,
-      "attack_speed": 0.45,
-      "bounce_times": 0,
-      "shell_damage_multiplier": 2.6,
-      "crit_chance": 0.10,
+      "crit_chance": 0.14,
       "crit_mult": 1.75,
       "slow_pct": 0.0,
       "burn_dps": 0.0,
@@ -87,108 +108,362 @@
       "speed_aura": 0.0,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [12, 18], "agi": [3, 6],   "spi": [2, 6],   "con": [10, 15] },
-      "growth_rates_range": { "str": [2.2, 3.2], "agi": [0.5, 1.0], "spi": [0.5, 1.1], "con": [1.7, 2.7] }
+      "base_stats_range": {
+        "str": [
+          6,
+          10
+        ],
+        "agi": [
+          9,
+          14
+        ],
+        "spi": [
+          12,
+          17
+        ],
+        "con": [
+          5,
+          9
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          1.0,
+          1.5
+        ],
+        "agi": [
+          1.4,
+          2.0
+        ],
+        "spi": [
+          2.2,
+          3.0
+        ],
+        "con": [
+          1.0,
+          1.4
+        ]
+      }
+    },
+    {
+      "id": "zhen_yue_cannon",
+      "name": "镇岳破军炮",
+      "stage_names": [
+        "凡器·震山炮",
+        "灵宝·破军重炮",
+        "仙器·镇岳重炮",
+        "神器·盘古开天炮"
+      ],
+      "tier": "main",
+      "attack_type": "earth",
+      "archetype": "重炮破壳流",
+      "role": "shell_breaker",
+      "max_instance_count": 99,
+      "cost": 80,
+      "base_atk": 72,
+      "attack_speed": 0.62,
+      "bounce_times": 0,
+      "shell_damage_multiplier": 1.8,
+      "crit_chance": 0.1,
+      "crit_mult": 1.7,
+      "slow_pct": 0.0,
+      "burn_dps": 0.0,
+      "armor_shred_aura": 0.0,
+      "speed_aura": 0.0,
+      "base_equip_slots": 2,
+      "star3_equip_slots": 3,
+      "base_stats_range": {
+        "str": [
+          14,
+          20
+        ],
+        "agi": [
+          4,
+          7
+        ],
+        "spi": [
+          3,
+          6
+        ],
+        "con": [
+          11,
+          16
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          2.4,
+          3.2
+        ],
+        "agi": [
+          0.8,
+          1.2
+        ],
+        "spi": [
+          0.8,
+          1.2
+        ],
+        "con": [
+          1.8,
+          2.5
+        ]
+      }
     },
     {
       "id": "nan_ming_furnace",
       "name": "南明离火炉",
-      "stage_names": ["凡器·丹火炉", "灵宝·八卦火炉", "仙器·离火焚天炉", "神器·南明离火鼎"],
+      "stage_names": [
+        "凡器·丹火炉",
+        "灵宝·八卦火炉",
+        "仙器·离火焚天炉",
+        "神器·南明离火鼎"
+      ],
       "tier": "support",
       "attack_type": "fire",
       "archetype": "离火灼烧流",
       "role": "burn_magic",
       "max_instance_count": 2,
-      "cost": 55,
-      "base_atk": 10,
-      "attack_speed": 2.0,
+      "cost": 85,
+      "base_atk": 30,
+      "attack_speed": 1.79,
       "bounce_times": 0,
       "shell_damage_multiplier": 1.2,
-      "crit_chance": 0.06,
-      "crit_mult": 1.50,
+      "crit_chance": 0.12,
+      "crit_mult": 1.7,
       "slow_pct": 0.0,
       "burn_dps": 14.0,
       "armor_shred_aura": 0.0,
       "speed_aura": 0.0,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [3, 7],   "agi": [5, 9],   "spi": [12, 18], "con": [6, 10] },
-      "growth_rates_range": { "str": [0.7, 1.3], "agi": [0.9, 1.6], "spi": [2.3, 3.3], "con": [1.0, 1.7] }
+      "base_stats_range": {
+        "str": [
+          4,
+          8
+        ],
+        "agi": [
+          10,
+          15
+        ],
+        "spi": [
+          13,
+          19
+        ],
+        "con": [
+          7,
+          11
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          0.9,
+          1.3
+        ],
+        "agi": [
+          1.6,
+          2.2
+        ],
+        "spi": [
+          2.2,
+          3.0
+        ],
+        "con": [
+          1.2,
+          1.6
+        ]
+      }
     },
     {
       "id": "xuan_ming_array",
       "name": "玄冥寒冰阵",
-      "stage_names": ["凡器·寒泉阵", "灵宝·玄冥冰阵", "仙器·弱水封阵", "神器·太阴冰魄阵"],
+      "stage_names": [
+        "凡器·寒泉阵",
+        "灵宝·玄冥冰阵",
+        "仙器·弱水封阵",
+        "神器·太阴冰魄阵"
+      ],
       "tier": "support",
       "attack_type": "water",
       "archetype": "玄冰控场流",
       "role": "control",
       "max_instance_count": 2,
-      "cost": 50,
-      "base_atk": 14,
-      "attack_speed": 0.95,
+      "cost": 85,
+      "base_atk": 36,
+      "attack_speed": 1.05,
       "bounce_times": 1,
       "shell_damage_multiplier": 1.0,
-      "crit_chance": 0.05,
-      "crit_mult": 1.50,
+      "crit_chance": 0.12,
+      "crit_mult": 1.65,
       "slow_pct": 0.36,
       "burn_dps": 0.0,
       "armor_shred_aura": 0.0,
       "speed_aura": 0.0,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [3, 6],   "agi": [5, 9],   "spi": [9, 14],  "con": [9, 14] },
-      "growth_rates_range": { "str": [0.6, 1.1], "agi": [0.9, 1.5], "spi": [1.7, 2.5], "con": [1.5, 2.3] }
+      "base_stats_range": {
+        "str": [
+          4,
+          7
+        ],
+        "agi": [
+          7,
+          11
+        ],
+        "spi": [
+          12,
+          17
+        ],
+        "con": [
+          10,
+          15
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          0.9,
+          1.3
+        ],
+        "agi": [
+          1.2,
+          1.7
+        ],
+        "spi": [
+          2.0,
+          2.8
+        ],
+        "con": [
+          1.6,
+          2.2
+        ]
+      }
     },
     {
       "id": "tai_ji_stele",
       "name": "太极镇魂碑",
-      "stage_names": ["凡器·镇魂石", "灵宝·太极镇魂碑", "仙器·混元破防碑", "神器·先天八卦碑"],
+      "stage_names": [
+        "凡器·镇魂石",
+        "灵宝·太极镇魂碑",
+        "仙器·混元破防碑",
+        "神器·先天八卦碑"
+      ],
       "tier": "support",
       "attack_type": "wood",
       "archetype": "阵地破防流",
       "role": "support_aura",
       "max_instance_count": 1,
-      "cost": 55,
-      "base_atk": 10,
-      "attack_speed": 0.85,
+      "cost": 90,
+      "base_atk": 34,
+      "attack_speed": 1.0,
       "bounce_times": 1,
       "shell_damage_multiplier": 1.0,
-      "crit_chance": 0.05,
-      "crit_mult": 1.50,
+      "crit_chance": 0.08,
+      "crit_mult": 1.6,
       "slow_pct": 0.0,
       "burn_dps": 0.0,
       "armor_shred_aura": 14.0,
       "speed_aura": 0.0,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [2, 5],   "agi": [4, 7],   "spi": [8, 13],  "con": [12, 17] },
-      "growth_rates_range": { "str": [0.5, 0.9], "agi": [0.7, 1.2], "spi": [1.5, 2.2], "con": [2.0, 3.0] }
+      "base_stats_range": {
+        "str": [
+          4,
+          8
+        ],
+        "agi": [
+          6,
+          10
+        ],
+        "spi": [
+          11,
+          16
+        ],
+        "con": [
+          13,
+          18
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          1.0,
+          1.4
+        ],
+        "agi": [
+          1.0,
+          1.5
+        ],
+        "spi": [
+          1.8,
+          2.5
+        ],
+        "con": [
+          2.2,
+          3.0
+        ]
+      }
     },
     {
       "id": "ba_gua_aura",
       "name": "八卦聚灵台",
-      "stage_names": ["凡器·聚灵台", "灵宝·八卦聚灵台", "仙器·周天星斗台", "神器·紫微聚灵坛"],
+      "stage_names": [
+        "凡器·聚灵台",
+        "灵宝·八卦聚灵台",
+        "仙器·周天星斗台",
+        "神器·紫微聚灵坛"
+      ],
       "tier": "support",
       "attack_type": "wood",
       "archetype": "灵阵加速流",
       "role": "speed_aura",
       "max_instance_count": 1,
-      "cost": 55,
-      "base_atk": 8,
-      "attack_speed": 0.90,
+      "cost": 95,
+      "base_atk": 40,
+      "attack_speed": 1.05,
       "bounce_times": 0,
       "shell_damage_multiplier": 1.0,
-      "crit_chance": 0.05,
-      "crit_mult": 1.50,
+      "crit_chance": 0.15,
+      "crit_mult": 1.75,
       "slow_pct": 0.0,
       "burn_dps": 0.0,
       "armor_shred_aura": 0.0,
       "speed_aura": 0.14,
       "base_equip_slots": 2,
       "star3_equip_slots": 3,
-      "base_stats_range":   { "str": [2, 4],   "agi": [7, 11],  "spi": [10, 15], "con": [9, 13] },
-      "growth_rates_range": { "str": [0.4, 0.8], "agi": [1.2, 2.0], "spi": [1.8, 2.6], "con": [1.4, 2.2] }
+      "base_stats_range": {
+        "str": [
+          4,
+          7
+        ],
+        "agi": [
+          8,
+          12
+        ],
+        "spi": [
+          13,
+          18
+        ],
+        "con": [
+          10,
+          15
+        ]
+      },
+      "growth_rates_range": {
+        "str": [
+          0.9,
+          1.3
+        ],
+        "agi": [
+          1.3,
+          1.9
+        ],
+        "spi": [
+          2.2,
+          3.0
+        ],
+        "con": [
+          1.6,
+          2.2
+        ]
+      }
     }
   ],
   "upgrade_rules": {

@@ -221,6 +221,10 @@ func clear():
 
 
 func _on_slot_clicked(slot: BaseSlot):
+	if slot != null and slot.reference is Item:
+		var it := slot.reference as Item
+		if is_instance_valid(it.unit) and it.unit.player_group != 0:
+			return
 	cur_active_slot = slot
 	CommonUtil.debug_log(["slot cliecked %s" % "hahaha"])
 	# skill indicator show

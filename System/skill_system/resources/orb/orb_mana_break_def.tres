@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="AttackOrbDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attack_orb_definition.gd" id="1_orb"]
+
+[resource]
+script = ExtResource("1_orb")
+orb_id = &"orb_mana_break"
+title = "破魔·燃蓝法球"
+desc = "每次攻击消耗 7 点法力，燃烧目标 80 + 3% 最大法力并造成 80% 燃蓝魔法伤害（克制魔法护盾）。"
+priority = 12
+mana_cost = 7.0
+bonus_atk_ratio = 0.25
+bonus_current_mana_ratio = 0.0
+damage_category_override = 2
+attack_element_override = 1
+extra_damage_as_secondary = true
+target_mana_burn = 80.0
+target_max_mana_burn_ratio = 0.03
+projectile_tint = Color(0.45, 0.95, 0.85, 1)

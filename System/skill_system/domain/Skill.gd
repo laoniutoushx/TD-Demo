@@ -314,6 +314,13 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
     if CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.UNIT, target_type):
         var picked_unit = RTSPicker.pick_unit(camera, screen_pos, _skill_target_unit_cond_matched)
         if picked_unit != null:
+            if picked_unit is BaseUnit and (picked_unit as BaseUnit).player_group != SOS.main.player_controller.player_group_idx:
+                if not (picked_unit as BaseUnit).is_targetable():
+                    SOS.main.message_bar.set_message("目标处于无敌状态，无法选中")
+                    return
+                if not (picked_unit as BaseUnit).is_targetable_by_skill(self):
+                    SOS.main.message_bar.set_message("目标处于魔法免疫状态，无法选中")
+                    return
             # 严格施法距离校验（超出距离拒绝施法并提示）
             if release_distance > 0.0 and is_instance_valid(unit):
                 var dist: float = unit.global_position.distance_to(picked_unit.global_position)
@@ -439,6 +446,8 @@ func _can_release_by_control() -> bool:
     var caster = skill_context.source if skill_context != null and is_instance_valid(skill_context.source) else unit
     if not is_instance_valid(caster):
         return false
+    if caster.get(&"is_illusion") == true and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, release_type):
+        return false
     if caster.has_method(&"is_alive") and not caster.is_alive():
         return false
     var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
@@ -455,6 +464,8 @@ func _can_release_by_control() -> bool:
 # Handles everything related to changing states
 # You could also move each state's setup into a separate function if you had a lot to do.
 func change_state(new_state: SKILL_STATE) -> void:
+    if is_instance_valid(unit) and unit.get(&"is_illusion") == true and new_state != SKILL_STATE.Idle and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, release_type):
+        return
 
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
@@ -467,14 +478,16 @@ func change_state(new_state: SKILL_STATE) -> void:
         skill_context.paid_mana = 0.0
         skill_context.paid_wood = 0
         skill_context.paid_money = 0
-        var should_charge := ab_def == null or ab_def.charge_on_accept
-        if should_charge:
-            if not SOS.main.player_controller.commit_skill_cost(skill_context): return
-        else:
-            var err_reason: String = SOS.main.player_controller.validate_skill_cost(skill_context)
-            if err_reason != "":
-                SOS.main.message_bar.set_message(err_reason)
-                return
+        var is_player_caster := not is_instance_valid(unit) or unit.player_group == 0
+        var should_charge := is_player_caster and (ab_def == null or ab_def.charge_on_accept)
+        if is_player_caster:
+            if should_charge:
+                if not SOS.main.player_controller.commit_skill_cost(skill_context): return
+            else:
+                var err_reason: String = SOS.main.player_controller.validate_skill_cost(skill_context)
+                if err_reason != "":
+                    SOS.main.message_bar.set_message(err_reason)
+                    return
         skill_context.release_id += 1
 
     # 前置条件检查（魔耗）

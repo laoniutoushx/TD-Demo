@@ -8,5 +8,8 @@ float_speed = 3.0
 
 [node name="Label3D" type="Label3D" parent="."]
 billboard = 1
-font_size = 128
-outline_size = 0
+no_depth_test = true
+render_priority = 24
+font_size = 112
+outline_size = 20
+outline_modulate = Color(0.04, 0.04, 0.07, 0.95)

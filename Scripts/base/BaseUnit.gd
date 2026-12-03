@@ -141,6 +141,8 @@ func play_attack_animation(animation: StringName, attack_interval: float, max_sp
 
 var base_move_speed : float = 0.0
 var base_attack_value : float = 0.0
+var base_attack_value_min : float = 0.0
+var base_attack_value_max : float = 0.0
 var base_attack_rate : float = 1.0
 var base_attack_speed : float :
 	get:
@@ -156,6 +158,8 @@ var base_damage_taken_mult : float = 1.0
 var base_shell_damage_mult : float = 1.0
 var base_crit_chance : float = 0.0
 var base_crit_multiplier : float = 1.5
+var base_spell_crit_chance : float = 0.0
+var base_spell_crit_multiplier : float = 1.5
 var base_evasion_chance : float = 0.0
 var base_splash_radius : float = 0.0
 var base_attack_num : float = 1.0
@@ -192,11 +196,17 @@ var attack_range: float:
 			_attack_scope_shape.radius = maxf(0.0, value)
 var attack_num : int = 1
 var attack_value: float	# 
+var attack_value_min: float = 0.0
+var attack_value_max: float = 0.0
+var attack_spread_ratio: float = 0.15
+var _synced_attack_value: float = -1.0
 var damage_dealt_mult : float = 1.0
 var damage_taken_mult : float = 1.0
 var shell_damage_mult : float = 1.0
 var crit_chance : float = 0.0
 var crit_multiplier : float = 1.5
+var spell_crit_chance : float = 0.0
+var spell_crit_multiplier : float = 1.5
 var evasion_chance : float = 0.0
 var splash_radius : float = 0.0
 var pierce_count : int = 0
@@ -212,6 +222,7 @@ var cooldown_scale : float = 1.0
 
 
 @export var health_recove_rate_factor: float = 0.0		# 生命值恢复速率
+@export var health_regen_pct: float = 0.0
 @export var mana_recove_rate_factor: float = 0.0		# 魔法值恢复速率
 
 
@@ -366,8 +377,33 @@ var boss_dmg: float = 0.0
 var base_boss_dmg: float = 0.0
 var armor_pen: float = 0.0
 var base_armor_pen: float = 0.0
+var magic_pen: float = 0.0
+var base_magic_pen: float = 0.0
 var base_armor_amount: float = 0.0
 var base_magic_resistance: float = 0.0
+var crit_chance_resist: float = 0.0
+var base_crit_chance_resist: float = 0.0
+var crit_damage_reduction: float = 0.0
+var base_crit_damage_reduction: float = 0.0
+var percent_hp_damage_resist: float = 0.0
+var base_percent_hp_damage_resist: float = 0.0
+var max_hit_hp_ratio: float = 0.0
+var base_max_hit_hp_ratio: float = 0.0
+var base_health_recove_rate_factor: float = 0.0
+var base_health_regen_pct: float = 0.0
+var base_mana_recove_rate_factor: float = 0.0
+var _last_immune_text_ms: int = 0
+var is_illusion: bool = false
+var illusion_owner_id: int = 0
+var illusion_owner_ref: WeakRef = null
+
+
+func resolve_credit_unit() -> BaseUnit:
+	if is_illusion and illusion_owner_ref != null:
+		var owner_u: Variant = illusion_owner_ref.get_ref()
+		if is_instance_valid(owner_u) and owner_u is BaseUnit and (owner_u as BaseUnit).is_alive():
+			return owner_u as BaseUnit
+	return self
 var armor_shell_remaining: float:
 	get: return runtime.armor_shell_remaining
 	set(value):
@@ -527,6 +563,8 @@ func clazz_init():
 		base_shell_damage_mult = shell_damage_mult
 		base_crit_chance = crit_chance
 		base_crit_multiplier = crit_multiplier
+		base_spell_crit_chance = spell_crit_chance
+		base_spell_crit_multiplier = spell_crit_multiplier
 		base_evasion_chance = evasion_chance
 		base_splash_radius = splash_radius
 		base_attack_num = float(attack_num)
@@ -536,7 +574,62 @@ func clazz_init():
 		base_cooldown_scale = cooldown_scale
 		base_armor_amount = armor_amount
 		base_magic_resistance = magic_resistance
+		base_magic_pen = magic_pen
+		base_crit_chance_resist = crit_chance_resist
+		base_crit_damage_reduction = crit_damage_reduction
+		base_percent_hp_damage_resist = percent_hp_damage_resist
+		base_max_hit_hp_ratio = max_hit_hp_ratio
+		base_health_recove_rate_factor = health_recove_rate_factor
+		base_health_regen_pct = health_regen_pct
+		base_mana_recove_rate_factor = mana_recove_rate_factor
+		_seed_attack_bounds_from_current()
 		runtime.roll_initial_attributes(clazz)
+
+
+func _seed_attack_bounds_from_current() -> void:
+	if attack_value_min > 0.0 or attack_value_max > 0.0:
+		var lo := minf(attack_value_min, attack_value_max) if (attack_value_min > 0.0 and attack_value_max > 0.0) else maxf(attack_value_min, attack_value_max)
+		var hi := maxf(attack_value_min, attack_value_max)
+		base_attack_value_min = lo
+		base_attack_value_max = hi
+		attack_value_min = lo
+		attack_value_max = hi
+		if attack_value <= 0.0:
+			attack_value = (lo + hi) * 0.5
+		base_attack_value = attack_value
+	elif attack_value > 0.0:
+		var spread := clampf(attack_spread_ratio, 0.0, 0.5)
+		base_attack_value_min = attack_value * (1.0 - spread)
+		base_attack_value_max = attack_value * (1.0 + spread)
+		attack_value_min = base_attack_value_min
+		attack_value_max = base_attack_value_max
+	else:
+		base_attack_value_min = 0.0
+		base_attack_value_max = 0.0
+		attack_value_min = 0.0
+		attack_value_max = 0.0
+	_synced_attack_value = attack_value
+
+
+func get_attack_damage_bounds() -> Vector2:
+	if attack_value <= 0.0:
+		return Vector2.ZERO
+	if attack_value_max > 0.0 and attack_value_max >= attack_value_min and (_synced_attack_value < 0.0 or is_equal_approx(attack_value, _synced_attack_value)):
+		return Vector2(attack_value_min, attack_value_max)
+	if base_attack_value > 0.0 and base_attack_value_max > 0.0 and base_attack_value_max >= base_attack_value_min:
+		var ratio := attack_value / base_attack_value
+		return Vector2(base_attack_value_min * ratio, base_attack_value_max * ratio)
+	var spread := clampf(attack_spread_ratio, 0.0, 0.5)
+	return Vector2(attack_value * (1.0 - spread), attack_value * (1.0 + spread))
+
+
+func roll_attack_damage(rng: RandomNumberGenerator = null) -> float:
+	var bounds := get_attack_damage_bounds()
+	if bounds.y <= bounds.x + 0.0001:
+		return maxf(0.0, bounds.x)
+	if rng != null:
+		return rng.randf_range(bounds.x, bounds.y)
+	return randf_range(bounds.x, bounds.y)
 
 	
 func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
@@ -545,6 +638,72 @@ func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
 
 func is_alive() -> bool:
 	return _is_logic_alive
+
+
+func is_invulnerable() -> bool:
+	if has_meta(&"invulnerable") and bool(get_meta(&"invulnerable")):
+		return true
+	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+	return ctrl != null and not ctrl.is_allowed(self, &"CanTakeDamage")
+
+
+func is_physical_immune() -> bool:
+	if is_invulnerable():
+		return true
+	if has_meta(&"physical_immune") and bool(get_meta(&"physical_immune")):
+		return true
+	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+	return ctrl != null and not ctrl.is_allowed(self, &"CanTakePhysicalDamage")
+
+
+func is_magic_immune() -> bool:
+	if is_invulnerable():
+		return true
+	if has_meta(&"magic_immune") and bool(get_meta(&"magic_immune")):
+		return true
+	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+	return ctrl != null and not ctrl.is_allowed(self, &"CanTakeMagicDamage")
+
+
+func is_targetable() -> bool:
+	if not is_alive() or is_invulnerable():
+		return false
+	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+	return ctrl == null or ctrl.is_allowed(self, &"CanBeTargeted")
+
+
+func is_targetable_by_magic(pierces_magic_immune: bool = false) -> bool:
+	if not is_targetable():
+		return false
+	if pierces_magic_immune:
+		return true
+	if is_magic_immune():
+		return false
+	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
+	return ctrl == null or ctrl.is_allowed(self, &"CanBeTargetedByMagic")
+
+
+func is_targetable_by_skill(skill: Variant = null) -> bool:
+	if not is_targetable():
+		return false
+	if skill == null:
+		return true
+	var pierces := bool(skill.get(&"pierces_magic_immune")) if skill.get(&"pierces_magic_immune") != null else false
+	if not pierces and skill.get(&"skill_meta_res") != null:
+		var smr: Variant = skill.get(&"skill_meta_res")
+		if smr != null and smr.get(&"pierces_magic_immune") != null:
+			pierces = bool(smr.get(&"pierces_magic_immune"))
+	if pierces:
+		return true
+	var cat := int(skill.get(&"damage_category")) if skill.get(&"damage_category") != null else 0
+	if cat == 0 and skill.get(&"skill_meta_res") != null:
+		var smr2: Variant = skill.get(&"skill_meta_res")
+		if smr2 != null and smr2.get(&"damage_category") != null:
+			cat = int(smr2.get(&"damage_category"))
+	# Category 1=PHYSICAL, 3=PURE can target magic-immune enemies; 0=AUTO (default skill=MAGICAL) and 2=MAGICAL cannot.
+	if cat == 1 or cat == 3:
+		return true
+	return is_targetable_by_magic(false)
 
 # enemy 死亡触发事件， turret 监听该 enemy 死亡事件，删除对应敌人集合
 func do_after_logic_dead() -> void:
@@ -638,11 +797,20 @@ func _on_unit_level_up(id: int, unit: BaseUnit, level: int) -> void:
 		var growth_mult := 1.0 + unit_growth_factor + randf_range(0, SOS.main.player_controller.lucky_factor)
 		if base_attack_value <= 0.0 and attack_value > 0.0:
 			base_attack_value = attack_value
+		if base_attack_value_max <= 0.0 and base_attack_value > 0.0:
+			var spread := clampf(attack_spread_ratio, 0.0, 0.5)
+			base_attack_value_min = base_attack_value * (1.0 - spread)
+			base_attack_value_max = base_attack_value * (1.0 + spread)
 		base_attack_value = base_attack_value * growth_mult
+		base_attack_value_min = base_attack_value_min * growth_mult
+		base_attack_value_max = base_attack_value_max * growth_mult
 		if SystemUtil.buff_system != null and SystemUtil.buff_system.attribute_service != null:
 			SystemUtil.buff_system.attribute_service.recalculate(self, &"attack_value")
 		else:
 			attack_value = base_attack_value
+			attack_value_min = base_attack_value_min
+			attack_value_max = base_attack_value_max
+			_synced_attack_value = attack_value
 
 
 
@@ -683,7 +851,7 @@ func _resolve_damage(damage_ctx: DamageCtx, source_modifiers: bool, target_modif
 		return false
 	damage_ctx.target = self
 	var result := preload("res://System/damage_system/damage_resolver.gd").resolve(damage_ctx, source_modifiers, target_modifiers)
-	return result.target_alive and not result.missed
+	return result.target_alive and not result.missed and not result.immune
 
 
 func play_damage_contact_audio() -> void:
@@ -694,16 +862,44 @@ func play_damage_contact_audio() -> void:
 func notify_damage_resolved(damage_ctx: DamageCtx, value: float) -> void:
 	var floating_text = SystemUtil.floating_text_system
 	var position: Vector3 = get("global_position") if "global_position" in self else Vector3.ZERO
+	if damage_ctx.immune_reason != &"":
+		if floating_text:
+			var now_ms := Time.get_ticks_msec()
+			if now_ms - _last_immune_text_ms >= 450:
+				_last_immune_text_ms = now_ms
+				var label := "无敌"
+				var col := Color(1.0, 0.88, 0.35, 1.0)
+				if damage_ctx.immune_reason == &"physical_immune":
+					label = "物免"
+					col = Color(0.45, 0.85, 1.0, 1.0)
+				elif damage_ctx.immune_reason == &"magic_immune":
+					label = "魔免"
+					col = Color(0.95, 0.65, 0.25, 1.0)
+				floating_text.spawn(Vector3(position.x, _height, position.z), label, col, damage_ctx.damage_type)
+		return
 	if damage_ctx.damage_type == DamageCtx.DamageType.MISS:
 		if floating_text:
-			floating_text.spawn(Vector3(position.x, _height, position.z), "miss", Color.RED, damage_ctx.damage_type)
+			floating_text.spawn(Vector3(position.x, _height, position.z), "闪避", Color(0.75, 0.82, 0.9, 1.0), damage_ctx.damage_type)
 		return
 	if value <= 0.0:
 		return
 	SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
+	if damage_ctx.damage_type == DamageCtx.DamageType.CRITICAL or damage_ctx.damage_type == DamageCtx.DamageType.SPELL_CRITICAL:
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - _last_crit_trauma_ms >= 150:
+			_last_crit_trauma_ms = now_ms
+			var rts_ctrl := load("res://Scripts/controller/RTSController.gd")
+			if rts_ctrl != null:
+				rts_ctrl.add_trauma(0.05, position)
 	if floating_text:
-		var color := Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK
-		floating_text.spawn(Vector3(position.x, _height, position.z), str(int(value)), color, damage_ctx.damage_type)
+		if floating_text.has_method(&"spawn_damage"):
+			floating_text.spawn_damage(self, Vector3(position.x, _height, position.z), value, damage_ctx.damage_type, damage_ctx.resolve_damage_category())
+		else:
+			var color := Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK
+			floating_text.spawn(Vector3(position.x, _height, position.z), str(int(value)), color, damage_ctx.damage_type)
+
+
+static var _last_crit_trauma_ms: int = 0
 
 
 # 立即逻辑死亡
@@ -833,13 +1029,21 @@ func refresh_selection_bounds() -> void:
 	if _anim_controller != null:
 		_anim_controller.refresh_visual_scale()
 
+func _can_regen_health() -> bool:
+	return true
+
+
 func _process(delta: float) -> void:
 	if not is_alive() or delta <= 0.0:
 		return
 	if mana_recove_rate_factor > 0.0 and mana < max_mana:
 		mana = minf(max_mana, mana + mana_recove_rate_factor * delta)
-	if health_recove_rate_factor > 0.0 and health < max_health:
-		health = minf(max_health, health + health_recove_rate_factor * delta)
+	if _can_regen_health() and health < max_health:
+		var regen_per_sec := health_recove_rate_factor
+		if health_regen_pct > 0.0 and max_health > 0.0:
+			regen_per_sec += max_health * health_regen_pct
+		if regen_per_sec > 0.0:
+			health = minf(max_health, health + regen_per_sec * delta)
 
 
 ## 获取用于精确选框拾取的世界空间 AABB

@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_phase"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_cue"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_eff"]
+[ext_resource type="Script" path="res://System/combat/effects/mirror_image_effect.gd" id="4_mi"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="5_ab"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("2_cue")
+cue_id = &"mirror_image.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_mi"]
+script = ExtResource("4_mi")
+illusion_count = 2
+duration = 12.0
+damage_ratio = 0.45
+spawn_radius = 2.6
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("1_phase")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_eff")]([SubResource("Resource_mi")])
+max_duration = 0.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_cue")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("5_ab")
+ability_id = &"mirror_image"
+phases = Array[ExtResource("1_phase")]([SubResource("Resource_phase")])
+entry_phase = &"active"

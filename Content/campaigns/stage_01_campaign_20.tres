@@ -5,6 +5,10 @@
 [ext_resource type="Resource" path="res://Content/bosses/thor_avatar.tres" id="3_uh1li"]
 [ext_resource type="Resource" path="res://Content/bosses/ymir_giant.tres" id="4_1qtxv"]
 [ext_resource type="Resource" path="res://Content/bosses/odin_projection.tres" id="5_evpc2"]
+[ext_resource type="Resource" path="res://Content/bosses/fenrir_devourer.tres" id="40_fenrir"]
+[ext_resource type="Resource" path="res://Content/bosses/jormungandr_serpent.tres" id="41_jormun"]
+[ext_resource type="Resource" path="res://Content/bosses/surtr_muspel_lord.tres" id="42_surtr"]
+[ext_resource type="Resource" path="res://Content/bosses/odin_allfather_true.tres" id="43_allfather"]
 [ext_resource type="Script" path="res://System/combat/campaign_definition.gd" id="6_yy3ek"]
 [ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="7_hsq6u"]
 [ext_resource type="Resource" path="res://Content/towers/zhu_xian_crossbow.tres" id="8_rly6w"]
@@ -39,15 +43,42 @@
 [ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_18.tres" id="37_lfr8w"]
 [ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_19.tres" id="38_kl6ij"]
 [ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_20.tres" id="39_t1gl0"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_21.tres" id="44_w21"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_22.tres" id="45_w22"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_23.tres" id="46_w23"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_24.tres" id="47_w24"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_25.tres" id="48_w25"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_26.tres" id="49_w26"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_27.tres" id="50_w27"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_28.tres" id="51_w28"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_29.tres" id="52_w29"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_30.tres" id="53_w30"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_31.tres" id="54_w31"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_32.tres" id="55_w32"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_33.tres" id="56_w33"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_34.tres" id="57_w34"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_35.tres" id="58_w35"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_36.tres" id="59_w36"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_37.tres" id="60_w37"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_38.tres" id="61_w38"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_39.tres" id="62_w39"]
+[ext_resource type="Resource" path="res://Content/waves/campaign_20/wave_40.tres" id="63_w40"]
 
 [resource]
 script = ExtResource("6_yy3ek")
 campaign_id = &"stage_01_campaign_20"
-title = "守卫世界树 · 第一关（20波战役）"
+title = "守卫世界树 · 第一关（40波战役）"
+boss_loop_path = true
+starting_gold = 240
+base_life = 30
+max_population = 55
+grace_seconds = 5.0
+enemy_aura_chance = 0.12
+enemy_aura_min_wave = 2
 unlock_stage_ids = Array[int]([2])
 first_clear_unlock_towers = Array[StringName]([&"hun_yuan_magic", &"shen_jiang_general", &"you_ming_lich"])
 first_clear_achievement_id = "stage_1_clear"
 first_clear_achievement_title = "第一关·世界树守护者"
 towers = Array[ExtResource("7_hsq6u")]([ExtResource("8_rly6w"), ExtResource("9_vdtsg"), ExtResource("10_4jq4l"), ExtResource("11_lv78q"), ExtResource("12_2t6kd"), ExtResource("13_158go"), ExtResource("14_50gal"), ExtResource("15_tc6fb"), ExtResource("16_dutwx"), ExtResource("17_rx65e"), ExtResource("18_oo35b")])
-bosses = Array[ExtResource("1_4qe2v")]([ExtResource("2_npotq"), ExtResource("3_uh1li"), ExtResource("4_1qtxv"), ExtResource("5_evpc2")])
-waves = Array[ExtResource("19_23rbv")]([ExtResource("20_3qpf0"), ExtResource("21_w0t0x"), ExtResource("22_ry20b"), ExtResource("23_7b0t2"), ExtResource("24_h32j2"), ExtResource("25_vbcf2"), ExtResource("26_wa414"), ExtResource("27_yci4n"), ExtResource("28_yrw5u"), ExtResource("29_17tox"), ExtResource("30_4bqxp"), ExtResource("31_scqin"), ExtResource("32_m8l5d"), ExtResource("33_87crc"), ExtResource("34_an4cr"), ExtResource("35_coavw"), ExtResource("36_rfh1n"), ExtResource("37_lfr8w"), ExtResource("38_kl6ij"), ExtResource("39_t1gl0")])
+bosses = Array[ExtResource("1_4qe2v")]([ExtResource("2_npotq"), ExtResource("3_uh1li"), ExtResource("4_1qtxv"), ExtResource("5_evpc2"), ExtResource("40_fenrir"), ExtResource("41_jormun"), ExtResource("42_surtr"), ExtResource("43_allfather")])
+waves = Array[ExtResource("19_23rbv")]([ExtResource("20_3qpf0"), ExtResource("21_w0t0x"), ExtResource("22_ry20b"), ExtResource("23_7b0t2"), ExtResource("24_h32j2"), ExtResource("25_vbcf2"), ExtResource("26_wa414"), ExtResource("27_yci4n"), ExtResource("28_yrw5u"), ExtResource("29_17tox"), ExtResource("30_4bqxp"), ExtResource("31_scqin"), ExtResource("32_m8l5d"), ExtResource("33_87crc"), ExtResource("34_an4cr"), ExtResource("35_coavw"), ExtResource("36_rfh1n"), ExtResource("37_lfr8w"), ExtResource("38_kl6ij"), ExtResource("39_t1gl0"), ExtResource("44_w21"), ExtResource("45_w22"), ExtResource("46_w23"), ExtResource("47_w24"), ExtResource("48_w25"), ExtResource("49_w26"), ExtResource("50_w27"), ExtResource("51_w28"), ExtResource("52_w29"), ExtResource("53_w30"), ExtResource("54_w31"), ExtResource("55_w32"), ExtResource("56_w33"), ExtResource("57_w34"), ExtResource("58_w35"), ExtResource("59_w36"), ExtResource("60_w37"), ExtResource("61_w38"), ExtResource("62_w39"), ExtResource("63_w40")])

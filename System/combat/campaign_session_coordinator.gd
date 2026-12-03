@@ -24,8 +24,11 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 	if is_instance_valid(wm):
 		wm.use_population_cap_mode = true
 		wm.loop_enemy_path = bool(camp.get(&"loop_enemy_path"))
+		wm.boss_loop_path = bool(camp.get(&"boss_loop_path")) if camp.get(&"boss_loop_path") != null else true
 		wm.max_population = maxi(1, int(camp.get(&"max_population")))
 		wm.grace_seconds = maxf(0.5, float(camp.get(&"grace_seconds")))
+		wm.enemy_aura_chance = clampf(float(camp.get(&"enemy_aura_chance")), 0.0, 1.0) if camp.get(&"enemy_aura_chance") != null else 0.0
+		wm.enemy_aura_min_wave = maxi(1, int(camp.get(&"enemy_aura_min_wave"))) if camp.get(&"enemy_aura_min_wave") != null else 2
 		wm.population_service.configure(wm.max_population, wm.grace_seconds)
 		wm.manual_waves = true
 		wm.ready_for_wave = false
@@ -44,6 +47,14 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 	var combat_context = level_node.get(&"combat_context")
 	if combat_context != null:
 		combat_context.global_stats[&"bounce_damage_retention"] = float(camp.get(&"bounce_damage_retention"))
+	var start_gold := int(camp.get(&"starting_gold")) if camp.get(&"starting_gold") != null else 0
+	if start_gold > 0 and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+		SOS.main.player_controller.set_money(SOS.main.player_controller, start_gold)
+	var base_hp := int(camp.get(&"base_life")) if camp.get(&"base_life") != null else 0
+	if base_hp > 0 and level_node.is_inside_tree():
+		var base_node := level_node.get_tree().get_first_node_in_group("base")
+		if is_instance_valid(base_node):
+			base_node.set(&"life", base_hp)
 	register_campaign_towers_on_builder(level_node.get(&"builder"), campaign_id)
 	_opening_withdrawn_count = 0
 	var lc: Variant = SOS.main.level_controller if is_instance_valid(SOS.main) else null

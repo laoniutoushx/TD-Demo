@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/omnislash_ability.tres" id="2_ab"]
+
+[resource]
+script = ExtResource("1_meta")
+code = "omnislash"
+title = "剑圣·无敌斩"
+desc = "化作剑影在敌人间瞬移连续斩击 6~12 次（随攻速提升），每次造成可暴击的物理伤害，斩击结束后精准归位。"
+icon_path = "res://Asserts/Images/icon/skill/storm_hammer.png"
+cooldown = 18.0
+mana_cost = 35.0
+damage_range = 8.5
+match_range = 8.5
+range = 14.0
+release_distance = 14.0
+can_crit = true
+can_spell_crit = false
+damage_category = 1
+disable_check = 1
+release_type = 1
+target_type = 34
+effect_type = 1
+ability_definition = ExtResource("2_ab")

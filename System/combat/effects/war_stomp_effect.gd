@@ -7,6 +7,7 @@ const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 @export var total_duration: float = 1.60
 @export var radius: float = 9.5
 @export var damage_amount: float = 220.0
+@export var attack_multiplier: float = 0.0
 @export var stun_duration: float = 2.0
 @export var stun_buff: BuffDefinition = null
 
@@ -94,9 +95,12 @@ class _WarStompRuntime extends EffectRuntime:
 				continue
 			var pos: Vector3 = enemy.global_position
 			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
-				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, _def.damage_amount, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
+				var atk_val := float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
+				var total_dmg := _def.damage_amount + atk_val * _def.attack_multiplier
+				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
+				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dctx, _source)
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and enemy.is_alive():
 					if _def.stun_buff != null and buff_svc != null:

@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"armor_amount"
+op = 0
+value = 60.0
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+attribute = &"damage_taken_mult"
+op = 2
+value = 0.32
+
+[sub_resource type="Resource" id="Resource_m2"]
+script = ExtResource("2_mod")
+attribute = &"crit_damage_reduction"
+op = 0
+value = 0.6
+
+[sub_resource type="Resource" id="Resource_m3"]
+script = ExtResource("2_mod")
+attribute = &"max_hit_hp_ratio"
+op = 0
+value = 0.02
+
+[resource]
+script = ExtResource("1_ir")
+code = "boss_allfather_eternal_aegis"
+title = "众神之父永恒甲"
+desc = "奥丁真身战甲：护甲+60，承伤 0.32x，抗暴伤+60%，单次上限 2.0%。"
+icon_path = "res://Asserts/Images/icon/item/axe.png"
+rarity_tier = 5
+is_enemy_gear = true
+unique_modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0"), SubResource("Resource_m1"), SubResource("Resource_m2"), SubResource("Resource_m3")])

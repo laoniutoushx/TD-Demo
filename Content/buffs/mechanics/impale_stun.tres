@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"impale_stun"
+group_id = &"impale_stun"
+title = "穿刺眩晕"
+desc = "被恶魔穿刺击飞落地后陷入眩晕。"
+duration = 2.2
+stacking = 1
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+tags = Array[StringName]([&"stun", &"debuff"])

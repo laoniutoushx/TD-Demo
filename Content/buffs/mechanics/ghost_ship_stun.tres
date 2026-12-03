@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"ghost_ship_stun"
+group_id = &"ghost_ship_stun"
+title = "幽灵船撞击眩晕"
+desc = "被幽灵船猛烈撞击，陷入眩晕。"
+duration = 2.4
+stacking = 1
+controls = Array[StringName]([&"CanMove", &"CanAttack", &"CanCast"])
+tags = Array[StringName]([&"stun", &"debuff"])

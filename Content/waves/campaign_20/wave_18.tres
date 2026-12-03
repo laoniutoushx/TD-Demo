@@ -1,27 +1,32 @@
 [gd_resource type="Resource" script_class="WaveResource" format=3]
 
-[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_vtbnh"]
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_jn445"]
-[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_d7gn1"]
-[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_rnf6r"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_qll64"]
-[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_y7af3"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/shaman_spirit_talisman.tres" id="10_ref"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/swift_totem_charm.tres" id="11_ref"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/mana_shield_elite_t4.tres" id="12_ref"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/magic_immune.tres" id="13_ref"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="14_ref"]
 
-[sub_resource type="Resource" id="Resource_ojqxf"]
-script = ExtResource("4_rnf6r")
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 2400.0
+armor_shell = 4000.0
 affixes = Array[StringName]([&"armored", &"splitter"])
 clz_name = "orc_wave_18"
-model_path = ExtResource("3_d7gn1")
-title = "西方兽人军团"
+model_path = ExtResource("3_mdl")
+title = "阿斯加德神域军"
 defense_element_type = 5
 unit_move_type = 1
-armor_amount = 54.0
-magic_resistance = 0.25
-money_reward = 11
-max_health = 7500.0
-move_speed = 4.0
+armor_amount = 46.0
+magic_resistance = 0.34
+money_reward = 14
+max_health = 15000.0
+move_speed = 4.8
 turn_speed = 8.0
 anim_attack = "attack"
 anim_run = "running"
@@ -30,30 +35,35 @@ anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
 
-[sub_resource type="Resource" id="Resource_3rsyu"]
-script = ExtResource("1_vtbnh")
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_18"
-enemy_resource = SubResource("Resource_ojqxf")
-spawn_interval = 0.38
-enemy_amount = 62
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.25
+enemy_amount = 66
 
-[sub_resource type="Resource" id="Resource_j6606"]
-script = ExtResource("4_rnf6r")
+[sub_resource type="Resource" id="Resource_enemy_elite"]
+script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 3840.0
-population_weight = 2
+armor_shell = 9800.0
+population_weight = 3
+tree_damage = 3
 affixes = Array[StringName]([&"armored", &"splitter"])
-clz_name = "orc_elite_w18"
-model_path = ExtResource("3_d7gn1")
-title = "西方兽人精锐"
+clz_name = "orc_wave_elite_18"
+model_path = ExtResource("3_mdl")
+title = "阿斯加德神域军精锐"
 defense_element_type = 5
 unit_move_type = 1
-armor_amount = 79.6
-magic_resistance = 0.25
-money_reward = 33
-max_health = 16500.0
-move_speed = 4.0
+armor_amount = 50.0
+magic_resistance = 0.4
+money_reward = 48
+max_health = 39000.0
+move_speed = 4.4
 turn_speed = 8.0
+max_mana = 2800.0
+mana_recove_rate_factor = 35.0
+item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
+initial_buffs = Array[ExtResource("14_ref")]([ExtResource("12_ref"), ExtResource("13_ref")])
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
@@ -61,17 +71,17 @@ anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
 
-[sub_resource type="Resource" id="Resource_ew716"]
-script = ExtResource("1_vtbnh")
-enemy_res_name = "orc_elite_w18"
-enemy_resource = SubResource("Resource_j6606")
+[sub_resource type="Resource" id="Resource_spawner_elite"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_elite_18"
+enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 1.2
-enemy_amount = 6
+spawn_interval = 0.75
+enemy_amount = 7
 
 [resource]
-script = ExtResource("6_y7af3")
+script = ExtResource("6_wav")
 start_delay = 2.0
 next_wave_delay = 4.0
 level_code = "campaign_w18"
-enemy_spawner_resource = Array[ExtResource("1_vtbnh")]([SubResource("Resource_3rsyu"), SubResource("Resource_ew716")])
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm"), SubResource("Resource_spawner_elite")])

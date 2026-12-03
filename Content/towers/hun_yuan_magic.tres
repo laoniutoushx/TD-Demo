@@ -8,6 +8,10 @@
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="6_soh80"]
 [ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunder_chain.tres" id="7_826im"]
 [ext_resource type="Resource" path="res://System/skill_system/resources/damage/fire_rain.tres" id="8_umfea"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/multicast.tres" id="9_multi"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_arcane_bolt_def.tres" id="50_num"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_arcane_bolt.tres" id="51_num"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/psi_blades.tres" id="52_num"]
 
 [sub_resource type="Resource" id="Resource_yu8wp"]
 script = ExtResource("3_0nyr1")
@@ -67,27 +71,40 @@ unlocked_by_default = false
 stage_names = Array[String](["凡器·幻法台", "灵宝·三才法坛", "仙器·混元幻法台", "神器·太初万象坛"])
 can_branch_element_at_star2 = true
 magic_forms = Array[Resource]([SubResource("Resource_j11a2"), SubResource("Resource_f607t"), SubResource("Resource_flmcc")])
+splash_radius = 2.5
+strength_range = Vector2(4, 7)
+growth_rate_ranges = {
+"agi": Vector2(1.5, 2.1),
+"con": Vector2(1.2, 1.6),
+"spi": Vector2(2.5, 3.4),
+"str": Vector2(0.9, 1.3)
+}
+attack_orb = ExtResource("50_num")
 clz_name = "hun_yuan_magic"
 model_path = ExtResource("4_s2lqy")
 title = "混元幻法台"
 icon_path = "res://Asserts/Images/icon/turret/fox_mega.png"
 attack_element_type = 6
-money_cost = 95.0
+money_cost = 100.0
 max_health = 300.0
-max_mana = 120.0
+max_mana = 180.0
 turn_speed = 10.0
-attack_speed = 1.05
-attack_range = 18.0
-bounce_times = 3
-attack_value = 32.0
-agility_range = Vector2(9, 14)
-spirit_range = Vector2(11, 16)
-constitution_range = Vector2(4, 8)
-mana_recove_rate_factor = 2.0
+attack_speed = 0.83
+attack_range = 16.0
+bounce_times = 2
+attack_value = 44.0
+attack_value_min = 36.0
+attack_value_max = 52.0
+spell_crit_chance = 0.14
+spell_crit_multiplier = 1.75
+agility_range = Vector2(10, 15)
+spirit_range = Vector2(14, 20)
+constitution_range = Vector2(6, 10)
+mana_recove_rate_factor = 16.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("6_soh80")]([ExtResource("7_826im"), ExtResource("8_umfea")])
+skill_metas = Array[ExtResource("6_soh80")]([ExtResource("7_826im"), ExtResource("8_umfea"), ExtResource("9_multi"), ExtResource("51_num"), ExtResource("52_num")])

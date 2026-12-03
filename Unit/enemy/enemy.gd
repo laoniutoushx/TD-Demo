@@ -24,6 +24,7 @@ var _boss_shield_timer: float = 0.0
 var _boss_shield_expiry_timer: float = 0.0
 var _boss_jam_timer: float = 0.0
 var _boss_enraged_flag: bool = false
+var _boss_half_hp_triggered: bool = false
 var _mover: PathCorridorMoverScript = PathCorridorMoverScript.new()
 var _stun_anim_handle: Dictionary = {}
 
@@ -86,6 +87,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not is_alive():
 		return
+	super._process(delta)
 	process_affix_regen(delta)
 	process_pantheon_debuffs(delta)
 	process_boss_mechanics(delta)
@@ -188,6 +190,20 @@ func _has_active_burn() -> bool:
 	return false
 
 
+func _can_regen_health() -> bool:
+	if has_meta(&"regen_dispelled") and bool(get_meta(&"regen_dispelled")):
+		return false
+	var blocks := burn_blocks_regen
+	if not blocks:
+		var bctx := _get_combat_context()
+		if bctx != null:
+			var gstats: Dictionary = bctx.get(&"global_stats")
+			blocks = float(gstats.get(&"burn_blocks_regen", 0.0)) > 0.0
+	if blocks and _has_active_burn():
+		return false
+	return true
+
+
 func process_affix_regen(delta: float) -> void:
 	if not is_alive() or clazz == null:
 		return
@@ -213,6 +229,15 @@ func process_boss_mechanics(delta: float) -> void:
 	if not er.is_boss:
 		return
 	_boss_alive_time += delta
+	if not _boss_half_hp_triggered and max_health > 0.0 and health <= max_health * 0.50:
+		_boss_half_hp_triggered = true
+		if er.half_hp_shield_ratio > 0.0:
+			shield_remaining = maxf(shield_remaining, max_health * er.half_hp_shield_ratio)
+		if er.half_hp_buff != null:
+			var bctx := _get_combat_context()
+			var bs: BuffService = bctx.call(&"resolve_buff_service") as BuffService if (bctx != null and bctx.has_method(&"resolve_buff_service")) else (SystemUtil.buff_system.buff_service if is_instance_valid(SystemUtil.buff_system) else null)
+			if bs != null:
+				bs.acquire(er.half_hp_buff, self, self)
 	if not _boss_enraged_flag and er.enrage_seconds > 0.0 and _boss_alive_time >= er.enrage_seconds:
 		_boss_enraged_flag = true
 		boss_enraged.emit(self)

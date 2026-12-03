@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="AttackOrbDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/attack_orb_definition.gd" id="1_orb"]
+[ext_resource type="Resource" path="res://Content/buffs/frostbite_shatter.tres" id="2_buff"]
+
+[resource]
+script = ExtResource("1_orb")
+orb_id = &"orb_frost_arrows"
+title = "玄冥·霜冻冰箭"
+desc = "每次攻击消耗 6 点法力，附加 25% 攻击力水系魔法伤害并施加极寒减速。"
+priority = 10
+mana_cost = 6.0
+bonus_atk_ratio = 0.25
+bonus_current_mana_ratio = 0.0
+damage_category_override = 2
+attack_element_override = 3
+extra_damage_as_secondary = true
+on_hit_buff = ExtResource("2_buff")
+target_mana_burn = 0.0
+target_max_mana_burn_ratio = 0.0
+projectile_tint = Color(0.35, 0.85, 1, 1)

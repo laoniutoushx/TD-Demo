@@ -18,7 +18,7 @@ max_targets = 1
 
 [sub_resource type="Resource" id="Resource_4kgsa"]
 script = ExtResource("8_66t2k")
-damage_multiplier = 0.0
+damage_multiplier = 0.25
 flat_bonus = 18.0
 apply_source_modifiers = false
 

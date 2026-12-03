@@ -47,19 +47,19 @@ trigger_rules = Array[ExtResource("4_rvqin")]([SubResource("Resource_h1a7w")])
 script = ExtResource("3_ltppn")
 attribute = &"damage_dealt_mult"
 op = 0
-value = 0.2
+value = 0.45
 
 [sub_resource type="Resource" id="Resource_668n6"]
 script = ExtResource("3_ltppn")
 attribute = &"attack_rate"
 op = 1
-value = 0.5
+value = 0.65
 
 [sub_resource type="Resource" id="Resource_g15em"]
 script = ExtResource("3_ltppn")
 attribute = &"crit_chance"
 op = 0
-value = 0.1
+value = 0.15
 
 [resource]
 script = ExtResource("9_b7d41")

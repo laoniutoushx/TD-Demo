@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="1_ab"]
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="2_ph"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/acquire_buff_effect.gd" id="4_acq"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/mana_shield_buff.tres" id="5_buff"]
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("4_acq")
+buff_definition = ExtResource("5_buff")
+persist_after_phase = true
+apply_to_source = true
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("2_ph")
+phase_id = &"cast"
+on_enter = Array[ExtResource("3_ed")]([SubResource("Resource_eff")])
+max_duration = 0.05
+timeout_target = &"end"
+
+[resource]
+script = ExtResource("1_ab")
+ability_id = &"mana_shield"
+phases = Array[ExtResource("2_ph")]([SubResource("Resource_phase")])
+entry_phase = &"cast"

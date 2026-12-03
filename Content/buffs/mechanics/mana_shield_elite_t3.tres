@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_pres"]
+[ext_resource type="PackedScene" path="res://Content/vfx/mana_shield_aura.tscn" id="3_vfx"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("2_pres")
+cue_id = &"mana_shield_elite_t3.aura"
+vfx = ExtResource("3_vfx")
+end_mode = 0
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"mana_shield_elite_t3"
+group_id = &"mana_shield"
+title = "秘法魔盾"
+desc = "以魔法抵御伤害（每 1 点魔法抵消 2.2 点伤害）。"
+lifetime_mode = 2
+duration = 0.0
+controls = Array[StringName]([])
+tags = Array[StringName]([&"mana_shield", &"buff"])
+cues = Array[Resource]([SubResource("Resource_cue")])
+mana_shield_absorb_ratio = 0.7
+mana_shield_mana_cost = 1.0
+mana_shield_damage_blocked = 2.2

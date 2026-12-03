@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/physical_immune_disk_ability.tres" id="2_ab"]
+
+[resource]
+script = ExtResource("1_sm")
+code = "physical_immune_disk"
+title = "盘子·永恒之盘"
+desc = "开启后在 4 秒内无视所有物理伤害，免疫物理普攻与物理技能。"
+icon_path = "force_field"
+auto_release = true
+cooldown = 22.0
+mana_cost = 20.0
+disable_check = 1
+release_type = 2
+target_type = 8
+effect_type = 8
+ability_definition = ExtResource("2_ab")

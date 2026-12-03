@@ -16,23 +16,35 @@ max_instance_count = 1
 unlocked_by_default = false
 stage_names = Array[String](["凡器·魂坛", "灵宝·幽冥巫塔", "仙器·九幽祭坛", "神器·轮回巫妖塔"])
 can_branch_element_at_star2 = true
+splash_radius = 3.2
+constitution_range = Vector2(9, 14)
+growth_rate_ranges = {
+"agi": Vector2(1.2, 1.7),
+"con": Vector2(1.5, 2.1),
+"spi": Vector2(2.6, 3.5),
+"str": Vector2(0.9, 1.3)
+}
 clz_name = "you_ming_lich"
 model_path = ExtResource("2_tv7qv")
 title = "幽冥巫妖塔"
 icon_path = "res://Asserts/Images/icon/turret/queen.png"
 attack_element_type = 3
-money_cost = 110.0
+money_cost = 115.0
 max_health = 300.0
-max_mana = 120.0
+max_mana = 180.0
 turn_speed = 10.0
-attack_speed = 1.1
-attack_range = 18.0
+attack_speed = 0.95
+attack_range = 16.0
 bounce_times = 2
-attack_value = 20.0
-strength_range = Vector2(4, 7)
-agility_range = Vector2(6, 10)
-spirit_range = Vector2(14, 20)
-mana_recove_rate_factor = 2.0
+attack_value = 50.0
+attack_value_min = 42.0
+attack_value_max = 58.0
+spell_crit_chance = 0.18
+spell_crit_multiplier = 1.9
+strength_range = Vector2(5, 8)
+agility_range = Vector2(7, 11)
+spirit_range = Vector2(16, 22)
+mana_recove_rate_factor = 16.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"

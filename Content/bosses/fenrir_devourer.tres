@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/wolf.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_er"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_sm"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/fenrir_bloodfang_hide.tres" id="10_eg"]
+[ext_resource type="Resource" path="res://Content/buffs/boss/boss_fenrir_bloodmoon.tres" id="11_hb"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="99_bd"]
+
+[resource]
+script = ExtResource("3_er")
+use_layered_defense = true
+population_weight = 8
+is_boss = true
+summon_interval = 12.0
+summon_count = 5
+shield_interval = 16.0
+jam_interval = 15.0
+jam_count = 2
+clz_name = "fenrir_devourer"
+model_path = ExtResource("2_mdl")
+title = "噬界魔狼·芬里尔"
+defense_element_type = 4
+unit_move_type = 1
+move_speed = 3.5
+turn_speed = 8.0
+anim_attack = ""
+anim_run = "Walk"
+anim_walk = "Walk"
+anim_idle = "Idle"
+anim_death = "Death"
+anim_release = ""
+max_health = 920000.0
+armor_shell = 260000.0
+armor_amount = 110.0
+magic_resistance = 0.42
+enrage_seconds = 95.0
+money_reward = 140
+item_metas = Array[ExtResource("1_ir")]([ExtResource("10_eg")])
+half_hp_buff = ExtResource("11_hb")
+half_hp_shield_ratio = 0.1

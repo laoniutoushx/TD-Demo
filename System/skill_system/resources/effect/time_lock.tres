@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_meta"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_bundle"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="3_rule"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="4_eff"]
+[ext_resource type="Script" path="res://System/combat/effects/time_lock_effect.gd" id="5_tl"]
+[ext_resource type="Resource" path="res://Content/buffs/time_lock_stun.tres" id="6_stun"]
+
+[sub_resource type="Resource" id="Resource_tl_eff"]
+script = ExtResource("5_tl")
+proc_chance = 0.24
+strike_delay = 0.16
+phantom_lifetime = 0.45
+bonus_attack_ratio = 1.0
+flat_bonus = 35.0
+stun_buff = ExtResource("6_stun")
+
+[sub_resource type="Resource" id="Resource_tl_rule"]
+script = ExtResource("3_rule")
+rule_id = &"time_lock_on_hit"
+event_name = &"on_primary_hit"
+scope = 0
+ignore_secondary_events = true
+effects = Array[ExtResource("4_eff")]([SubResource("Resource_tl_eff")])
+
+[sub_resource type="Resource" id="Resource_tl_bundle"]
+script = ExtResource("2_bundle")
+bundle_id = &"time_lock_bundle"
+trigger_rules = Array[ExtResource("3_rule")]([SubResource("Resource_tl_rule")])
+
+[resource]
+script = ExtResource("1_meta")
+code = "time_lock"
+title = "虚空·时间锁定"
+desc = "被动：普攻命中时有 24% 概率召唤虚空时间幻影对目标追加一次可暴击的物理打击，并击晕 0.75 秒。"
+icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
+cooldown = 0.0
+mana_cost = 0.0
+probability = 0.24
+release_type = 32
+target_type = 34
+effect_type = 17
+modifier_bundle = SubResource("Resource_tl_bundle")

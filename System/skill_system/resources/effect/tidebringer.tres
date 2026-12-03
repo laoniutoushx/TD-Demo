@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="SkillMetaResource" format=3]
+
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="1_sm"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_mb"]
+[ext_resource type="Script" path="res://System/combat/trigger_rule_definition.gd" id="3_tr"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="4_ed"]
+[ext_resource type="Script" path="res://System/combat/effects/fan_cleave_effect.gd" id="5_eff"]
+[ext_resource type="PackedScene" path="res://Content/vfx/fan_cleave_slash.tscn" id="6_vfx"]
+
+[sub_resource type="Resource" id="Resource_eff"]
+script = ExtResource("5_eff")
+radius = 10.0
+cone_angle_deg = 105.0
+anchor_mode = 0
+exclude_primary = true
+primary_bonus_atk_ratio = 0.85
+cleave_damage_ratio = 1.15
+damage_category = 1
+slash_vfx = ExtResource("6_vfx")
+
+[sub_resource type="Resource" id="Resource_rule"]
+script = ExtResource("3_tr")
+rule_id = &"tidebringer"
+event_name = &"on_primary_hit"
+match_owner_role = 1
+cooldown = 5.0
+effects = Array[ExtResource("4_ed")]([SubResource("Resource_eff")])
+
+[sub_resource type="Resource" id="Resource_bundle"]
+script = ExtResource("2_mb")
+bundle_id = &"tidebringer"
+trigger_rules = Array[ExtResource("3_tr")]([SubResource("Resource_rule")])
+
+[resource]
+script = ExtResource("1_sm")
+code = "tidebringer"
+title = "水刀·潮汐使者"
+desc = "每 5 秒使下一次攻击爆发强力水刀，对主目标追加 85% 攻击伤害并对前方 10 米 105° 扇形敌人造成 115% 溅射伤害。"
+icon_path = "ice_storm"
+release_type = 32
+target_type = 32
+effect_type = 1
+modifier_bundle = SubResource("Resource_bundle")

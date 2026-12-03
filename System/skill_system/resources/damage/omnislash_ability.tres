@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="AbilityDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/phase_definition.gd" id="1_phase"]
+[ext_resource type="Script" path="res://System/combat/presentation_definition.gd" id="2_cue"]
+[ext_resource type="Script" path="res://System/combat/effect_definition.gd" id="3_eff"]
+[ext_resource type="Script" path="res://System/combat/effects/omnislash_effect.gd" id="4_omni"]
+[ext_resource type="Resource" path="res://Content/buffs/omnislash_invuln.tres" id="5_invuln"]
+[ext_resource type="Script" path="res://System/combat/ability_definition.gd" id="6_ab"]
+
+[sub_resource type="Resource" id="Resource_cue"]
+script = ExtResource("2_cue")
+cue_id = &"omnislash.cast"
+anim_semantic = &"cast"
+
+[sub_resource type="Resource" id="Resource_omni"]
+script = ExtResource("4_omni")
+base_slashes = 6
+max_slashes = 12
+base_interval = 0.24
+bounce_radius = 8.5
+damage_multiplier = 1.25
+flat_bonus = 55.0
+afterimage_lifetime = 0.24
+invuln_buff = ExtResource("5_invuln")
+
+[sub_resource type="Resource" id="Resource_phase"]
+script = ExtResource("1_phase")
+phase_id = &"active"
+on_enter = Array[ExtResource("3_eff")]([SubResource("Resource_omni")])
+max_duration = 0.1
+timeout_target = &"end"
+cues = Array[ExtResource("2_cue")]([SubResource("Resource_cue")])
+
+[resource]
+script = ExtResource("6_ab")
+ability_id = &"omnislash"
+phases = Array[ExtResource("1_phase")]([SubResource("Resource_phase")])
+entry_phase = &"active"

@@ -161,13 +161,15 @@ const MAX_ITEM_SLOTS: int = 3
 
 
 func get_max_slots_for_unit(source: BaseUnit) -> int:
+	if is_instance_valid(source) and source.get(&"is_illusion") == true:
+		return 0
 	if is_instance_valid(source) and source.get(&"runtime") != null:
 		return clampi(int(source.runtime.equip_slots_unlocked), 0, MAX_ITEM_SLOTS)
 	return MAX_ITEM_SLOTS
 
 
 func can_grant_item(source: BaseUnit, item_res: ItemResource) -> bool:
-	if not is_instance_valid(source) or item_res == null:
+	if not is_instance_valid(source) or item_res == null or source.get(&"is_illusion") == true:
 		return false
 	if not source.is_alive() or source.player_group != 0:
 		return false
@@ -223,7 +225,7 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
-		elif item_meta_res.modifier_bundle == null and item_meta_res.random_affixes.is_empty() and not item_meta_res.is_growth_equip:
+		elif item_meta_res.modifier_bundle == null and item_meta_res.random_affixes.is_empty() and not item_meta_res.is_growth_equip and item_meta_res.unique_modifiers.is_empty() and item_meta_res.attack_orb == null:
 			printerr("ERROR: item script not define")
 
 		# 初始化 item chest
@@ -306,6 +308,8 @@ func _apply_bundle_effects(item: Item, unit: BaseUnit) -> void:
 			item._bundle_scope = level.combat_context.apply_bundle(item.item_res.modifier_bundle, unit, "item:%s" % item.id)
 	if item.item_res.guaranteed_crit_interval > 0 and unit.get(&"runtime") != null:
 		unit.runtime.register_guaranteed_crit_interval(item.id, item.item_res.guaranteed_crit_interval)
+	if item.item_res.attack_orb != null and unit.get(&"runtime") != null:
+		unit.runtime.register_attack_orb("item:%s" % item.id, item.item_res.attack_orb, true)
 	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
 	if attr_svc != null:
 		sync_item_affix_leases(item, unit, attr_svc)
@@ -317,7 +321,7 @@ func sync_item_affix_leases(item: Item, unit: BaseUnit, attr_svc: AttributeServi
 	_release_affix_leases(item, attr_svc)
 	var lvl_mult := 1.0 + 0.10 * float(item.refine_level)
 	if item.is_growth_equip and item.equip_level > 1:
-		lvl_mult += 0.14 * float(item.equip_level - 1)
+		lvl_mult += 0.06 * float(item.equip_level - 1)
 	for attr_key in item.random_affixes.keys():
 		var attr_name := StringName(str(attr_key))
 		var val: float = float(item.random_affixes[attr_key]) * lvl_mult
@@ -353,23 +357,59 @@ func roll_roguelike_drop(killed_enemy: BaseUnit, combat_ctx = null) -> Array[Ite
 	var pop_w: Variant = clz.get(&"population_weight")
 	var is_elite: bool = (not is_boss) and pop_w != null and int(pop_w) >= 2
 	var drop_mult := 1.0 + (float(combat_ctx.global_stats.get(&"drop_rate_mult", 0.0)) if combat_ctx != null else 0.0)
+	var wave_idx := int(combat_ctx.current_wave_index) if combat_ctx != null else 1
 	if is_boss:
-		var cnt := 2 if _drop_rng.randf() < 0.25 else 1
-		for _i in cnt:
-			var tier := _pick_weighted_tier([0.0, 0.0, 0.0, 35.0, 48.0, 17.0])
+		var boss_tier := 3 if wave_idx <= 5 else (4 if wave_idx <= 10 else 5)
+		var main_item := ItemMergeServiceScript.generate_random_item(boss_tier, _drop_rng)
+		backpack_items.append(main_item)
+		drops.append(main_item)
+		if wave_idx >= 31:
+			var bonus_item := ItemMergeServiceScript.generate_random_item(5, _drop_rng)
+			backpack_items.append(bonus_item)
+			drops.append(bonus_item)
+		elif wave_idx >= 21:
+			if _drop_rng.randf() < 0.65:
+				var bonus_tier := 5 if _drop_rng.randf() < 0.50 else 4
+				var bonus_item := ItemMergeServiceScript.generate_random_item(bonus_tier, _drop_rng)
+				backpack_items.append(bonus_item)
+				drops.append(bonus_item)
+		elif wave_idx >= 10 and _drop_rng.randf() < (0.40 if wave_idx <= 10 else 0.35):
+			var bonus_tier := 5 if wave_idx <= 10 else 4
+			var bonus_item := ItemMergeServiceScript.generate_random_item(bonus_tier, _drop_rng)
+			backpack_items.append(bonus_item)
+			drops.append(bonus_item)
+	elif is_elite:
+		var elite_base_rate := 0.75 if wave_idx >= 31 else (0.65 if wave_idx >= 21 else 0.55)
+		if _drop_rng.randf() < clampf(elite_base_rate * drop_mult, 0.0, 0.95):
+			var e_weights: Array[float] = [0.0, 0.0, 70.0, 30.0, 0.0, 0.0]
+			if wave_idx >= 31:
+				e_weights = [0.0, 0.0, 0.0, 0.0, 25.0, 75.0]
+			elif wave_idx >= 21:
+				e_weights = [0.0, 0.0, 0.0, 0.0, 45.0, 55.0]
+			elif wave_idx >= 11:
+				e_weights = [0.0, 0.0, 0.0, 70.0, 30.0, 0.0]
+			elif wave_idx >= 6:
+				e_weights = [0.0, 0.0, 30.0, 48.0, 22.0, 0.0]
+			var tier := _pick_weighted_tier(e_weights)
 			var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
 			backpack_items.append(item)
 			drops.append(item)
-	elif is_elite:
-		var tier := _pick_weighted_tier([0.0, 25.0, 45.0, 22.0, 8.0, 0.0])
-		var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
-		backpack_items.append(item)
-		drops.append(item)
 	else:
-		var rate := 0.03 * drop_mult + (0.05 if pity_misses >= 25 else 0.0)
+		var rate := 0.035 * drop_mult + (0.06 if pity_misses >= 22 else 0.0)
 		if _drop_rng.randf() < rate:
 			pity_misses = 0
-			var tier := _pick_weighted_tier([62.0, 28.0, 8.0, 2.0, 0.0, 0.0])
+			var n_weights: Array[float] = [52.0, 36.0, 12.0, 0.0, 0.0, 0.0]
+			if wave_idx >= 31:
+				n_weights = [0.0, 0.0, 0.0, 40.0, 48.0, 12.0]
+			elif wave_idx >= 21:
+				n_weights = [0.0, 0.0, 0.0, 65.0, 30.0, 5.0]
+			elif wave_idx >= 16:
+				n_weights = [0.0, 0.0, 0.0, 85.0, 15.0, 0.0]
+			elif wave_idx >= 11:
+				n_weights = [0.0, 0.0, 48.0, 40.0, 12.0, 0.0]
+			elif wave_idx >= 6:
+				n_weights = [0.0, 48.0, 38.0, 14.0, 0.0, 0.0]
+			var tier := _pick_weighted_tier(n_weights)
 			var item := ItemMergeServiceScript.generate_random_item(tier, _drop_rng)
 			backpack_items.append(item)
 			drops.append(item)

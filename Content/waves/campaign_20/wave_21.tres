@@ -1,0 +1,81 @@
+[gd_resource type="Resource" script_class="WaveResource" format=3]
+
+[ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost_skull.tscn" id="3_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
+[ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/valkyrie_anti_crit_plate.tres" id="10_ref"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/titan_obsidian_plate.tres" id="11_ref"]
+
+[sub_resource type="Resource" id="Resource_enemy_norm"]
+script = ExtResource("4_enm")
+use_layered_defense = true
+armor_shell = 8000.0
+affixes = Array[StringName]([&"armored"])
+clz_name = "orc_wave_21"
+model_path = ExtResource("3_mdl")
+title = "英灵殿炽翼军"
+defense_element_type = 1
+unit_move_type = 1
+armor_amount = 50.0
+magic_resistance = 0.38
+money_reward = 16
+max_health = 30000.0
+move_speed = 4.9
+turn_speed = 8.0
+anim_attack = ""
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
+anim_release = ""
+
+[sub_resource type="Resource" id="Resource_spawner_norm"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_21"
+enemy_resource = SubResource("Resource_enemy_norm")
+spawn_interval = 0.24
+enemy_amount = 68
+
+[sub_resource type="Resource" id="Resource_enemy_elite"]
+script = ExtResource("4_enm")
+use_layered_defense = true
+armor_shell = 21000.0
+population_weight = 3
+tree_damage = 3
+affixes = Array[StringName]([&"armored"])
+clz_name = "orc_wave_elite_21"
+model_path = ExtResource("3_mdl")
+title = "英灵殿炽翼军精锐"
+defense_element_type = 1
+unit_move_type = 1
+armor_amount = 58.0
+magic_resistance = 0.4
+money_reward = 56
+max_health = 80000.0
+move_speed = 4.5
+turn_speed = 8.0
+item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
+anim_attack = ""
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
+anim_release = ""
+
+[sub_resource type="Resource" id="Resource_spawner_elite"]
+script = ExtResource("1_spw")
+enemy_res_name = "orc_wave_elite_21"
+enemy_resource = SubResource("Resource_enemy_elite")
+spawn_start_delay = 1.5
+spawn_interval = 0.72
+enemy_amount = 8
+
+[resource]
+script = ExtResource("6_wav")
+start_delay = 2.0
+next_wave_delay = 4.0
+level_code = "campaign_w21"
+enemy_spawner_resource = Array[ExtResource("1_spw")]([SubResource("Resource_spawner_norm"), SubResource("Resource_spawner_elite")])

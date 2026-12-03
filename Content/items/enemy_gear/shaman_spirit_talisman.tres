@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"magic_resistance"
+op = 0
+value = 0.16
+
+[sub_resource type="Resource" id="Resource_m1"]
+script = ExtResource("2_mod")
+attribute = &"crit_chance_resist"
+op = 0
+value = 0.08
+
+[sub_resource type="Resource" id="Resource_m2"]
+script = ExtResource("2_mod")
+attribute = &"crit_damage_reduction"
+op = 0
+value = 0.18
+
+[sub_resource type="Resource" id="Resource_m3"]
+script = ExtResource("2_mod")
+attribute = &"percent_hp_damage_resist"
+op = 0
+value = 0.3
+[resource]
+script = ExtResource("1_ir")
+code = "enemy_shaman_spirit_talisman"
+title = "萨满灵盾符"
+desc = "精英法盾：魔抗+16%，抗暴率+8%，抗暴伤+18%，抗百分比+30%。"
+icon_path = "res://Asserts/Images/icon/item/axe.png"
+rarity_tier = 2
+is_enemy_gear = true
+unique_modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0"), SubResource("Resource_m1"), SubResource("Resource_m2"), SubResource("Resource_m3")])

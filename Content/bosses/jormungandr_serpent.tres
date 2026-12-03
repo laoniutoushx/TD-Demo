@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_ir"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/dragon.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_er"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_sm"]
+[ext_resource type="Resource" path="res://Content/items/enemy_gear/jormungandr_world_scales.tres" id="10_eg"]
+[ext_resource type="Resource" path="res://Content/buffs/mechanics/mana_shield_serpent.tres" id="11_ib"]
+[ext_resource type="Resource" path="res://Content/buffs/boss/boss_serpent_maelstrom.tres" id="12_hb"]
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="99_bd"]
+
+[resource]
+script = ExtResource("3_er")
+use_layered_defense = true
+population_weight = 9
+is_boss = true
+summon_interval = 11.5
+summon_count = 5
+shield_interval = 15.0
+jam_interval = 14.0
+jam_count = 2
+clz_name = "jormungandr_serpent"
+model_path = ExtResource("2_mdl")
+title = "尘世巨蟒·耶梦加得"
+defense_element_type = 3
+unit_move_type = 1
+move_speed = 2.8
+turn_speed = 8.0
+anim_attack = ""
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
+anim_release = ""
+max_health = 1850000.0
+armor_shell = 520000.0
+armor_amount = 124.0
+magic_resistance = 0.4
+enrage_seconds = 100.0
+money_reward = 180
+max_mana = 100000.0
+mana_recove_rate_factor = 750.0
+item_metas = Array[ExtResource("1_ir")]([ExtResource("10_eg")])
+initial_buffs = Array[ExtResource("99_bd")]([ExtResource("11_ib")])
+half_hp_buff = ExtResource("12_hb")
+half_hp_shield_ratio = 0.1

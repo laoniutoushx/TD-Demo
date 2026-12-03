@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="BuffDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/buff_definition.gd" id="1_buff"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_m0"]
+script = ExtResource("2_mod")
+attribute = &"max_health"
+op = 1
+value = 0.28
+
+[resource]
+script = ExtResource("1_buff")
+buff_id = &"enemy_aura_health_buff"
+group_id = &"enemy_aura_health"
+title = "生命光环"
+desc = "光环庇护：周围友方敌军最大生命值 +28%。"
+modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_m0")])
+lifetime_mode = 1
+duration = 0.0
+stacking = 2
+tags = Array[StringName]([&"enemy_aura", &"buff"])
