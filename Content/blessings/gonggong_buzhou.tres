@@ -45,3 +45,5 @@ desc = "已减速的目标护壳破碎时，定身 1.2 秒。"
 bundle = SubResource("Resource_2mxko")
 pantheon = &"frost"
 rarity = 3
+unique_per_run = false
+max_stacks = 3

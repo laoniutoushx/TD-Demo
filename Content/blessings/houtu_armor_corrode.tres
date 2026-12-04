@@ -53,3 +53,5 @@ desc = "攻击叠加 5 层「腐蚀破甲」（每层 -4 护甲，可打入负�
 bundle = SubResource("Resource_vuqfi")
 pantheon = &"earth"
 rarity = 1
+unique_per_run = false
+max_stacks = 4

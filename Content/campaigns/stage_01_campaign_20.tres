@@ -73,6 +73,7 @@ starting_gold = 240
 base_life = 30
 max_population = 55
 grace_seconds = 5.0
+wave_auto_interval = 0.0
 enemy_aura_chance = 0.12
 enemy_aura_min_wave = 2
 unlock_stage_ids = Array[int]([2])

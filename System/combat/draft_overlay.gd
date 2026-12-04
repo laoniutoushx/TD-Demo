@@ -86,7 +86,7 @@ func _center_in_viewport() -> void:
 	var min_sz := get_combined_minimum_size()
 	size = Vector2(
 		clampf(maxf(target_sz.x, min_sz.x), target_sz.x, vp.x - 32.0),
-		clampf(maxf(target_sz.y, min_sz.y), target_sz.y, vp.y - 32.0)
+		clampf(maxf(target_sz.y, min_sz.y), target_sz.y, minf(456.0, vp.y - 32.0))
 	)
 	position = Vector2(
 		clampf((vp.x - size.x) * 0.5, 16.0, maxf(16.0, vp.x - size.x - 16.0)),
@@ -141,7 +141,7 @@ func _rebuild_cards(offer: Array) -> void:
 	for card in offer:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.custom_minimum_size = Vector2(180.0, 220.0)
+		panel.custom_minimum_size = Vector2(180.0, 232.0)
 		panel.clip_contents = true
 		_cards_box.add_child(panel)
 
@@ -153,7 +153,7 @@ func _rebuild_cards(offer: Array) -> void:
 		panel.add_child(card_margin)
 
 		var vbox := VBoxContainer.new()
-		vbox.add_theme_constant_override("separation", 6)
+		vbox.add_theme_constant_override("separation", 4)
 		card_margin.add_child(vbox)
 
 		var badge := Label.new()
@@ -173,24 +173,51 @@ func _rebuild_cards(offer: Array) -> void:
 
 		var name_lbl := Label.new()
 		name_lbl.text = card.title if not card.title.is_empty() else String(card.card_id)
-		name_lbl.custom_minimum_size = Vector2(160.0, 24.0)
+		name_lbl.custom_minimum_size = Vector2(160.0, 22.0)
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_lbl.add_theme_font_size_override("font_size", 16)
+		name_lbl.add_theme_font_size_override("font_size", 15)
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(name_lbl)
 
+		var cur_lv: int = ctx.draft.get_card_level(card.card_id) if ctx != null else 0
+		var max_lv: int = ctx.draft.get_card_max_level(card) if ctx != null else 1
+		var level_lbl := Label.new()
+		level_lbl.name = "CardLevelLabel"
+		level_lbl.text = ctx.draft.format_card_level_badge(card) if ctx != null else "新获得 · Lv.1"
+		level_lbl.add_theme_font_size_override("font_size", 12)
+		if cur_lv > 0:
+			level_lbl.add_theme_color_override("font_color", Color(0.984, 0.749, 0.141, 1.0))
+		elif max_lv > 1:
+			level_lbl.add_theme_color_override("font_color", Color(0.29, 0.871, 0.502, 1.0))
+		else:
+			level_lbl.add_theme_color_override("font_color", Color(0.612, 0.639, 0.686, 1.0))
+		level_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		level_lbl.clip_text = true
+		vbox.add_child(level_lbl)
+
+		var diff_text: String = ctx.draft.format_card_level_diff(card) if ctx != null else ""
+		if not diff_text.is_empty():
+			var diff_lbl := Label.new()
+			diff_lbl.name = "CardDiffLabel"
+			diff_lbl.text = diff_text
+			diff_lbl.add_theme_font_size_override("font_size", 12)
+			diff_lbl.add_theme_color_override("font_color", Color(0.576, 0.773, 0.992, 1.0))
+			diff_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			diff_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vbox.add_child(diff_lbl)
+
 		var desc_lbl := Label.new()
 		desc_lbl.text = card.desc
-		desc_lbl.custom_minimum_size = Vector2(160.0, 80.0)
+		desc_lbl.custom_minimum_size = Vector2(160.0, 56.0)
 		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		desc_lbl.add_theme_font_size_override("font_size", 14)
+		desc_lbl.add_theme_font_size_override("font_size", 13)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vbox.add_child(desc_lbl)
 
 		var pick_btn := Button.new()
 		pick_btn.name = "PickCardButton"
-		pick_btn.text = "选择"
+		pick_btn.text = ("升级 (Lv.%d→%d)" % [cur_lv, mini(cur_lv + 1, max_lv)]) if cur_lv > 0 else "选择"
 		pick_btn.add_theme_font_size_override("font_size", 15)
 		pick_btn.pressed.connect(_on_pick_card.bind(card))
 		vbox.add_child(pick_btn)
@@ -230,8 +257,9 @@ func _on_pick_card(card: TacticalCardDefinition) -> void:
 			builder_unit = selected_unit
 
 	if ctx.draft.apply_card(card, ctx, target_unit, builder_unit):
+		var new_lv: int = ctx.draft.get_card_level(card.card_id)
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-			SOS.main.message_bar.set_message("已领取：%s" % card.title)
+			SOS.main.message_bar.set_message(("已升级：%s (Lv.%d)" % [card.title, new_lv]) if new_lv > 1 else ("已领取：%s (Lv.1)" % card.title))
 		close_draft()
 
 

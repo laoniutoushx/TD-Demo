@@ -17,10 +17,14 @@ func _process(delta: float) -> void:
 	self.position = viewport.get_mouse_position()
 
 
-func show_toggle() -> void:
-	if is_visible():
-		hide()
-		set_process(false)
-	else:
+func set_active(active: bool) -> void:
+	if active:
 		show()
 		set_process(true)
+	else:
+		hide()
+		set_process(false)
+
+
+func show_toggle() -> void:
+	set_active(not is_visible())

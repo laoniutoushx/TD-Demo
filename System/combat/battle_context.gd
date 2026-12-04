@@ -423,7 +423,7 @@ func install_scoped_bundle(bundle: ModifierBundle, key: String, tower_type: Stri
 		return false
 	if bundle.stat_modifiers.is_empty() and bundle.control_locks.is_empty() and bundle.trigger_rules.is_empty() and bundle.item_slot_unlock_bonus == 0 and not bundle.unlock_all_item_slots:
 		return true
-	var subscription := {"bundle": bundle, "tower_type": tower_type, "key": key, "mounts": {}}
+	var subscription := {"bundle": bundle, "tower_type": tower_type, "key": key, "mounts": {}, "rule_scope": null}
 	_scoped_bundles[key] = subscription
 	var scope := CombatTypes.LeaseScope.new()
 	for index in bundle.trigger_rules.size():
@@ -434,9 +434,28 @@ func install_scoped_bundle(bundle: ModifierBundle, key: String, tower_type: Stri
 		scoped.scope = TriggerRuleDefinition.RuleScope.GLOBAL if tower_type == &"" else TriggerRuleDefinition.RuleScope.TOWER_TYPE
 		scoped.tower_type_filter = tower_type
 		scope.track(rules.register_rule(scoped, null, "%s:%d" % [key, index]), Callable(rules, &"release"))
+	subscription["rule_scope"] = scope
 	track_persistent_scope(scope)
 	for unit in get_active_allies():
 		_mount_scoped_bundle(subscription, unit)
+	return true
+
+
+func uninstall_scoped_bundle(key: String) -> bool:
+	if not _scoped_bundles.has(key):
+		return false
+	var subscription: Dictionary = _scoped_bundles[key]
+	_scoped_bundles.erase(key)
+	var rule_scope = subscription.get("rule_scope", null)
+	if rule_scope != null:
+		if rule_scope.has_method(&"release_all"):
+			rule_scope.release_all()
+		_persistent_scopes.erase(rule_scope)
+	var mounts: Dictionary = subscription.get("mounts", {})
+	for mount_scope in mounts.values():
+		if mount_scope != null and mount_scope.has_method(&"release_all"):
+			mount_scope.release_all()
+	mounts.clear()
 	return true
 
 

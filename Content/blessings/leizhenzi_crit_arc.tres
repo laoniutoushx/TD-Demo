@@ -47,3 +47,5 @@ desc = "暴击伤害 +25%；每次暴击额外触发纯粹连锁天雷轰击周�
 bundle = SubResource("Resource_gqtt1")
 pantheon = &"thunder"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

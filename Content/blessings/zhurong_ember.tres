@@ -49,4 +49,4 @@ desc = "普攻命中附加灼烧（SKILL伤害无视物理护甲）。"
 unique_per_run = false
 bundle = SubResource("Resource_3uixb")
 pantheon = &"flame"
-max_stacks = 3
+max_stacks = 5

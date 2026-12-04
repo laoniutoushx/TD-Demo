@@ -40,7 +40,7 @@ var manual_waves := false
 var ready_for_wave := false
 var auto_start_waves := false
 var opening_wave_delay: float = 6.0
-var wave_auto_interval: float = 12.0
+var wave_auto_interval: float = 0.0
 var auto_wave_countdown: float = -1.0
 var _final_boss_spawned := false
 var final_boss_killed := false
@@ -204,7 +204,7 @@ func schedule_auto_wave(delay_sec: float) -> void:
 	if not auto_start_waves or is_game_over or cur_wave_index >= wave_resources.size():
 		return
 	ready_for_wave = true
-	auto_wave_countdown = maxf(0.05, delay_sec)
+	auto_wave_countdown = maxf(0.0, delay_sec)
 	auto_wave_countdown_updated.emit(cur_wave_index + 1, auto_wave_countdown)
 
 
@@ -221,10 +221,11 @@ func _process(delta: float) -> void:
 				SOS.main.level_controller.finish_battle(false)
 			return
 	if auto_start_waves and ready_for_wave and auto_wave_countdown >= 0.0:
-		if lvl != null and is_instance_valid(lvl.draft_overlay) and lvl.draft_overlay.visible:
+		var is_opening_gate := cur_wave_index == 0
+		if is_opening_gate and lvl != null and is_instance_valid(lvl.draft_overlay) and lvl.draft_overlay.visible:
 			return
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
-			if cur_wave_index == 0 and lvl != null and lvl.combat_context != null and lvl.combat_context.draft.card_stacks.is_empty():
+			if is_opening_gate and lvl != null and lvl.combat_context != null and lvl.combat_context.draft.card_stacks.is_empty():
 				return
 		auto_wave_countdown = maxf(0.0, auto_wave_countdown - delta)
 		auto_wave_countdown_updated.emit(cur_wave_index + 1, auto_wave_countdown)
@@ -320,10 +321,11 @@ func start_next_wave() -> bool:
 	if not manual_waves or not ready_for_wave or is_game_over:
 		return false
 	var current_level := get_parent() as Level
-	if current_level != null and is_instance_valid(current_level.draft_overlay) and current_level.draft_overlay.visible:
+	var is_opening_gate := cur_wave_index == 0
+	if is_opening_gate and current_level != null and is_instance_valid(current_level.draft_overlay) and current_level.draft_overlay.visible:
 		return false
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
-		if cur_wave_index == 0 and current_level != null and current_level.combat_context != null and current_level.combat_context.draft.card_stacks.is_empty():
+		if is_opening_gate and current_level != null and current_level.combat_context != null and current_level.combat_context.draft.card_stacks.is_empty():
 			return false
 	ready_for_wave = false
 	auto_wave_countdown = -1.0

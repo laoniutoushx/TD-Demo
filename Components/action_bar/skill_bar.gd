@@ -109,6 +109,7 @@ func _on_slot_clicked(slot: BaseSlot):
 
 	# Target
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.TARGETED, skill.release_type):
+		skill.manual_user_trigger = true
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
 			skill.change_state(Skill.SKILL_STATE.Building_Indicate)
 		else:
@@ -116,6 +117,7 @@ func _on_slot_clicked(slot: BaseSlot):
 
 	# Range 
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.CIRCLE_RANGE, skill.release_type):
+		skill.manual_user_trigger = true
 		skill.change_state(Skill.SKILL_STATE.Circle_Range_Indicate)
 
 	# Self Cast | No Target

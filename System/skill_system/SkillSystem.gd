@@ -211,6 +211,96 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 	return skill
 
 
+func upgrade_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource, target_level: int = -1) -> Skill:
+	if not is_instance_valid(source_unit) or skill_meta == null:
+		return null
+	if not source_unit.skill_map.has(skill_meta.code):
+		return grant_skill(source_unit, skill_meta)
+	var skill: Skill = source_unit.skill_map[skill_meta.code]
+	if not is_instance_valid(skill):
+		return null
+	skill.max_level = maxi(skill.max_level, 5)
+	var new_level := clampi(target_level if target_level > 0 else skill.level + 1, 1, skill.max_level)
+	var base_meta: SkillMetaResource = (skill.get_meta(&"base_skill_meta") as SkillMetaResource) if skill.has_meta(&"base_skill_meta") else null
+	if base_meta == null:
+		base_meta = skill.skill_meta_res
+		skill.set_meta(&"base_skill_meta", base_meta)
+	var scaled_meta := base_meta.duplicate(true) as SkillMetaResource
+	var extra := maxi(0, new_level - 1)
+	var mult := 1.0 + 0.35 * float(extra)
+	var cd_mult := maxf(0.55, 1.0 - 0.08 * float(extra))
+	scaled_meta.cooldown = maxf(2.0, base_meta.cooldown * cd_mult)
+	scaled_meta.value = base_meta.value * mult
+	if base_meta.wave > 0:
+		scaled_meta.wave = base_meta.wave + extra
+	if scaled_meta.ability_definition != null:
+		_scale_ability_definition(scaled_meta.ability_definition, extra, mult)
+	skill.level = new_level
+	skill.skill_meta_res = scaled_meta
+	skill.cooldown = scaled_meta.cooldown
+	skill.value = scaled_meta.value
+	skill.wave = scaled_meta.wave
+	skill.desc = "[Lv.%d] %s" % [new_level, base_meta.desc]
+	if skill.slot and is_instance_valid(skill.slot):
+		if skill.slot.has_method(&"reset_level"):
+			skill.slot.reset_level(new_level)
+		if skill.slot.has_method(&"_on_skill_level_up"):
+			skill.slot._on_skill_level_up(skill, new_level)
+	skill.skill_level_up.emit(skill, new_level)
+	if is_instance_valid(BaseSlot.action_bar) and BaseSlot.action_bar.active_unit == source_unit:
+		BaseSlot.action_bar.refresh_unit(source_unit)
+	return skill
+
+
+func _scale_ability_definition(ab_def: AbilityDefinition, extra: int, mult: float) -> void:
+	if ab_def == null or extra <= 0:
+		return
+	var dur_mult := 1.0 + 0.15 * float(extra)
+	var pull_mult := 1.0 + 0.12 * float(extra)
+	var buff_mult := 1.0 + 0.30 * float(extra)
+	var scale_buff := func(buff: BuffDefinition) -> void:
+		if buff == null:
+			return
+		for mod in buff.modifiers:
+			if mod == null:
+				continue
+			mod.value *= buff_mult
+			if mod.attribute == &"move_speed" and mod.op == CombatTypes.ModOp.MULTIPLY and mod.value < -0.65:
+				mod.value = -0.65
+		for m_eff in buff.max_stack_effects:
+			if m_eff is EffectDefinition:
+				if m_eff.get(&"flat_bonus") != null and float(m_eff.get(&"flat_bonus")) != 0.0:
+					m_eff.set(&"flat_bonus", float(m_eff.get(&"flat_bonus")) * mult)
+				if m_eff.get(&"damage_multiplier") != null and float(m_eff.get(&"damage_multiplier")) != 0.0:
+					m_eff.set(&"damage_multiplier", float(m_eff.get(&"damage_multiplier")) * mult)
+	var scale_effect: Callable
+	scale_effect = func(eff: EffectDefinition) -> void:
+		if eff == null:
+			return
+		for prop in [&"primary_damage", &"aoe_damage", &"flat_bonus", &"damage_multiplier"]:
+			if eff.get(prop) != null and float(eff.get(prop)) != 0.0:
+				eff.set(prop, float(eff.get(prop)) * mult)
+		if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0:
+			eff.set(&"duration", float(eff.get(&"duration")) * dur_mult)
+		if eff.get(&"distance_m") != null and float(eff.get(&"distance_m")) != 0.0:
+			eff.set(&"distance_m", float(eff.get(&"distance_m")) * pull_mult)
+		for b_prop in [&"ally_buff", &"on_enter_buff", &"impact_buff", &"on_hit_buff"]:
+			var b: BuffDefinition = eff.get(b_prop) as BuffDefinition
+			if b != null:
+				scale_buff.call(b)
+		if eff.get(&"periodic_effects") is Array:
+			for sub_eff in eff.get(&"periodic_effects"):
+				if sub_eff is EffectDefinition:
+					scale_effect.call(sub_eff)
+	for phase in ab_def.phases:
+		if phase == null:
+			continue
+		for eff in phase.on_enter:
+			scale_effect.call(eff)
+		for eff in phase.sustained:
+			scale_effect.call(eff)
+
+
 func grant_build_tower(builder_unit: BaseUnit, turret_res: BaseUnitResource) -> Skill:
 	if not is_instance_valid(builder_unit) or turret_res == null:
 		return null

@@ -18,7 +18,7 @@ unique_per_run = false
 bundle = SubResource("Resource_vrx7n")
 pantheon = &"frost"
 rarity = 1
-max_stacks = 2
+max_stacks = 4
 global_stat_deltas = {
 &"slow_armor_erode": 3.5
 }

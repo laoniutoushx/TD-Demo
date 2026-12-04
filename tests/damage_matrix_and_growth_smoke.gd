@@ -29,14 +29,15 @@ func _run() -> void:
 	metal_hit.attack_element_type = matrix.AttackElementType.METAL
 	metal_hit.armor_min_damage_ratio = 0.15
 	var res1 = resolver.resolve(metal_hit)
-	# 100 * 1.35 = 135; 135 - 50 = 85
-	assert(is_equal_approx(res1.health_damage, 85.0), "Expected 85.0, got %s" % res1.health_damage)
+	# 100 * 1.35 = 135; WC3 50 armor => 1/(1+0.06*50) = 0.25 => 135 * 0.25 = 33.75
+	assert(is_equal_approx(res1.health_damage, 33.75), "Expected 33.75, got %s" % res1.health_damage)
 
+	wood_target.armor_amount = 200.0
 	var heavy_armor_hit = context.new(null, wood_target, 20.0)
 	heavy_armor_hit.attack_element_type = matrix.AttackElementType.NORMAL
 	heavy_armor_hit.armor_min_damage_ratio = 0.15
 	var res2 = resolver.resolve(heavy_armor_hit)
-	# 20 * 0.90 = 18; min floor 18 * 0.15 = 2.7
+	# 20 * 0.90 = 18; WC3 200 armor => 1/13 < 0.15 floor => 18 * 0.15 = 2.7
 	assert(is_equal_approx(res2.health_damage, 2.7), "Expected 2.7, got %s" % res2.health_damage)
 
 	# 3. Verify BaseUnitResource 4-stat random roll + EXP level growth + AttributeService sync

@@ -12,3 +12,5 @@ rarity = 2
 global_stat_deltas = {
 &"origination_dual_curse_mult": 0.35
 }
+unique_per_run = false
+max_stacks = 3

@@ -50,4 +50,4 @@ desc = "为普攻附加群体减速(move_slow)。"
 unique_per_run = false
 bundle = SubResource("Resource_d6t6c")
 pantheon = &"frost"
-max_stacks = 3
+max_stacks = 5

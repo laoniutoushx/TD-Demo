@@ -75,3 +75,5 @@ desc = "攻击叠加「霜蚀碎冰」，每层减速 12%，满 4 层触发纯�
 bundle = SubResource("Resource_rn3d7")
 pantheon = &"frost"
 rarity = 1
+unique_per_run = false
+max_stacks = 4

@@ -34,3 +34,5 @@ desc = "攻击附带「瘟疫毒蚀」亡语：目标死亡时爆发纯粹范围
 bundle = SubResource("Resource_gix0y")
 pantheon = &"flame"
 rarity = 1
+unique_per_run = false
+max_stacks = 4

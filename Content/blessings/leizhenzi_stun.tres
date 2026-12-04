@@ -45,3 +45,5 @@ desc = "每座塔每逢第 6、12、18…次普攻命中，使目标短暂定身
 bundle = SubResource("Resource_ppdcm")
 pantheon = &"thunder"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

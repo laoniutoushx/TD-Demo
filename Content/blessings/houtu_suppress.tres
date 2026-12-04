@@ -20,3 +20,5 @@ rarity = 2
 global_stat_deltas = {
 &"enemy_shell_suppress_pct": 0.18
 }
+unique_per_run = false
+max_stacks = 3

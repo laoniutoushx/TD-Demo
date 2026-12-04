@@ -35,3 +35,5 @@ global_stat_deltas = {
 &"sell_refund_ratio": -0.2
 }
 is_chaos_boon = true
+unique_per_run = true
+max_stacks = 1

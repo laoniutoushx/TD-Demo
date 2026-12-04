@@ -202,6 +202,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		cancel_preview()
 		if skill_context and is_instance_valid(skill_context.skill):
 			skill_context.skill.change_state(Skill.SKILL_STATE.Idle)
+		var action_bar_ref = BaseSlot.action_bar if is_instance_valid(BaseSlot.action_bar) else (SOS.main.get(&"action_bar") if is_instance_valid(SOS.main) else null)
+		if action_bar_ref != null and action_bar_ref.has_method(&"restore_from_aiming"):
+			action_bar_ref.restore_from_aiming()
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 			SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
 		get_viewport().set_input_as_handled()
@@ -220,12 +223,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		var is_shift = event.shift_pressed
 		var confirmed_cell = preview_cell
+		var action_bar_ref = BaseSlot.action_bar if is_instance_valid(BaseSlot.action_bar) else (SOS.main.get(&"action_bar") if is_instance_valid(SOS.main) else null)
+		var bar_was_temp_hidden: bool = action_bar_ref != null and bool(action_bar_ref.get(&"_temp_hidden_by_aiming"))
 		var ok = confirm_build(confirmed_cell)
 		if ok:
 			get_viewport().set_input_as_handled()
 			# 3. Shift 连续建造队列支持
 			if is_shift and skill_context and is_instance_valid(skill_context.skill):
 				_continue_shift_build()
+				if bar_was_temp_hidden and is_instance_valid(turret) and action_bar_ref != null:
+					action_bar_ref.temp_hide_for_aiming()
 
 func _continue_shift_build() -> void:
 	var cost_reason = ""
@@ -245,7 +252,8 @@ func _continue_shift_build() -> void:
 
 func confirm_build(cell: Vector3i) -> bool:
 	var level := get_parent() as Level
-	if level != null and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
+	var is_opening_gate := level != null and level.wave_manager != null and level.wave_manager.cur_wave_index == 0
+	if is_opening_gate and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
 		return false
 	if not is_instance_valid(turret) or skill_context == null or placement_reason(cell) != "": return false
 	var reason := SOS.main.player_controller.validate_skill_cost(skill_context)
@@ -326,7 +334,8 @@ var _prototype_gear_lease: CombatTypes.Lease
 
 func toggle_prototype_gear(tower: Turret) -> bool:
 	var level := get_parent() as Level
-	if level != null and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
+	var is_opening_gate := level != null and level.wave_manager != null and level.wave_manager.cur_wave_index == 0
+	if is_opening_gate and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
 		return false
 	if not _can_manage_prototype_tower(tower):
 		return false

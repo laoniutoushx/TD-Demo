@@ -237,11 +237,15 @@ func refresh() -> void:
 						scope_str = "双神联动·" + scope_str
 					elif card.get(&"is_chaos_boon") == true:
 						scope_str = "混沌契约·" + scope_str
-					lines.append("  • [color=%s]%s[/color] ×%d [%s] — %s" % [
-						r_col, str(card.get(&"title")), cnt, scope_str, str(card.get(&"desc"))
+					var max_lv: int = bctx.draft.get_card_max_level(card) if bctx.draft.has_method(&"get_card_max_level") else 1
+					var lv_str := "Lv.%d/%d" % [cnt, max_lv]
+					if max_lv > 1 and cnt >= max_lv:
+						lv_str += " [color=#FBBF24][已满级][/color]"
+					lines.append("  • [color=%s]%s[/color] %s [%s] — %s" % [
+						r_col, str(card.get(&"title")), lv_str, scope_str, str(card.get(&"desc"))
 					])
 				else:
-					lines.append("  • %s ×%d" % [String(cid), cnt])
+					lines.append("  • %s Lv.%d" % [String(cid), cnt])
 	else:
 		lines.append("  [color=#9CA3AF]暂未获得神明祝福[/color]")
 

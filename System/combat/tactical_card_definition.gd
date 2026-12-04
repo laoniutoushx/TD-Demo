@@ -37,3 +37,4 @@ enum CardScope {
 @export var required_pantheons: Dictionary = {}
 @export var is_duo_boon: bool = false
 @export var is_chaos_boon: bool = false
+@export var level_scale_per_stack: float = 0.5

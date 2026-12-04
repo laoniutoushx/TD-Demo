@@ -30,3 +30,5 @@ global_stat_deltas = {
 &"wave_bonus_gold": 35.0
 }
 is_chaos_boon = true
+unique_per_run = true
+max_stacks = 1

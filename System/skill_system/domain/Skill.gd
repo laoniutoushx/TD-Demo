@@ -463,7 +463,24 @@ func _can_release_by_control() -> bool:
 
 # Handles everything related to changing states
 # You could also move each state's setup into a separate function if you had a lot to do.
+var manual_user_trigger: bool = false
+var _hid_action_bar_for_indicate: bool = false
+
+func _set_action_bar_aiming_hidden(hide_bar: bool) -> void:
+    var bar = BaseSlot.action_bar if is_instance_valid(BaseSlot.action_bar) else (SOS.main.get(&"action_bar") if is_instance_valid(SOS.main) else null)
+    if hide_bar:
+        if bar != null and bar.has_method(&"temp_hide_for_aiming"):
+            bar.temp_hide_for_aiming()
+            _hid_action_bar_for_indicate = true
+    else:
+        if _hid_action_bar_for_indicate:
+            _hid_action_bar_for_indicate = false
+            if bar != null and bar.has_method(&"restore_from_aiming"):
+                bar.restore_from_aiming()
+
 func change_state(new_state: SKILL_STATE) -> void:
+    var triggered_by_user := manual_user_trigger
+    manual_user_trigger = false
     if is_instance_valid(unit) and unit.get(&"is_illusion") == true and new_state != SKILL_STATE.Idle and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, release_type):
         return
 
@@ -500,7 +517,9 @@ func change_state(new_state: SKILL_STATE) -> void:
     # 从前一个状态迁移过来时，执行操作
     if (current_state == SKILL_STATE.Targeted_Indicate 
         or current_state == SKILL_STATE.Building_Indicate 
-        or current_state == SKILL_STATE.Circle_Range_Indicate):
+        or current_state == SKILL_STATE.Circle_Range_Indicate
+        or current_state == SKILL_STATE.Direction_Indicate):
+        _set_action_bar_aiming_hidden(false)
         # 单位全局技能共享状态值 -1
         unit.current_global_skill_state = 0
         # player status 变更 DEFAULT
@@ -527,7 +546,10 @@ func change_state(new_state: SKILL_STATE) -> void:
 
         if current_state == SKILL_STATE.Building_Indicate:
             # 关闭 BuildingKeyIndicator
-            SOS.main.building_key_indicator.show_toggle()
+            if SOS.main.building_key_indicator.has_method(&"set_active"):
+                SOS.main.building_key_indicator.set_active(false)
+            else:
+                SOS.main.building_key_indicator.show_toggle()
             # 销毁 turrent 
             SignalBus.building_floor_indicator_hide.emit(skill_context)
             # 如果切换到 Idle 状态，直接删除 turret（耦合代码）
@@ -539,6 +561,8 @@ func change_state(new_state: SKILL_STATE) -> void:
 
     match current_state:
         SKILL_STATE.Circle_Range_Indicate:
+            if triggered_by_user:
+                _set_action_bar_aiming_hidden(true)
             if slot and is_instance_valid(slot):
                 if slot.icon_texture and slot.icon_texture.material:
                     slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
@@ -562,6 +586,8 @@ func change_state(new_state: SKILL_STATE) -> void:
             mouse_click_check = true
 
         SKILL_STATE.Targeted_Indicate:
+            if triggered_by_user:
+                _set_action_bar_aiming_hidden(true)
             if slot and is_instance_valid(slot):
                 if slot.icon_texture and slot.icon_texture.material:
                     slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
@@ -581,6 +607,8 @@ func change_state(new_state: SKILL_STATE) -> void:
 
 
         SKILL_STATE.Building_Indicate:
+            if triggered_by_user:
+                _set_action_bar_aiming_hidden(true)
             if slot and is_instance_valid(slot):
                 if slot.icon_texture and slot.icon_texture.material:
                     slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
@@ -596,7 +624,10 @@ func change_state(new_state: SKILL_STATE) -> void:
             unit.current_global_skill_state = 1
 
             # 开启 BuildingKeyIndicator（ 左键单击/ Esc 取消）
-            SOS.main.building_key_indicator.show_toggle()
+            if SOS.main.building_key_indicator.has_method(&"set_active"):
+                SOS.main.building_key_indicator.set_active(true)
+            else:
+                SOS.main.building_key_indicator.show_toggle()
 
             # TODO 可以在此处注册 键盘 Esc 事件，取消 indicator
 
@@ -692,6 +723,7 @@ func _update_range_indicator(active: bool) -> void:
 
 
 func _exit_tree() -> void:
+    _set_action_bar_aiming_hidden(false)
     if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
         SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
         SOS.main.player_controller.hide_skill_scope()

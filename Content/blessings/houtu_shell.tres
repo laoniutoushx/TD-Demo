@@ -24,4 +24,4 @@ desc = "所有塔对护壳倍率(shell_damage_mult) +0.5。"
 unique_per_run = false
 bundle = SubResource("Resource_ci856")
 pantheon = &"earth"
-max_stacks = 3
+max_stacks = 5

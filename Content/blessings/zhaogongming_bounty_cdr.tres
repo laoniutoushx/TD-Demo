@@ -63,3 +63,5 @@ desc = "击杀敌人额外获得 3 羽灵（精英/Boss 6 羽灵），每次暴�
 bundle = SubResource("Resource_0b54v")
 pantheon = &"fate"
 rarity = 1
+unique_per_run = false
+max_stacks = 4

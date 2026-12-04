@@ -18,7 +18,7 @@ unique_per_run = false
 bundle = SubResource("Resource_pr040")
 pantheon = &"earth"
 rarity = 1
-max_stacks = 2
+max_stacks = 4
 global_stat_deltas = {
 &"jam_resist_pct": 0.35
 }

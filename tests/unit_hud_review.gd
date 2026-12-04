@@ -103,6 +103,9 @@ func run() -> void:
 	enemy.max_mana = 0.0
 	enemy.mana = 0.0
 	_ensure_level(enemy, 8)
+	if screen_hud.states.has(enemy.get_instance_id()):
+		screen_hud.states[enemy.get_instance_id()].has_taken_damage = false
+		screen_hud.states[enemy.get_instance_id()].reconcile(pc.player_group_idx, screen_hud.selected_ids.size())
 
 	await physics_frame
 	await process_frame

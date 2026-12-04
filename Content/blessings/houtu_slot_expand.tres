@@ -19,3 +19,5 @@ desc = "全局所有友方防御塔额外解锁 +1 装备栏（不超过该塔�
 bundle = SubResource("Resource_l2nyo")
 pantheon = &"earth"
 rarity = 2
+unique_per_run = true
+max_stacks = 1

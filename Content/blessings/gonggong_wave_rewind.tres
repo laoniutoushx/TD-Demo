@@ -68,3 +68,5 @@ desc = "每第 4 次攻击掀起怒涛，将非首领目标击退 2.5 米并附�
 bundle = SubResource("Resource_bfbpj")
 pantheon = &"frost"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

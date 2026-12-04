@@ -18,7 +18,7 @@ unique_per_run = false
 bundle = SubResource("Resource_j15v8")
 pantheon = &"fate"
 rarity = 1
-max_stacks = 2
+max_stacks = 4
 global_stat_deltas = {
 &"drop_rate_mult": 0.4
 }

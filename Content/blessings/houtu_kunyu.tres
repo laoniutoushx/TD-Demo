@@ -53,3 +53,5 @@ global_stat_deltas = {
 &"elite_kill_clear_jam_and_grace": 1.0,
 &"jam_resist_pct": 0.3
 }
+unique_per_run = false
+max_stacks = 3

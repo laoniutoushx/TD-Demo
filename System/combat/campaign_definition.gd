@@ -13,7 +13,7 @@ extends Resource
 @export var grace_seconds: float = 5.0
 @export var auto_start_waves: bool = true
 @export var opening_wave_delay: float = 6.0
-@export var wave_auto_interval: float = 12.0
+@export var wave_auto_interval: float = 0.0
 @export_range(0.0, 1.0) var bounce_damage_retention: float = 0.65
 @export_range(0.0, 1.0, 0.01) var enemy_aura_chance: float = 0.0
 @export var enemy_aura_min_wave: int = 2

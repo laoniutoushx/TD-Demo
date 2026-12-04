@@ -31,4 +31,4 @@ unique_per_run = false
 bundle = SubResource("Resource_b30mw")
 pantheon = &"thunder"
 rarity = 1
-max_stacks = 2
+max_stacks = 4

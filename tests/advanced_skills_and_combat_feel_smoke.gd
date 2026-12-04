@@ -167,7 +167,8 @@ func _test_damage_category_magic_res_and_spell_crit() -> void:
 	c_phys.damage_category = _dmg_ctx_cls.DamageCategory.PHYSICAL
 	c_phys.can_crit = true
 	var r_phys = _dmg_res_cls.resolve(c_phys, true, true)
-	assert(is_equal_approx(r_phys.health_damage, 60.0) and not r_phys.spell_critical and not r_phys.critical, "PHYSICAL skill armor/crit isolation failed: %.2f" % r_phys.health_damage)
+	var expected_wc3_40 := 100.0 / (1.0 + 0.06 * 40.0)
+	assert(is_equal_approx(r_phys.health_damage, expected_wc3_40) and not r_phys.spell_critical and not r_phys.critical, "PHYSICAL skill armor/crit isolation failed: %.2f" % r_phys.health_damage)
 
 	# 7. Forced crit (DamageType.CRITICAL) & guaranteed crit round preserved on layered defense
 	caster.runtime.register_guaranteed_crit_interval("test_gc", 1)
@@ -176,7 +177,7 @@ func _test_damage_category_magic_res_and_spell_crit() -> void:
 	caster.runtime.unregister_guaranteed_crit_interval("test_gc")
 	var c_fc = _dmg_ctx_cls.new(caster, target, 100.0, _dmg_ctx_cls.DamageType.CRITICAL, _dmg_ctx_cls.DamageSourceType.UNIT)
 	var r_fc = _dmg_res_cls.resolve(c_fc, true, true)
-	assert(r_fc.critical and not r_fc.spell_critical and is_equal_approx(r_fc.health_damage, 60.0), "Forced crit failed")
+	assert(r_fc.critical and not r_fc.spell_critical and is_equal_approx(r_fc.health_damage, expected_wc3_40), "Forced crit failed")
 
 	# 8. Spell Crit triggers on MAGICAL skills (including legacy mage skills!) when spell_crit_chance == 1.0
 	target.use_layered_defense = false

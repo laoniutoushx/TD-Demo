@@ -55,3 +55,5 @@ desc = "攻击附带「霹雳滞雷」：目标累计承伤达 80 点立即天�
 bundle = SubResource("Resource_7480e")
 pantheon = &"thunder"
 rarity = 1
+unique_per_run = false
+max_stacks = 4

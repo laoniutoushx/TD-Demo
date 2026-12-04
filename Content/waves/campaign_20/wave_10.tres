@@ -11,7 +11,7 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 460.0
+armor_shell = 540.0
 clz_name = "orc_wave_10"
 model_path = ExtResource("3_mdl")
 title = "霜火维京军"
@@ -20,7 +20,7 @@ unit_move_type = 1
 armor_amount = 20.0
 magic_resistance = 0.26
 money_reward = 9
-max_health = 1650.0
+max_health = 2300.0
 move_speed = 4.6
 turn_speed = 8.0
 anim_attack = "attack"

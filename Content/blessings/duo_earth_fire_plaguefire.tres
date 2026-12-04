@@ -130,3 +130,5 @@ required_pantheons = {
 &"flame": 1
 }
 is_duo_boon = true
+unique_per_run = false
+max_stacks = 3

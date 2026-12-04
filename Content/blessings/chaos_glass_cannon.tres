@@ -35,3 +35,5 @@ global_stat_deltas = {
 &"population_grace_delta": -1.5
 }
 is_chaos_boon = true
+unique_per_run = true
+max_stacks = 1

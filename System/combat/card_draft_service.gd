@@ -125,6 +125,154 @@ func _get_sos() -> Object:
 	return (loop as SceneTree).root.get_node_or_null(^"SOS") if loop is SceneTree else null
 
 
+const STAT_PREVIEW_NAMES := {
+	&"attack_value": "攻击力",
+	&"attack_rate": "攻速",
+	&"crit_chance": "暴击率",
+	&"crit_multiplier": "暴击伤害",
+	&"spell_crit_chance": "法术暴击",
+	&"spell_crit_multiplier": "法术暴伤",
+	&"bounce_times": "弹跳次数",
+	&"multi_shot_count": "多重射击",
+	&"attack_range": "射程",
+	&"mana_regen": "回蓝",
+	&"move_speed": "移速",
+	&"armor_amount": "护甲",
+	&"skill_damage_mult": "技能伤害",
+	&"damage_dealt_mult": "造成伤害",
+	&"damage_taken_mult": "易伤",
+	&"kill_count_mult": "连杀加成",
+	&"wave_bonus_gold": "每波金币",
+	&"cooldown_reduction": "冷却缩减",
+}
+
+
+func get_card_level(card_id: StringName) -> int:
+	return int(card_stacks.get(card_id, 0))
+
+
+func get_card_max_level(card: TacticalCardDefinition) -> int:
+	if card == null or card.unique_per_run:
+		return 1
+	return maxi(1, card.max_stacks)
+
+
+func get_level_multiplier(card: TacticalCardDefinition, level: int) -> float:
+	var step: float = card.level_scale_per_stack if card != null else 0.5
+	return 1.0 + float(maxi(0, level - 1)) * step
+
+
+func build_leveled_bundle(card: TacticalCardDefinition, level: int) -> ModifierBundle:
+	if card == null or card.bundle == null:
+		return null
+	if level <= 1:
+		return card.bundle
+	var b := card.bundle.duplicate(true) as ModifierBundle
+	var mult := get_level_multiplier(card, level)
+	for mod in b.stat_modifiers:
+		if mod == null:
+			continue
+		if mod.attribute in [&"bounce_times", &"multi_shot_count"]:
+			mod.value *= float(level)
+		else:
+			mod.value *= mult
+			if mod.attribute == &"move_speed" and mod.op == CombatTypes.ModOp.MULTIPLY and mod.value < -0.65:
+				mod.value = -0.65
+	var dur_mult := 1.0 + 0.2 * float(level - 1)
+	for rule in b.trigger_rules:
+		if rule == null:
+			continue
+		for eff in rule.effects:
+			if eff == null:
+				continue
+			for prop in [&"damage_multiplier", &"flat_bonus", &"primary_damage", &"aoe_damage", &"percent_max_hp", &"amount", &"gold_amount", &"armor_shred"]:
+				if eff.get(prop) != null and float(eff.get(prop)) != 0.0:
+					eff.set(prop, float(eff.get(prop)) * mult)
+			if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0:
+				eff.set(&"duration", float(eff.get(&"duration")) * dur_mult)
+			for b_prop in [&"on_hit_buff", &"buff_definition", &"impact_buff"]:
+				var buff: BuffDefinition = eff.get(b_prop) as BuffDefinition
+				if buff != null:
+					for bmod in buff.modifiers:
+						if bmod == null:
+							continue
+						bmod.value *= mult
+						if bmod.attribute == &"move_speed" and bmod.op == CombatTypes.ModOp.MULTIPLY and bmod.value < -0.65:
+							bmod.value = -0.65
+	if b.item_slot_unlock_bonus > 0:
+		b.item_slot_unlock_bonus = card.bundle.item_slot_unlock_bonus * level
+	return b
+
+
+func format_card_level_badge(card: TacticalCardDefinition) -> String:
+	if card == null:
+		return ""
+	var cur := get_card_level(card.card_id)
+	var max_lv := get_card_max_level(card)
+	if max_lv <= 1:
+		return "唯一 · Lv.1"
+	if cur <= 0:
+		return "新获得 · Lv.1 (上限 %d)" % max_lv
+	return "已拥有 · Lv.%d → Lv.%d (上限 %d)" % [cur, mini(cur + 1, max_lv), max_lv]
+
+
+func _fmt_stat_val(val: float, is_pct: bool) -> String:
+	if is_pct:
+		return "%+.0f%%" % (val * 100.0) if val != 0.0 else "0%"
+	if is_equal_approx(val, roundf(val)):
+		return "%+d" % roundi(val) if val != 0.0 else "0"
+	return "%+.1f" % val
+
+
+func format_card_level_diff(card: TacticalCardDefinition) -> String:
+	if card == null:
+		return ""
+	var cur := get_card_level(card.card_id)
+	var max_lv := get_card_max_level(card)
+	var nxt := mini(cur + 1, max_lv)
+	var parts: Array[String] = []
+	if card.card_scope == TacticalCardDefinition.CardScope.COMMAND_SKILL and card.grant_skill_meta != null:
+		var base_cd := float(card.grant_skill_meta.get(&"cooldown"))
+		var cur_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(maxi(0, cur - 1)))) if cur > 0 else base_cd
+		var nxt_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(maxi(0, nxt - 1))))
+		if cur > 0:
+			parts.append("冷却 %.1fs→%.1fs" % [cur_cd, nxt_cd])
+		var base_wave := int(card.grant_skill_meta.get(&"wave"))
+		if base_wave > 1:
+			var cur_w := (base_wave + maxi(0, cur - 1)) if cur > 0 else 0
+			var nxt_w := base_wave + maxi(0, nxt - 1)
+			parts.append("弹跳 %d→%d" % [cur_w, nxt_w])
+		else:
+			var cur_pct := roundi((1.0 + 0.35 * float(maxi(0, cur - 1))) * 100.0) if cur > 0 else 0
+			var nxt_pct := roundi((1.0 + 0.35 * float(maxi(0, nxt - 1))) * 100.0)
+			parts.append("威力 %d%%→%d%%" % [cur_pct, nxt_pct])
+	else:
+		var cur_mult := get_level_multiplier(card, cur) if cur > 0 else 0.0
+		var nxt_mult := get_level_multiplier(card, nxt)
+		if card.bundle != null:
+			for mod in card.bundle.stat_modifiers:
+				if mod == null or parts.size() >= 2:
+					continue
+				var sname: String = str(STAT_PREVIEW_NAMES.get(mod.attribute, String(mod.attribute)))
+				var is_discrete: bool = mod.attribute in [&"bounce_times", &"multi_shot_count"]
+				var is_pct: bool = (not is_discrete) and (mod.op == CombatTypes.ModOp.MULTIPLY or absf(mod.value) < 1.0)
+				var v0 := mod.value * (float(cur) if is_discrete else cur_mult)
+				var v1 := mod.value * (float(nxt) if is_discrete else nxt_mult)
+				parts.append("%s %s→%s" % [sname, _fmt_stat_val(v0, is_pct), _fmt_stat_val(v1, is_pct)])
+		for gk in card.global_stat_deltas.keys():
+			if parts.size() >= 2:
+				break
+			var delta := float(card.global_stat_deltas[gk])
+			if is_zero_approx(delta):
+				continue
+			var gname: String = str(STAT_PREVIEW_NAMES.get(StringName(str(gk)), str(gk)))
+			var is_pct := absf(delta) <= 2.0 and StringName(str(gk)) != &"wave_bonus_gold"
+			parts.append("%s %s→%s" % [gname, _fmt_stat_val(delta * cur_mult, is_pct), _fmt_stat_val(delta * nxt_mult, is_pct)])
+		if parts.is_empty() and cur > 0:
+			parts.append("等级提升：Lv.%d → Lv.%d（效果强化至 %d%%）" % [cur, nxt, roundi(nxt_mult * 100.0)])
+	return " · ".join(parts)
+
+
 func apply_card(
 	card: TacticalCardDefinition,
 	battle_ctx,
@@ -150,6 +298,8 @@ func apply_card(
 		card_applied.emit(card, null)
 		return true
 
+	var cur_level := int(card_stacks.get(card.card_id, 0))
+	var next_level := cur_level + 1
 	var ok := false
 	match card.card_scope:
 		TacticalCardDefinition.CardScope.GRANT_TOWER:
@@ -162,8 +312,11 @@ func apply_card(
 			var holder: Object = target_unit if is_instance_valid(target_unit) else builder_unit
 			if _is_valid_ally_target(holder) and card.grant_skill_meta != null:
 				var skill_sys := _get_skill_system()
-				if skill_sys != null and skill_sys.has_method(&"grant_skill"):
-					ok = skill_sys.call(&"grant_skill", holder, card.grant_skill_meta) != null
+				if skill_sys != null:
+					if cur_level > 0 and skill_sys.has_method(&"upgrade_skill"):
+						ok = skill_sys.call(&"upgrade_skill", holder, card.grant_skill_meta, next_level) != null
+					elif skill_sys.has_method(&"grant_skill"):
+						ok = skill_sys.call(&"grant_skill", holder, card.grant_skill_meta) != null
 		TacticalCardDefinition.CardScope.TARGET_UNIT:
 			if _is_valid_ally_target(target_unit) and card.bundle != null:
 				if battle_ctx.has_method(&"apply_unit_bundle"):
@@ -191,8 +344,11 @@ func apply_card(
 			var tower_type := card.affected_tower_type
 			if card.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE or tower_type != &"":
 				if card.bundle != null:
-					var stack_idx := int(card_stacks.get(card.card_id, 0))
-					ok = battle_ctx.install_scoped_bundle(card.bundle, "card:%s#%d" % [String(card.card_id), stack_idx], tower_type)
+					var bundle_key := "card:%s" % String(card.card_id)
+					if cur_level > 0 and battle_ctx.has_method(&"uninstall_scoped_bundle"):
+						battle_ctx.uninstall_scoped_bundle(bundle_key)
+					var scaled_bundle := build_leveled_bundle(card, next_level)
+					ok = battle_ctx.install_scoped_bundle(scaled_bundle, bundle_key, tower_type)
 				if not card.global_stat_deltas.is_empty() or card.reroll_bonus > 0:
 					ok = true
 		TacticalCardDefinition.CardScope.SYNERGY_BOOST:
@@ -208,15 +364,16 @@ func apply_card(
 				ok = true
 
 	if ok:
-		card_stacks[card.card_id] = int(card_stacks.get(card.card_id, 0)) + 1
-		if card.pantheon != &"":
+		card_stacks[card.card_id] = next_level
+		if card.pantheon != &"" and cur_level == 0:
 			pantheon_counts[card.pantheon] = int(pantheon_counts.get(card.pantheon, 0)) + 1
 		if card.reroll_bonus > 0:
 			rerolls_remaining += card.reroll_bonus
 		if not card.global_stat_deltas.is_empty() and battle_ctx != null:
+			var g_step := 1.0 if cur_level == 0 else card.level_scale_per_stack
 			for k in card.global_stat_deltas.keys():
 				var sk := StringName(str(k))
-				battle_ctx.global_stats[sk] = float(battle_ctx.global_stats.get(sk, 0.0)) + float(card.global_stat_deltas[k])
+				battle_ctx.global_stats[sk] = float(battle_ctx.global_stats.get(sk, 0.0)) + float(card.global_stat_deltas[k]) * g_step
 		if card.pantheon != &"" and battle_ctx != null:
 			battle_ctx.recompute_synergies()
 		if card.unique_per_run:

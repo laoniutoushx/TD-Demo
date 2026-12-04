@@ -20,3 +20,5 @@ rarity = 2
 global_stat_deltas = {
 &"merge_great_bonus": 0.25
 }
+unique_per_run = false
+max_stacks = 3

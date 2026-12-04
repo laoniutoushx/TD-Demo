@@ -330,7 +330,7 @@ class TDSimulator:
                 elif self.rng.random() < 0.25:
                     affixes = [self.rng.choice(wave_cfg["affixes"])]
             hp = float(wave_cfg["hp"]) * (3.2 if is_elite else 1.0)
-            armor = float(wave_cfg["armor"]) + (12.0 if "armored" in affixes else 0.0)
+            armor = float(wave_cfg["armor"]) + (20.0 if "armored" in affixes else 0.0)
             shell = float(wave_cfg.get("shell", 0.0)) * (2.2 if is_elite else 1.0) * shell_suppress
             shield = float(wave_cfg.get("shield", 0.0)) * (2.0 if is_elite else 1.0)
             return Monster(
@@ -365,12 +365,21 @@ class TDSimulator:
                 remaining *= 1.0 - max(0.0, min(1.0, target.magic_resistance))
             else:
                 aura_shred = sum(t.armor_shred_aura * (1.0 + 0.25 * (t.star - 1)) for t in towers if t.jammed_timer <= 0.0)
-                eff_armor = max(0.0, target.armor_amount - aura_shred)
+                eff_armor = target.armor_amount - aura_shred
                 armor_mode = self.rules["damage_formula"]["armor_mode"]
-                if armor_mode == "flat_with_floor":
+                if armor_mode == "wc3_pct":
+                    floor_ratio = float(self.rules["damage_formula"].get("armor_min_damage_ratio", 0.15))
+                    if eff_armor < 0.0:
+                        remaining *= min(1.75, 2.0 - (0.94 ** abs(eff_armor)))
+                    else:
+                        ratio = max(floor_ratio, 1.0 / (1.0 + 0.06 * eff_armor))
+                        remaining *= ratio
+                elif armor_mode == "flat_with_floor":
+                    eff_armor = max(0.0, eff_armor)
                     floor_ratio = float(self.rules["damage_formula"]["armor_min_damage_ratio"])
                     remaining = max(remaining * floor_ratio, remaining - eff_armor)
                 else:
+                    eff_armor = max(0.0, eff_armor)
                     remaining = max(0.0, remaining - eff_armor)
 
             if target.is_boss and target.enraged:
@@ -594,7 +603,7 @@ class TDSimulator:
                         c_mult = crit_m if is_crit else 1.0
                         chain_mult = 1.0 if idx == 0 else bounce_ratio
                         type_mult = self.damage_matrix.get(t.attack_type, {}).get(tgt.armor_type, 1.0)
-                        raw_dmg = atk * dealt_mult * type_mult * c_mult * chain_mult
+                        raw_dmg = atk * dealt_mult * type_mult * c_mult * chain_mult * 1.25
 
                         apply_damage_resolver(tgt, raw_dmg, is_skill=False, shell_mult=shell_mult, g_mods=g_mods, source_tower=t)
 

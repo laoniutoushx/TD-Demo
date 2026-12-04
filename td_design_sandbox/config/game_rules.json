@@ -37,7 +37,7 @@
   "wave_pick_count": 4,
   "initial_rerolls": 2,
   "damage_formula": {
-    "armor_mode": "flat_with_floor",
+    "armor_mode": "wc3_pct",
     "armor_min_damage_ratio": 0.15,
     "base_crit_mult": 1.5,
     "max_slow_pct": 0.65,

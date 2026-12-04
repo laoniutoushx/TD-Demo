@@ -84,3 +84,5 @@ desc = "攻击施加「厄运印记」；对生命低于 35% 的敌人额外造�
 bundle = SubResource("Resource_5g50i")
 pantheon = &"flame"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

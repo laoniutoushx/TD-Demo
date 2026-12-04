@@ -32,4 +32,4 @@ desc = "怪物破壳时额外获得羽灵/金币。"
 unique_per_run = false
 bundle = SubResource("Resource_6ll21")
 pantheon = &"fate"
-max_stacks = 3
+max_stacks = 5

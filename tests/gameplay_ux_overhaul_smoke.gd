@@ -69,13 +69,15 @@ func _run() -> void:
 	for _i in 10:
 		await process_frame
 	assert(wm.cur_wave_index >= 1, "Wave 1 must auto-start without clicking")
-	# Simulate Wave 1 spawner finishing while enemies are still alive
+	# Simulate Wave 1 spawner finishing while mid-battle draft is open -> seamless 0.0s Wave 2 start
+	lvl.draft_overlay.visible = true
 	if is_instance_valid(wm.cur_wave_spawner) and not wm.cur_wave_spawner.finished:
 		wm.cur_wave_spawner.finished = true
 		wm.cur_wave_spawner.spawning_finished.emit()
 	for _i in 6:
 		await process_frame
-	assert(wm.auto_wave_countdown > 0.0, "Wave 2 auto countdown must schedule after Wave 1 finishes spawning")
+	assert(wm.cur_wave_index >= 2, "Wave 2 must start seamlessly at 0.0s even while mid-battle draft_overlay is visible")
+	lvl.draft_overlay.visible = false
 
 	# ---------------------------------------------------------
 	# WP-5: Differentiated Item Slots (0~3) & Blessing Unlock

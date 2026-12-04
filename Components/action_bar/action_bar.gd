@@ -92,7 +92,23 @@ func show_toggle() -> void:
 	# toggle
 	layer.visible = !layer.visible
 
+var _temp_hidden_by_aiming: bool = false
+
+func temp_hide_for_aiming() -> void:
+	if not is_instance_valid(layer) or not layer.visible:
+		return
+	_temp_hidden_by_aiming = true
+	hidden()
+
+func restore_from_aiming() -> void:
+	if not _temp_hidden_by_aiming:
+		return
+	_temp_hidden_by_aiming = false
+	if is_instance_valid(active_unit):
+		display()
+
 func display() -> void:
+	_temp_hidden_by_aiming = false
 	layer.visible = true
 	register_active_exec(true)
 
@@ -115,6 +131,7 @@ func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 		if unit_map.size() == 0:
 			# 默认激活单位
 			active_unit = null
+			_temp_hidden_by_aiming = false
 			# skill bar clear
 			close_skill_bar()
 			close_item_bar()
@@ -145,9 +162,11 @@ func _on_unit_logic_death(id:int, unit :BaseUnit):
 	selection_bar_comp.remove_element(unit)
 	if active_unit and id == active_unit.get_instance_id():
 		active_unit = null
+		_temp_hidden_by_aiming = false
 		buff_bar_comp.clear()
 		skill_bar_comp.clear()
 		item_bar_comp.clear()
+		hidden()
 
 
 func open_selection_bar(unit_map: Dictionary):

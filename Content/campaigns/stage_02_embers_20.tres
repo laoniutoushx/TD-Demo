@@ -50,6 +50,7 @@ starting_gold = 260
 base_life = 30
 max_population = 50
 grace_seconds = 4.5
+wave_auto_interval = 0.0
 first_clear_achievement_id = "stage_2_clear"
 first_clear_achievement_title = "第二关·余烬长明"
 towers = Array[ExtResource("7_5hliq")]([ExtResource("8_tx63q"), ExtResource("9_3506v"), ExtResource("10_cxgkv"), ExtResource("11_7ia3w"), ExtResource("12_ltbyn"), ExtResource("13_bqtre"), ExtResource("14_6j4f7"), ExtResource("15_wlohr"), ExtResource("16_totu4"), ExtResource("17_565mq"), ExtResource("18_ygd6c")])

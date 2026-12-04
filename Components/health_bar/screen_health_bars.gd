@@ -67,6 +67,7 @@ class UnitHudState:
 	var in_tree: bool = true
 	var is_selected: bool = false
 	var is_hovered: bool = false
+	var has_taken_damage: bool = false
 
 	# Declaratively derived presentation state
 	var is_friendly: bool = true
@@ -96,7 +97,7 @@ class UnitHudState:
 		has_mp_bar = is_friendly or max_mana > 0.0
 		hp_ratio = clampf(health / maxf(max_health, 0.001), 0.0, 1.0)
 		mp_ratio = clampf(mana / maxf(max_mana, 0.001), 0.0, 1.0) if (has_mp_bar and max_mana > 0.0) else 0.0
-		var is_damaged := health < (max_health - 0.05) or (max_mana > 0.0 and mana < (max_mana - 0.05))
+		var is_damaged := has_taken_damage or health < (max_health - 0.05) or (max_mana > 0.0 and mana < (max_mana - 0.05))
 		visible_in_hud = alive and in_tree and (is_friendly or is_damaged or is_selected or is_hovered)
 		# 友方悬停或单选时显数；敌方显示 HUD 时即同时显示内部数值
 		show_numbers = (not is_friendly) or is_hovered or (is_selected and selected_count <= 1)
@@ -112,6 +113,7 @@ func _ready() -> void:
 
 	SignalBus.player_selected_units.connect(_on_selection)
 	SignalBus.unit_level_up.connect(_on_signalbus_unit_level_up)
+	SignalBus.unit_take_damage.connect(_on_unit_take_damage)
 	get_tree().node_added.connect(_on_tree_node_added)
 	call_deferred("_initialize_bindings")
 
@@ -183,8 +185,9 @@ func _connect_unit_events(unit: BaseUnit, id: int) -> void:
 	var on_removed := _on_unit_removed.bind(id)
 	if not unit.logical_death.is_connected(on_removed):
 		unit.logical_death.connect(on_removed)
-	if not unit.tree_exiting.is_connected(on_removed):
-		unit.tree_exiting.connect(on_removed)
+	var on_exiting := _on_unit_tree_exiting.bind(id)
+	if not unit.tree_exiting.is_connected(on_exiting):
+		unit.tree_exiting.connect(on_exiting)
 
 
 func _collect_and_hide_legacy_bars(unit: BaseUnit) -> Array:
@@ -228,10 +231,29 @@ func _on_signalbus_unit_level_up(id: int, _unit: BaseUnit, new_level: int) -> vo
 	queue_redraw()
 
 
-func _on_unit_removed(_arg = null, id: int = -1) -> void:
-	if id >= 0 and states.has(id):
-		states.erase(id)
+func _on_unit_tree_exiting(id: int) -> void:
+	_on_unit_removed(null, id)
+
+
+func _on_unit_removed(_arg = null, _arg2 = null, id: int = -1) -> void:
+	var resolved_id: int = id if id >= 0 else (_arg2 if _arg2 is int else -1)
+	if resolved_id >= 0 and states.has(resolved_id):
+		states.erase(resolved_id)
 		queue_redraw()
+
+
+func _on_unit_take_damage(target_id: int, target: BaseUnit, damage: float) -> void:
+	if damage <= 0.0 or not is_instance_valid(target):
+		return
+	if not states.has(target_id):
+		register_unit(target)
+	if not states.has(target_id):
+		return
+	var state: UnitHudState = states[target_id]
+	state.has_taken_damage = true
+	state.sync_snapshot(target)
+	state.reconcile(_ally_group, selected_ids.size())
+	queue_redraw()
 
 
 func _on_selection(selected: Dictionary, _point: Vector3, _player: int) -> void:

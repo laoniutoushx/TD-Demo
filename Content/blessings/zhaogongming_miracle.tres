@@ -21,3 +21,5 @@ global_stat_deltas = {
 &"drop_rate_mult": 0.5,
 &"kill_count_mult": 0.3
 }
+unique_per_run = false
+max_stacks = 3

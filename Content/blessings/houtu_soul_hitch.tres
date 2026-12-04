@@ -44,3 +44,5 @@ desc = "攻击施加「灵链共伤」：被连结的敌人受到伤害时，30%
 bundle = SubResource("Resource_lq1vi")
 pantheon = &"earth"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

@@ -49,3 +49,5 @@ desc = "灼烧持续时间延长且跳伤强度大幅提高。"
 bundle = SubResource("Resource_auv4t")
 pantheon = &"flame"
 rarity = 3
+unique_per_run = false
+max_stacks = 3

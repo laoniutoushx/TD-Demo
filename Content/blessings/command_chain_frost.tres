@@ -12,3 +12,5 @@ card_scope = 5
 grant_skill_meta = ExtResource("1_ygnsg")
 pantheon = &"thunder"
 rarity = 2
+unique_per_run = false
+max_stacks = 5

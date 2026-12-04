@@ -168,6 +168,9 @@ func _apply_initial_affixes() -> void:
 		move_speed *= 1.35
 		base_move_speed *= 1.35
 		evasion_chance = maxf(evasion_chance, 0.15)
+	if &"haste" in affixes:
+		move_speed *= 1.25
+		base_move_speed *= 1.25
 	if &"armored" in affixes:
 		armor_amount += 20.0
 

@@ -37,3 +37,5 @@ desc = "目标护壳破碎(on_shell_broken)时触发固定技能爆破。"
 bundle = SubResource("Resource_5qvv4")
 pantheon = &"flame"
 rarity = 2
+unique_per_run = false
+max_stacks = 3

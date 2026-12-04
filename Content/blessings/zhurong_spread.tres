@@ -63,4 +63,4 @@ unique_per_run = false
 bundle = SubResource("Resource_vgyao")
 pantheon = &"flame"
 rarity = 1
-max_stacks = 2
+max_stacks = 4

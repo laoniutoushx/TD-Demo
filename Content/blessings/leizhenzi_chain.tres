@@ -23,4 +23,4 @@ desc = "所有塔普攻弹跳次数 +1。"
 unique_per_run = false
 bundle = SubResource("Resource_kxvuv")
 pantheon = &"thunder"
-max_stacks = 3
+max_stacks = 5

@@ -118,11 +118,12 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 			var pen := clampf(float(ctx.source.get(&"armor_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"armor_pen") != null) else 0.0
 			var eff_armor := target.armor_amount * (1.0 - pen) if target.armor_amount >= 0.0 else target.armor_amount
 			if eff_armor < 0.0:
-				remaining *= 1.0 + minf(0.75, absf(eff_armor) * 0.03)
-			elif ctx.armor_min_damage_ratio > 0.0:
-				remaining = maxf(remaining * ctx.armor_min_damage_ratio, remaining - eff_armor)
+				remaining *= minf(1.75, 2.0 - pow(0.94, absf(eff_armor)))
 			else:
-				remaining = maxf(0.0, remaining - eff_armor)
+				var armor_ratio := 1.0 / (1.0 + 0.06 * eff_armor)
+				if ctx.armor_min_damage_ratio > 0.0:
+					armor_ratio = maxf(ctx.armor_min_damage_ratio, armor_ratio)
+				remaining *= armor_ratio
 		if target_modifiers and target.get(&"max_hit_hp_ratio") != null and float(target.get(&"max_hit_hp_ratio")) > 0.0 and target.max_health > 0.0:
 			remaining = minf(remaining, target.max_health * float(target.get(&"max_hit_hp_ratio")))
 		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
@@ -185,7 +186,7 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 					h_ctx.hit_role = &"hitch_echo"
 					h_ctx.proc_depth = ctx.proc_depth + 1
 					ht.call(&"receive_damage", h_ctx, false, true)
-	target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.health_damage)
+	target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.mana_shield_damage + result.health_damage)
 	_emit_resolution_events(ctx, result, target_buff_tags, target_buff_stacks)
 	return result
 
