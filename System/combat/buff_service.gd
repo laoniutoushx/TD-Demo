@@ -10,6 +10,9 @@ var attribute_service: AttributeService
 var control_service: ControlService
 var presentation_port: PresentationPort = null
 
+var _combat_time := 0.0
+var _hard_control_windows: Dictionary = {}
+
 var _next_lease_id: int = 1
 var _generations: Dictionary = {}       # lease_id -> generation
 var _leases: Dictionary = {}            # lease_id -> {target_id, group_key, source_key, generation, attr_leases, ctrl_leases, remaining, period_accum, definition, context}
@@ -30,6 +33,11 @@ func _init(attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -
 func acquire(definition: BuffDefinition, source_token: Variant, target: Object, context: Dictionary = {}) -> CombatTypes.Lease:
 	if definition == null or not is_instance_valid(target):
 		return CombatTypes.Lease.invalid(&"buff")
+	if target is Node and target.is_queued_for_deletion():
+		return CombatTypes.Lease.invalid(&"buff")
+	if definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT and typeof(source_token) == TYPE_OBJECT and is_instance_valid(source_token) and source_token is BaseUnit:
+		if not source_token.is_alive() or source_token.is_queued_for_deletion():
+			return CombatTypes.Lease.invalid(&"buff")
 	var diag := CombatCompiler.validate_buff(definition)
 	if not diag.is_ok():
 		push_error("Invalid BuffDefinition '%s': %s" % [String(definition.buff_id), str(diag.errors)])
@@ -40,6 +48,10 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		return CombatTypes.Lease.invalid(&"buff")
 
 	var target_id: int = target.get_instance_id()
+	if target is Node and target.is_in_group(&"enemy") and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
+		definition = _resisted_enemy_buff(definition, target)
+		if definition == null:
+			return CombatTypes.Lease.invalid(&"buff")
 	_ensure_target_hooks(target, target_id)
 
 	var group_key: StringName = definition.group_id if definition.group_id != &"" else definition.buff_id
@@ -249,7 +261,48 @@ func release_scope(scope: CombatTypes.LeaseScope) -> void:
 		scope.release_all()
 
 
+func _enemy_resistance(enemy_type: Object, property: StringName, tier: int) -> float:
+	var configured: Variant = enemy_type.get(property) if enemy_type != null else null
+	if configured != null and float(configured) >= 0.0:
+		return clampf(float(configured), 0.0, 0.95)
+	return [0.10, 0.25, 0.45][tier]
+
+
+func _resisted_enemy_buff(definition: BuffDefinition, enemy: Object) -> BuffDefinition:
+	var enemy_type: Variant = enemy.get(&"clazz")
+	var tier := 0
+	if enemy_type != null:
+		tier = 2 if enemy_type.get(&"is_boss") == true else int(int(enemy_type.get(&"population_weight")) >= 2)
+	if &"CanMove" in definition.controls:
+		var id := enemy.get_instance_id()
+		var cap := float([2.5, 2.0, 1.5][tier])
+		var window: float = _hard_control_windows.get(id, -1.0)
+		if control_service.is_allowed(enemy, &"CanMove") and (window < 0.0 or _combat_time < window or _combat_time >= window + [0.8, 1.0, 1.2][tier]):
+			window = _combat_time + cap
+			_hard_control_windows[id] = window
+		if _combat_time >= window:
+			return null
+		var effective := definition.duplicate() as BuffDefinition
+		effective.duration = minf(definition.duration * (1.0 - _enemy_resistance(enemy_type, &"hard_control_resist", tier)), window - _combat_time)
+		return effective
+	if definition.group_id == &"move_slow":
+		var effective := definition.duplicate() as BuffDefinition
+		effective.modifiers = []
+		for original in definition.modifiers:
+			var modifier := original.duplicate() as AttributeModifierDef
+			if modifier.attribute == &"move_speed" and modifier.op == CombatTypes.ModOp.MULTIPLY and modifier.value < 1.0:
+				modifier.value = lerpf(modifier.value, 1.0, _enemy_resistance(enemy_type, &"slow_resist", tier))
+			effective.modifiers.append(modifier)
+		return effective
+	if not definition.periodic_effects.is_empty() and (&"debuff" in definition.tags or &"curse" in definition.tags):
+		var effective := definition.duplicate() as BuffDefinition
+		effective.duration = definition.duration * (1.0 - _enemy_resistance(enemy_type, &"periodic_debuff_resist", tier))
+		return effective
+	return definition
+
+
 func advance(delta: float) -> void:
+	_combat_time += delta
 	if delta <= 0.0:
 		return
 	var expired_lids: Array[int] = []
@@ -319,10 +372,16 @@ func advance(delta: float) -> void:
 
 
 func _execute_periodic_effects(target: Object, def: BuffDefinition, entry: Dictionary) -> void:
-	_execute_effect_list(def.periodic_effects, target, def, entry)
+	var damage_scale := 1.0
+	if target is Node and target.is_in_group(&"enemy") and (&"debuff" in def.tags or &"curse" in def.tags):
+		var enemy_type: Variant = target.get(&"clazz")
+		if enemy_type != null:
+			var tier := 2 if enemy_type.get(&"is_boss") == true else int(int(enemy_type.get(&"population_weight")) >= 2)
+			damage_scale -= _enemy_resistance(enemy_type, &"periodic_debuff_resist", tier)
+	_execute_effect_list(def.periodic_effects, target, def, entry, damage_scale)
 
 
-func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, entry: Dictionary) -> void:
+func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, entry: Dictionary, damage_scale: float = 1.0) -> void:
 	if effects.is_empty() or not is_instance_valid(target):
 		return
 	var s_ref: Variant = entry.get("source_ref")
@@ -344,6 +403,7 @@ func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, 
 	if not saved_ctx.is_empty():
 		for k in saved_ctx.keys():
 			exec_ctx.source_snapshot[k] = saved_ctx[k]
+	exec_ctx.source_snapshot[&"periodic_damage_scale"] = damage_scale
 	for eff in effects:
 		if eff is EffectDefinition:
 			var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
@@ -451,7 +511,7 @@ func get_mana_shield_spec(target: Object) -> Dictionary:
 	}
 
 
-func notify_damage_taken(target: Object, dmg: float, _source: Object = null) -> void:
+func notify_damage_taken(target: Object, dmg: float) -> void:
 	if dmg <= 0.0 or not is_instance_valid(target):
 		return
 	var target_id: int = target.get_instance_id()
@@ -473,12 +533,14 @@ func notify_damage_taken(target: Object, dmg: float, _source: Object = null) -> 
 				if float(entry["accum_damage"]) >= def.damage_threshold_to_detonate:
 					to_detonate.append({"lid": lid, "def": def, "entry": entry})
 	for item in to_detonate:
+		if not is_instance_valid(target) or (target is Node and target.is_queued_for_deletion()):
+			break
 		var dlid: int = int(item["lid"])
 		var ddef: BuffDefinition = item["def"] as BuffDefinition
 		var dentry: Dictionary = item["entry"]
 		if _leases.has(dlid):
 			_remove_lease_entry(dlid)
-		_execute_effect_list(ddef.detonate_effects, target, ddef, dentry)
+			_execute_effect_list(ddef.detonate_effects, target, ddef, dentry)
 
 
 func has_active_group(target: Object, group_key: StringName) -> bool:
@@ -588,6 +650,7 @@ func get_active_buff_snapshots(target: Object) -> Array[Dictionary]:
 
 
 func clear_target(target_id: int) -> void:
+	_hard_control_windows.erase(target_id)
 	if _groups.has(target_id):
 		var group_keys: Array = _groups[target_id].keys()
 		for gkey in group_keys:
@@ -627,6 +690,7 @@ func _stop_entry_cues(entry: Dictionary, reason: StringName = &"buff_removed") -
 
 
 func clear_all() -> void:
+	_hard_control_windows.clear()
 	for entry in _leases.values():
 		_stop_entry_cues(entry, &"buff_clear")
 	for s_entry in _active_sustained:
@@ -795,6 +859,14 @@ func _register_source_hook(source_token: Variant, lid: int, definition: BuffDefi
 		var exit_cb := Callable(self, &"_on_source_tree_exiting").bind(source_id)
 		if not (source_token as Node).tree_exiting.is_connected(exit_cb):
 			(source_token as Node).tree_exiting.connect(exit_cb, CONNECT_ONE_SHOT)
+		if source_token is BaseUnit:
+			var death_cb := Callable(self, &"_on_source_logical_death").bind(source_id)
+			if not source_token.logical_death.is_connected(death_cb):
+				source_token.logical_death.connect(death_cb, CONNECT_ONE_SHOT)
+
+
+func _on_source_logical_death(_source: BaseUnit, source_id: int) -> void:
+	_on_source_tree_exiting(source_id)
 
 
 func _on_source_tree_exiting(source_id: int) -> void:

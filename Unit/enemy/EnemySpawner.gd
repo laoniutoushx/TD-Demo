@@ -3,6 +3,7 @@ class_name EnemySpawner
 
 const BakedPathDataScript = preload("res://System/movement/baked_path_data.gd")
 const DEFAULT_LANE_HALF_WIDTH := 0.8
+const ROAD_EDGE_CLEARANCE := 0.45
 
 signal enemy_spawn_finished
 
@@ -54,6 +55,8 @@ func start():
 		# generate enemy instance
 		var enemy_instance: Enemy = SystemUtil.unit_system.create_unit(enemy_resource, 1)
 		enemy_instance.wave_index = wave_index
+		if wave_index == -1 or wave_index == -2:
+			enemy_instance.set_meta(&"resource_enemy", true)
 		get_parent().register_enemy(enemy_instance, wave_index)
 		
 		# y offset
@@ -96,13 +99,21 @@ func _resolve_enemies_container(path_node: Node) -> Node:
 	return container
 
 
+static func lane_half_width(path: Node) -> float:
+	var road := path.get_node_or_null(^"../Environment/MonsterRoad")
+	if is_instance_valid(road) and road.get(&"road_width") != null:
+		return maxf(0.0, float(road.get(&"road_width")) * 0.5 - ROAD_EDGE_CLEARANCE)
+	return DEFAULT_LANE_HALF_WIDTH
+
+
 func _compute_lane_offset(spawn_idx: int, total_count: int) -> float:
 	if total_count <= 1:
 		return 0.0
 	# Low-discrepancy golden-ratio sequence spreads consecutive enemies evenly across lanes.
 	var frac := fmod(float(spawn_idx) * 0.61803398875, 1.0)
 	var jitter := randf_range(-0.12, 0.12)
-	return clampf((frac * 2.0 - 1.0) * DEFAULT_LANE_HALF_WIDTH + jitter, -DEFAULT_LANE_HALF_WIDTH, DEFAULT_LANE_HALF_WIDTH)
+	var half_width := lane_half_width(_path)
+	return clampf((frac * 2.0 - 1.0) * half_width + jitter, -half_width, half_width)
 
 
 func _on_game_over():

@@ -51,6 +51,8 @@ static var _slot_empty_item_style: StyleBox = preload("res://UI/theme/styles/slo
 
 var slot_material: ShaderMaterial
 var icon_res_container := {}
+var _building_cost_label: Label
+var _charge_label: Label
 
 var is_active: bool = false
 var is_mouse_hover: bool = false
@@ -64,6 +66,22 @@ func _ready() -> void:
 	# Decorations must not swallow _gui_input before it reaches this slot.
 	for child in find_children("*", "Control", true, false):
 		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_building_cost_label = Label.new()
+	_building_cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_building_cost_label.add_theme_font_size_override("font_size", 11)
+	_building_cost_label.add_theme_constant_override("outline_size", 4)
+	_building_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_building_cost_label)
+	_building_cost_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_building_cost_label.offset_top = -17.0
+	_building_cost_label.hide()
+	_charge_label = Label.new()
+	_charge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_charge_label.add_theme_font_size_override("font_size", 11)
+	_charge_label.add_theme_constant_override("outline_size", 4)
+	add_child(_charge_label)
+	_charge_label.position = Vector2(3, 3)
+	_charge_label.hide()
 	set_process(false)
 	add_theme_stylebox_override("panel", _get_normal_panel_style())
 	# set_process_input(false)
@@ -137,6 +155,8 @@ func _on_slot_left_clicked(slot: BaseSlot) -> void:
 			if reference.unit.current_global_skill_state == 0 and reference.current_state == reference.SKILL_STATE.Idle:
 				# print("slot clicked %s" % reference.title)
 				slot_clicked.emit(self)
+		elif slot_type == SLOT_TYPE.ITEM and reference is Item and is_instance_valid(SystemUtil.item_system):
+			SystemUtil.item_system.try_use_consumable(reference)
 
 
 # mouse right click handler
@@ -260,12 +280,19 @@ func active_callback(act: bool) -> void:
 func custome_init(ref: Variant, icon_path: String, type: SLOT_TYPE = SLOT_TYPE.DEFAULT, active: bool = true, level: int = -1 ) -> void:
 	# 引用实体对象
 	reference = ref
+	_refresh_building_cost()
+	if is_instance_valid(_charge_label):
+		_charge_label.hide()
+		if is_instance_valid(ref) and ref is Skill and ref.charge_capacity > 0:
+			set_process(true)
+			_refresh_charge_label()
 	if is_instance_valid(ref):
 		tooltip_text = str(ref.get("title")) + "\n" + str(ref.get("desc"))
 		if ref is Skill:
 			tooltip_text += "\n冷却 %.1fs · 魔法 %.0f" % [maxf(ref.cooldown, 0.0), maxf(ref.mana_cost, 0.0)]
-			if ref.skill_meta_res.building_res != null:
-				tooltip_text += "\n金币 %.0f · 木材 %.0f" % [maxf(ref.skill_meta_res.building_res.money_cost, 0.0), maxf(ref.skill_meta_res.building_res.wood_cost, 0.0)]
+			var cost_text := _building_cost_text(ref)
+			if not cost_text.is_empty():
+				tooltip_text += "\n" + cost_text
 
 	# 填充
 	# is_fill = true	
@@ -456,7 +483,19 @@ func _on_mouse_exited() -> void:
 
 
 
+func _refresh_charge_label() -> void:
+	if not is_instance_valid(reference) or not reference is Skill or reference.charge_capacity <= 0:
+		_charge_label.hide()
+		return
+	var skill := reference as Skill
+	_charge_label.text = "%d/%d" % [skill.charges_remaining, skill.charge_capacity]
+	if skill.charges_remaining < skill.charge_capacity and is_instance_valid(skill.cool_down_timer):
+		_charge_label.text += " · %.1fs" % skill.cool_down_timer.time_left
+	_charge_label.show()
+
+
 func _process(delta: float) -> void:
+	_refresh_charge_label()
 	if timer and is_instance_valid(timer):
 		progress_bar.value = timer.time_left
 		# print(timer.time_left)
@@ -479,9 +518,32 @@ func _on_skill_disabled(skill_context: SkillContext, disabled: bool):
 		call_deferred("do", !disabled)
 
 
+func _building_cost_text(skill: Skill) -> String:
+	if skill.skill_meta_res == null or not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
+		return ""
+	var building := skill.skill_meta_res.building_res
+	if building == null:
+		return ""
+	var parts := PackedStringArray()
+	if int(building.money_cost) > 0:
+		parts.append("金 %d" % int(building.money_cost))
+	if int(building.wood_cost) > 0:
+		parts.append("木 %d" % int(building.wood_cost))
+	return "  ".join(parts)
+
+
+func _refresh_building_cost() -> void:
+	if not is_instance_valid(_building_cost_label):
+		return
+	var costs := _building_cost_text(reference) if is_instance_valid(reference) and reference is Skill else ""
+	_building_cost_label.text = costs
+	_building_cost_label.visible = not costs.is_empty()
+
+
 func _on_skill_level_up(sk: Skill, new_level: int) -> void:
 	if not is_instance_valid(sk) or sk != reference:
 		return
 	reset_level(new_level)
+	_refresh_building_cost()
 	tooltip_text = "%s\n%s\n冷却 %.1fs · 魔法 %.0f" % [str(sk.title), str(sk.desc), maxf(sk.cooldown, 0.0), maxf(sk.mana_cost, 0.0)]
 

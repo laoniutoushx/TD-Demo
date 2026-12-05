@@ -319,10 +319,8 @@ func attack(turret_top) -> void:
 			return
 		current_enemy = targets[0]
 		play_attack_animation(anim_attack, attack_speed)
-		for index in mini(attack_num, targets.size()):
-			var target := targets[index]
-			(SystemUtil.damage_system as DamageSystem).action(self, target)
-			attack_unit.emit(self, target)
+		(SystemUtil.damage_system as DamageSystem).action(self, current_enemy, targets.slice(1, mini(attack_num, targets.size())))
+		attack_unit.emit(self, current_enemy)
 		return
 
 	# animation play
@@ -335,9 +333,9 @@ func attack(turret_top) -> void:
 
 	else:
 		var legacy_targets := _ranked_targets()
-		for i in range(mini(attack_num, legacy_targets.size())):
-			var target := legacy_targets[i]
-			(SystemUtil.damage_system as DamageSystem).action(self, target)
+		if not legacy_targets.is_empty():
+			var target := legacy_targets[0]
+			(SystemUtil.damage_system as DamageSystem).action(self, target, legacy_targets.slice(1, mini(attack_num, legacy_targets.size())))
 			attack_unit.emit(self, target)	# 触发攻击事件
 	pass
 

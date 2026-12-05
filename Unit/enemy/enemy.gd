@@ -91,6 +91,7 @@ func _process(delta: float) -> void:
 	process_affix_regen(delta)
 	process_pantheon_debuffs(delta)
 	process_boss_mechanics(delta)
+	_process_wave_ability(delta)
 
 
 var _crisis_slow_lease: CombatTypes.Lease = null
@@ -270,6 +271,10 @@ func set_baked_path(baked_path: BakedPathDataScript, p_lane_offset: float = 0.0)
 	_mover.set_baked_path(baked_path, p_lane_offset, is_inside_tree())
 
 
+func lane_offset() -> float:
+	return _mover.lane_offset
+
+
 func remaining_path_distance() -> float:
 	var path := _mover.get_baked_path()
 	if path == null:
@@ -300,10 +305,14 @@ func _on_path_reached_end(_ratio: float) -> void:
 		return
 	is_finish = true
 	var tree_damage := (clazz as EnemyResource).tree_damage if clazz is EnemyResource else 1
+	if has_meta(&"resource_enemy"):
+		tree_damage = 0
+		money_reward = 0
+		wood_reward = 0
 	var context := _get_combat_context()
-	if context != null and context.has_method(&"adjust_leak_damage"):
+	if tree_damage > 0 and context != null and context.has_method(&"adjust_leak_damage"):
 		tree_damage = int(context.call(&"adjust_leak_damage", tree_damage))
-	if is_instance_valid(base):
+	if is_instance_valid(base) and tree_damage > 0:
 		base.take_damage(tree_damage)
 	do_logical_death("leaked")
 	if context != null:
@@ -345,7 +354,7 @@ func _physics_process(delta: float) -> void:
 		EnemyState.STUN:
 			_mover.reset_for_idle(0.0, false)
 		EnemyState.WALKING:
-			_mover.step(delta, move_speed, true, true)
+			_mover.step(delta, maxf(move_speed, base_move_speed * 0.35), true, true)
 		EnemyState.DEAD:
 			_release_crisis_slow_lease()
 			_mover.reset_for_idle(0.0, false)
@@ -383,3 +392,67 @@ func change_state(new_state: EnemyState) -> void:
 				var affixes: Variant = clazz.get(&"affixes")
 				if affixes is Array and (&"splitter" in affixes) and not (has_meta(&"is_split_child") and bool(get_meta(&"is_split_child"))):
 					splitter_spawn_requested.emit(self, 2)
+
+var _wave_ability_timer := 1.0
+var _wave_ability_pending := false
+var _tranquility_ticks := 0
+
+func _process_wave_ability(delta: float) -> void:
+	var definition := clazz as EnemyResource
+	if definition == null:
+		return
+	var healing := &"trial_healing" in definition.tags
+	var jamming := &"trial_jam" in definition.tags or has_meta(&"wave_jammer")
+	if not healing and not jamming:
+		return
+	var context := _get_combat_context()
+	if context == null:
+		return
+	var buffs: BuffService = context.resolve_buff_service()
+	if buffs == null:
+		return
+	if not buffs.control_service.is_allowed(self, &"CanCast"):
+		if _wave_ability_pending or _tranquility_ticks > 0:
+			_wave_ability_pending = false
+			_tranquility_ticks = 0
+			_wave_ability_timer = 20.0 if healing else 14.0
+		return
+	if healing and health > max_health * 0.5 and _tranquility_ticks == 0:
+		return
+	_wave_ability_timer -= delta
+	if _wave_ability_timer > 0.0:
+		return
+	if healing:
+		if _tranquility_ticks == 0:
+			_tranquility_ticks = 3
+			_wave_ability_timer = 1.0
+			SOS.main.message_bar.set_message("%s正在引导宁静" % title)
+			return
+		for enemy in get_tree().get_nodes_in_group(&"enemy"):
+			if enemy is Enemy and enemy.is_alive() and enemy.global_position.distance_squared_to(self.get("global_position")) <= 64.0:
+				enemy.health += enemy.max_health * 0.03
+		_tranquility_ticks -= 1
+		_wave_ability_timer = 1.0 if _tranquility_ticks > 0 else 17.0
+	else:
+		if not _wave_ability_pending:
+			_wave_ability_pending = true
+			_wave_ability_timer = 0.6
+			SOS.main.message_bar.set_message("%s正在准备破阵" % title)
+			return
+		_wave_ability_pending = false
+		_wave_ability_timer = 13.4
+		var closest: Turret
+		var distance := INF
+		for ally in context.get_active_allies():
+			if ally is Turret and ally.is_alive():
+				var candidate: float = ally.global_position.distance_squared_to(self.get("global_position"))
+				if candidate < distance:
+					closest = ally
+					distance = candidate
+		if closest != null:
+			var stun := BuffDefinition.new()
+			stun.buff_id = &"wave_tower_stun"
+			stun.group_id = stun.buff_id
+			stun.duration = 1.0
+			stun.controls.assign([&"CanAttack", &"CanCast"])
+			buffs.acquire(stun, self, closest)

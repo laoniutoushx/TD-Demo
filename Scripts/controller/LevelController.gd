@@ -167,7 +167,9 @@ func finish_battle(is_win: bool) -> void:
 	_cancel_pointer_gesture("battle_finished")
 	battle_active = false
 	if is_instance_valid(get_parent().cursor_policy): get_parent().cursor_policy.sync_mode()
+	_stop_battle_events()
 	get_parent().barrage_system.reset_session()
+	get_parent().skill_system.combat_ticker.cancel_all.call_deferred(&"battle_finished")
 	var battle = level_map["level1"]
 	var player = get_parent().player_controller
 	result = {
@@ -205,6 +207,7 @@ func restart_current_level() -> void:
 	prototype_active = false
 	campaign_active = false
 	session_id += 1
+	_stop_battle_events()
 	SignalBus.game_over.emit()
 	if is_instance_valid(_settings):
 		_settings.queue_free()
@@ -243,6 +246,7 @@ func return_to_menu(next_code: String = "index") -> void:
 	prototype_active = false
 	campaign_active = false
 	session_id += 1
+	_stop_battle_events()
 	SignalBus.game_over.emit()
 	if is_instance_valid(_settings):
 		_settings.queue_free()
@@ -265,6 +269,12 @@ func return_to_menu(next_code: String = "index") -> void:
 	get_tree().paused = false
 	_transitioning = false
 	next_level(next_code)
+
+func _stop_battle_events() -> void:
+	var battle := level_map.get("level1") as Level
+	if is_instance_valid(battle) and battle.combat_context != null:
+		battle.combat_context.stop_accepting_events()
+
 
 func _on_settings_closed() -> void:
 	_settings = null

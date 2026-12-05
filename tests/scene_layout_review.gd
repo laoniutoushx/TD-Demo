@@ -84,14 +84,16 @@ func run() -> void:
 			var ground_point := grid.to_global(grid.map_to_local(cell))
 			for corner in [Vector2.ZERO,Vector2(-2.35,-2.35),Vector2(2.35,-2.35),Vector2(-2.35,2.35),Vector2(2.35,2.35)]:
 				assert(terrain.sample_ground_height(ground_point.x+corner.x,ground_point.z+corner.y) < .005)
-			assert(level.turret_manager.placement_reason(cell).is_empty() or level.turret_manager.occupied.has(cell))
+			var base_subcell: Vector3i = level.turret_manager.world_to_subcell(ground_point - Vector3(1.0, 0.0, 1.0))
+			var placement: String = level.turret_manager.placement_reason(base_subcell)
+			assert(placement.is_empty() or placement == "占地范围包含道路" or level.turret_manager.occupied.has(base_subcell))
 			var center := grid.to_global(grid.map_to_local(cell))
 			var query := PhysicsRayQueryParameters3D.create(center + Vector3.UP * 10, center - Vector3.UP, 524288)
 			assert(not level.get_world_3d().direct_space_state.intersect_ray(query).is_empty())
 		var manifest = JSON.parse_string(FileAccess.get_file_as_string("res://render_v10/layout_manifest.json"))
 		for center in manifest.removed_centers:
-			var cell := grid.local_to_map(grid.to_local(Vector3(center[0], 0, center[1])))
-			assert(not level.turret_manager.placement_reason(cell).is_empty())
+			var base_subcell: Vector3i = level.turret_manager.world_to_subcell(Vector3(center[0] - 1.0, 0.0, center[1] - 1.0))
+			assert(not level.turret_manager.placement_reason(base_subcell).is_empty())
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(directory + label + "_combat.png")
 	var samples: Array[float] = []

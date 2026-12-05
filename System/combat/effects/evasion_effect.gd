@@ -8,7 +8,7 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 class _EvasionRuntime extends EffectRuntime:
 	func start(ctx: ExecutionContext) -> void:
 		var source_unit := ctx.get_source() as BaseUnit
-		var skill := ctx.source_snapshot.get("skill") as Skill
+		var skill := ctx.get_snapshot_node("skill") as Skill
 		if not is_instance_valid(source_unit) or not source_unit.is_alive() or not is_instance_valid(skill):
 			return
 		var key: int = skill.get_instance_id()

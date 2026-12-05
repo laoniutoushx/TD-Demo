@@ -219,13 +219,13 @@ func upgrade_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource, target_
 	var skill: Skill = source_unit.skill_map[skill_meta.code]
 	if not is_instance_valid(skill):
 		return null
-	skill.max_level = maxi(skill.max_level, 5)
-	var new_level := clampi(target_level if target_level > 0 else skill.level + 1, 1, skill.max_level)
+	var max_level := maxi(skill.max_level, 5)
+	var new_level := clampi(target_level if target_level > 0 else skill.level + 1, 1, max_level)
 	var base_meta: SkillMetaResource = (skill.get_meta(&"base_skill_meta") as SkillMetaResource) if skill.has_meta(&"base_skill_meta") else null
 	if base_meta == null:
 		base_meta = skill.skill_meta_res
 		skill.set_meta(&"base_skill_meta", base_meta)
-	var scaled_meta := base_meta.duplicate(true) as SkillMetaResource
+	var scaled_meta := base_meta.duplicate_deep(Resource.DEEP_DUPLICATE_ALL) as SkillMetaResource
 	var extra := maxi(0, new_level - 1)
 	var mult := 1.0 + 0.35 * float(extra)
 	var cd_mult := maxf(0.55, 1.0 - 0.08 * float(extra))
@@ -235,6 +235,9 @@ func upgrade_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource, target_
 		scaled_meta.wave = base_meta.wave + extra
 	if scaled_meta.ability_definition != null:
 		_scale_ability_definition(scaled_meta.ability_definition, extra, mult)
+		if not can_compile_ability(scaled_meta.ability_definition):
+			return null
+	skill.max_level = max_level
 	skill.level = new_level
 	skill.skill_meta_res = scaled_meta
 	skill.cooldown = scaled_meta.cooldown
@@ -255,50 +258,52 @@ func upgrade_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource, target_
 func _scale_ability_definition(ab_def: AbilityDefinition, extra: int, mult: float) -> void:
 	if ab_def == null or extra <= 0:
 		return
-	var dur_mult := 1.0 + 0.15 * float(extra)
-	var pull_mult := 1.0 + 0.12 * float(extra)
-	var buff_mult := 1.0 + 0.30 * float(extra)
-	var scale_buff := func(buff: BuffDefinition) -> void:
-		if buff == null:
-			return
-		for mod in buff.modifiers:
-			if mod == null:
-				continue
-			mod.value *= buff_mult
-			if mod.attribute == &"move_speed" and mod.op == CombatTypes.ModOp.MULTIPLY and mod.value < -0.65:
-				mod.value = -0.65
-		for m_eff in buff.max_stack_effects:
-			if m_eff is EffectDefinition:
-				if m_eff.get(&"flat_bonus") != null and float(m_eff.get(&"flat_bonus")) != 0.0:
-					m_eff.set(&"flat_bonus", float(m_eff.get(&"flat_bonus")) * mult)
-				if m_eff.get(&"damage_multiplier") != null and float(m_eff.get(&"damage_multiplier")) != 0.0:
-					m_eff.set(&"damage_multiplier", float(m_eff.get(&"damage_multiplier")) * mult)
-	var scale_effect: Callable
-	scale_effect = func(eff: EffectDefinition) -> void:
-		if eff == null:
-			return
-		for prop in [&"primary_damage", &"aoe_damage", &"flat_bonus", &"damage_multiplier"]:
-			if eff.get(prop) != null and float(eff.get(prop)) != 0.0:
-				eff.set(prop, float(eff.get(prop)) * mult)
-		if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0:
-			eff.set(&"duration", float(eff.get(&"duration")) * dur_mult)
-		if eff.get(&"distance_m") != null and float(eff.get(&"distance_m")) != 0.0:
-			eff.set(&"distance_m", float(eff.get(&"distance_m")) * pull_mult)
-		for b_prop in [&"ally_buff", &"on_enter_buff", &"impact_buff", &"on_hit_buff"]:
-			var b: BuffDefinition = eff.get(b_prop) as BuffDefinition
-			if b != null:
-				scale_buff.call(b)
-		if eff.get(&"periodic_effects") is Array:
-			for sub_eff in eff.get(&"periodic_effects"):
-				if sub_eff is EffectDefinition:
-					scale_effect.call(sub_eff)
+	var seen := {}
 	for phase in ab_def.phases:
-		if phase == null:
+		if phase != null:
+			for effect in phase.on_enter + phase.sustained:
+				_scale_skill_effect(effect, extra, mult, seen)
+
+
+func _scale_skill_effect(effect: EffectDefinition, extra: int, mult: float, seen: Dictionary) -> void:
+	if effect == null or seen.has(effect):
+		return
+	seen[effect] = true
+	for property in [&"primary_damage", &"aoe_damage", &"flat_bonus", &"damage_multiplier"]:
+		_scale_skill_property(effect, property, mult, seen)
+	_scale_skill_property(effect, &"duration", 1.0 + 0.15 * extra, seen)
+	_scale_skill_property(effect, &"distance_m", 1.0 + 0.12 * extra, seen)
+	for property in [&"ally_buff", &"on_enter_buff", &"impact_buff", &"on_hit_buff"]:
+		var buff := effect.get(property) as BuffDefinition
+		if buff == null or seen.has(buff):
 			continue
-		for eff in phase.on_enter:
-			scale_effect.call(eff)
-		for eff in phase.sustained:
-			scale_effect.call(eff)
+		seen[buff] = true
+		for mod in buff.modifiers:
+			if mod == null or seen.has(mod):
+				continue
+			seen[mod] = true
+			mod.value *= 1.0 + 0.30 * extra
+			if mod.attribute == &"move_speed" and mod.op == CombatTypes.ModOp.MULTIPLY:
+				mod.value = maxf(-0.65, mod.value)
+		for stack_effect in buff.max_stack_effects:
+			if stack_effect is EffectDefinition:
+				_scale_skill_property(stack_effect, &"flat_bonus", mult, seen)
+				_scale_skill_property(stack_effect, &"damage_multiplier", mult, seen)
+	var periodic: Variant = effect.get(&"periodic_effects")
+	if periodic is Array:
+		for child in periodic:
+			if child is EffectDefinition:
+				_scale_skill_effect(child, extra, mult, seen)
+
+
+func _scale_skill_property(effect: EffectDefinition, property: StringName, mult: float, seen: Dictionary) -> void:
+	var value: Variant = effect.get(property)
+	if value == null or is_zero_approx(float(value)) or (property == &"duration" and float(value) < 0.0):
+		return
+	var key := "%d:%s" % [effect.get_instance_id(), property]
+	if not seen.has(key):
+		seen[key] = true
+		effect.set(property, float(value) * mult)
 
 
 func grant_build_tower(builder_unit: BaseUnit, turret_res: BaseUnitResource) -> Skill:
@@ -375,7 +380,7 @@ func release(skill_context: SkillContext) -> void:
 				source_unit,
 				skill_context.target,
 				0,
-				{"skill_context": skill_context, "skill": skill, "skill_code": skill.code}
+				{"skill_context": skill_context, "skill_code": skill.code}
 			))
 	if skill.skill_meta_res != null and skill.skill_meta_res.ability_definition != null:
 		_release_declarative(skill_context, skill.skill_meta_res.ability_definition, generation)
@@ -508,8 +513,8 @@ func skill_release_right_now(skill_context: SkillContext) -> void:
 func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, session_id: int) -> void:
 	var snap := {}
 	if skill_context != null:
-		snap["skill"] = skill_context.skill
-		snap["building"] = skill_context.building
+		snap["skill"] = weakref(skill_context.skill) if is_instance_valid(skill_context.skill) else null
+		snap["building"] = weakref(skill_context.building) if is_instance_valid(skill_context.building) else null
 		snap["callback"] = skill_context.callback
 		if is_instance_valid(skill_context.source) and skill_context.source.get(&"attack_value") != null:
 			snap["base_damage"] = float(skill_context.source.get(&"attack_value"))
@@ -545,13 +550,18 @@ func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, s
 			return false
 
 	var on_completed := Callable()
-	if def != null and def.refund_on_interrupt and skill_context != null:
+	if def != null and skill_context != null and (def.refund_on_interrupt or skill_context.paid_charge):
 		on_completed = func(reason: StringName) -> void:
-			if reason == &"interrupted" and not receipt_holder.is_empty():
+			if reason != &"cost_failed" and (reason != &"interrupted" or not def.refund_on_interrupt):
+				return
+			if not receipt_holder.is_empty() and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 				var sc: SkillContext = receipt_holder[0]
-				if sc.cost_paid and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-					SOS.main.player_controller.refund_skill_cost(sc)
-					skill_context.cost_paid = false
+				SOS.main.player_controller.refund_skill_cost(sc)
+				skill_context.cost_paid = false
+				skill_context.paid_charge = false
+			elif skill_context.paid_charge and is_instance_valid(skill_context.skill):
+				skill_context.paid_charge = false
+				skill_context.skill.refund_charge()
 
 	release_ability(def, session_id, skill_context.source, skill_context.target, skill_context.target_position, snap, on_completed, commit_cost_fn)
 

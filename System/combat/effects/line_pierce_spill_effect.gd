@@ -42,7 +42,8 @@ class _LinePierceSpillRuntime extends EffectRuntime:
 			var payload := ctx.source_snapshot.get("event_payload") as CombatEventPayload
 			if payload != null and payload.damage_ctx != null:
 				base_dmg = float(payload.damage_ctx.damage)
-		var spill_dmg := base_dmg * _def.spill_damage_ratio + _def.flat_bonus
+		var rate_cap := 0.45 + 0.10 * float(ctx.derived_attack_tier() - 1)
+		var spill_dmg := minf(base_dmg * _def.spill_damage_ratio + _def.flat_bonus, base_dmg * rate_cap)
 		if spill_dmg <= 0.0:
 			return
 

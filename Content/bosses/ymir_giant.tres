@@ -13,6 +13,7 @@
 script = ExtResource("3_5ygc2")
 use_layered_defense = true
 population_weight = 7
+tags = Array[StringName]([&"trial_healing"])
 is_boss = true
 summon_interval = 13.0
 summon_count = 4

@@ -22,6 +22,7 @@ damage_range = 5.0
 match_range = 30.0
 range = 5.0
 release_distance = 50.0
+max_charges = 2
 stock = -1
 value = 100.0
 value_ext = {}

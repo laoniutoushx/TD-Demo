@@ -29,7 +29,7 @@ class _BuildTowerRuntime extends EffectRuntime:
 
 	func start(ctx: ExecutionContext) -> void:
 		_source_unit = ctx.get_source() as BaseUnit
-		_building = ctx.source_snapshot.get("building") as BaseUnit
+		_building = ctx.get_snapshot_node("building") as BaseUnit
 		_callback = ctx.source_snapshot.get("callback")
 		if not is_instance_valid(_building) or not is_instance_valid(_building.get_parent()):
 			return

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+code = "healing_potion"
+title = "治疗药剂"
+desc = "左键使用，恢复装备塔 30% 最大生命。使用成功后消失。"
+icon_path = "peaceful"
+nature = 1
+release_type = 2
+value = 0.3

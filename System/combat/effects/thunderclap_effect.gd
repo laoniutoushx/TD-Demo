@@ -7,7 +7,7 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 class _ThunderclapRuntime extends EffectRuntime:
 	func start(ctx: ExecutionContext) -> void:
-		var skill := ctx.source_snapshot.get("skill") as Skill
+		var skill := ctx.get_snapshot_node("skill") as Skill
 		var source_unit := ctx.get_source() as BaseUnit
 		var target_unit := ctx.get_target() as BaseUnit
 		if not is_instance_valid(skill) or not is_instance_valid(source_unit) or not is_instance_valid(target_unit):

@@ -21,7 +21,7 @@ class _StormHammerRuntime extends EffectRuntime:
 		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
 
 	func start(ctx: ExecutionContext) -> void:
-		var skill := ctx.source_snapshot.get("skill") as Skill
+		var skill := ctx.get_snapshot_node("skill") as Skill
 		var source_unit := ctx.get_source() as BaseUnit
 		var target_unit := ctx.get_target() as BaseUnit
 		if not is_instance_valid(skill) or not is_instance_valid(source_unit) or not is_instance_valid(target_unit):

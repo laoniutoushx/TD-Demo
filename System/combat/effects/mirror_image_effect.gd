@@ -248,8 +248,6 @@ class _MirrorImageZone extends RefCounted:
 					_spawn_teleport_vfx(vfx_sys, (clone_obj as Node3D).global_position)
 				clone.remove_from_group("turret")
 				clone.remove_from_group("selectable_units")
-				if "_is_logic_alive" in clone:
-					clone._is_logic_alive = false
 				if clone.has_method(&"do_logical_death"):
 					clone.call(&"do_logical_death", "illusion_expired")
 				clone.queue_free()

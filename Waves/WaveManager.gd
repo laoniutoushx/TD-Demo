@@ -56,9 +56,106 @@ func cancel_spawning() -> void:
 		cur_wave_spawner.finished = true
 		cur_wave_spawner.spawning_finished.emit()
 
+const WAVE_THREATS := ["冲锋", "重甲", "破阵", "再生", "护卫", "魔抗"]
+
+func get_wave_threat(index: int) -> String:
+	return WAVE_THREATS[(maxi(index, 1) - 1) % WAVE_THREATS.size()]
+
+
+var _resource_batches: Dictionary = {}
+var _resource_recharge: Dictionary = {}
+var _trial_cleared: Dictionary = {}
+var _trial_failed: Dictionary = {}
+
+func trial_status(healing: bool) -> String:
+	var index := -4 if healing else -3
+	if not cleared_waves.has(10 if healing else 5):
+		return "第 %d 波解锁" % (10 if healing else 5)
+	if _trial_cleared.has(index):
+		return "已完成"
+	return _batch_status(index)
+
+func start_trial(healing: bool) -> bool:
+	if is_game_over or trial_status(healing) != "可挑战":
+		return false
+	var index := -4 if healing else -3
+	var template := wave_resources[0].enemy_spawner_resource[0].enemy_resource
+	if template == null:
+		return false
+	var enemy := template.duplicate() as EnemyResource
+	enemy.title = "宁静守卫" if healing else "破阵精英"
+	enemy.tags.append(&"trial_healing" if healing else &"trial_jam")
+	enemy.max_health *= 5.0 if healing else 3.0
+	enemy.population_weight = 2
+	enemy.money_reward = 0
+	enemy.wood_reward = 0
+	var spawn := EnemySpawnerResource.new()
+	spawn.enemy_resource = enemy
+	spawn.enemy_amount = 3 if healing else 5
+	spawn.spawn_interval = 0.5
+	_trial_failed.erase(index)
+	_start_side_batch(index, spawn, 90.0)
+	return true
+
+func _finish_trial(index: int) -> void:
+	if index > -3 or _resource_batches.has(index) or int(wave_live_counts.get(index, 0)) > 0 or is_game_over:
+		return
+	if _trial_failed.has(index) or _trial_cleared.has(index):
+		return
+	_trial_cleared[index] = true
+	var player := SOS.main.player_controller
+	player.set_money(self, player.money + (120 if index == -4 else 80))
+	if index == -4 and is_instance_valid(SystemUtil.item_system):
+		SystemUtil.item_system.backpack_items.append(preload("res://Content/items/healing_potion.tres").duplicate())
+
+
+func resource_batch_status(wood: bool) -> String:
+	return _batch_status(-2 if wood else -1)
+
+func _batch_status(index: int) -> String:
+	if _resource_batches.has(index) or int(wave_live_counts.get(index, 0)) > 0:
+		return "怪物在场"
+	var remaining := float(_resource_recharge.get(index, 0.0))
+	return "%d 秒" % ceili(remaining) if remaining > 0.0 else "可挑战"
+
+
+func start_resource_batch(wood: bool) -> bool:
+	if is_game_over or not is_inside_tree() or wave_resources.is_empty() or wave_resources[0].enemy_spawner_resource.is_empty() or resource_batch_status(wood) != "可挑战":
+		return false
+	var index := -2 if wood else -1
+	var template := wave_resources[0].enemy_spawner_resource[0].enemy_resource
+	if template == null:
+		return false
+	var enemy := template.duplicate() as EnemyResource
+	enemy.title = "运木怪" if wood else "运金怪"
+	enemy.money_reward = 0 if wood else 6
+	enemy.wood_reward = 1 if wood else 0
+	enemy.max_health *= 1.0 + 0.18 * float(maxi(0, cur_wave_index - 1))
+	var spawn := EnemySpawnerResource.new()
+	spawn.enemy_resource = enemy
+	spawn.enemy_amount = 4 if wood else 8
+	spawn.spawn_interval = 0.15
+	_start_side_batch(index, spawn, 75.0 if wood else 45.0)
+	return true
+
+func _start_side_batch(index: int, spawn: EnemySpawnerResource, cooldown: float) -> void:
+	var batch := WaveSpawner.new()
+	batch.wave_index = index
+	batch.enemy_spawner_reses.assign([spawn])
+	_resource_batches[index] = batch
+	_resource_recharge[index] = cooldown
+	batch.spawning_finished.connect(func():
+		_resource_batches.erase(index)
+		_finish_trial(index)
+	, CONNECT_ONE_SHOT)
+	var spawner := EnemySpawner.new(spawn, %Path3D, %StartMark, batch)
+	add_child(spawner)
+	spawner.start()
+
+
 func register_enemy(enemy: Enemy, index: int) -> void:
 	var is_boss_unit := enemy.clazz is EnemyResource and (enemy.clazz as EnemyResource).is_boss
-	if (loop_enemy_path or (boss_loop_path and is_boss_unit)) and is_instance_valid(enemy):
+	if index >= 0 and (loop_enemy_path or (boss_loop_path and is_boss_unit)) and is_instance_valid(enemy):
 		enemy.set_meta(&"loop_path", true)
 	var level := get_parent() as Level
 	if level != null and level.combat_context != null:
@@ -70,10 +167,36 @@ func register_enemy(enemy: Enemy, index: int) -> void:
 	if enemy.clazz != null and enemy.clazz.get(&"population_weight") != null:
 		pop_w = int(enemy.clazz.get(&"population_weight"))
 	population_service.register_unit(id, pop_w)
-	enemy.logical_death.connect(func(_unit): _enemy_left(id), CONNECT_ONE_SHOT)
-	enemy.tree_exiting.connect(_enemy_left.bind(id), CONNECT_ONE_SHOT)
-	if enemy.clazz is EnemyResource:
+	enemy.logical_death.connect(func(unit):
+		if index <= -3 and unit.exit_reason != "killed":
+			_trial_failed[index] = true
+		_enemy_left(id)
+	, CONNECT_ONE_SHOT)
+	enemy.tree_exiting.connect(func():
+		if index <= -3 and live_enemies.has(id):
+			_trial_failed[index] = true
+		_enemy_left(id)
+	, CONNECT_ONE_SHOT)
+	if index >= 0 and enemy.clazz is EnemyResource:
 		var er := enemy.clazz as EnemyResource
+		if is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active:
+			if not er.is_boss and not enemy.has_meta(&"is_split_child"):
+				match get_wave_threat(index):
+					"冲锋":
+						enemy.move_speed *= 1.15
+					"重甲":
+						enemy.armor_amount += 8.0
+					"破阵":
+						if er.population_weight >= 2:
+							enemy.set_meta(&"wave_jammer", true)
+					"再生":
+						enemy.health_regen_pct += 0.01
+					"护卫":
+						if er.population_weight >= 2:
+							enemy.shield_remaining += enemy.max_health * 0.10
+					"魔抗":
+						enemy.magic_resistance += 0.10
+			enemy.wood_reward = 3 if er.is_boss else int(er.population_weight >= 2 and not enemy.has_meta(&"is_split_child"))
 		if not er.is_boss and level != null and level.combat_context != null:
 			var suppress: float = clampf(float(level.combat_context.global_stats.get(&"enemy_shell_suppress_pct", 0.0)), 0.0, 0.75)
 			if suppress > 0.0 and enemy.armor_shell_remaining > 0.0:
@@ -120,13 +243,19 @@ func _spawn_minion_on_path(source_enemy: Enemy, res: EnemyResource, count: int, 
 		return
 	if res.model_path == null:
 		return
+	var route := %Path3D as Path3D
+	var baked := preload("res://System/movement/baked_path_data.gd").for_path3d(route)
+	var half_width := EnemySpawner.lane_half_width(route)
 	for i in maxi(1, count):
 		if is_instance_valid(SystemUtil.unit_system):
 			var minion := SystemUtil.unit_system.create_unit(res, 1) as Enemy
 			if is_instance_valid(minion):
 				if is_split_child:
 					minion.set_meta(&"is_split_child", true)
-				%Path3D.add_child(minion)
+				var centered := float(i) - float(maxi(1, count) - 1) * 0.5
+				var lane := clampf(source_enemy.lane_offset() + centered * 0.65, -half_width, half_width)
+				minion.set_baked_path(baked, lane)
+				route.add_child(minion)
 				minion.progress = maxf(0.0, source_enemy.progress - 1.2 * float(i))
 				register_enemy(minion, wave_idx)
 
@@ -197,6 +326,7 @@ func _enemy_left(id: int) -> void:
 	live_enemies.erase(id)
 	population_service.unregister_unit(id)
 	wave_live_counts[index] = maxi(0, wave_live_counts.get(index, 0) - 1)
+	_finish_trial(index)
 	_check_clear.call_deferred()
 
 
@@ -211,6 +341,8 @@ func schedule_auto_wave(delay_sec: float) -> void:
 func _process(delta: float) -> void:
 	if is_game_over:
 		return
+	for index in _resource_recharge:
+		_resource_recharge[index] = maxf(0.0, float(_resource_recharge[index]) - delta)
 	var lvl := get_parent() as Level
 	var ctx = lvl.combat_context if lvl != null else null
 	if use_population_cap_mode:
@@ -240,6 +372,9 @@ func _check_clear() -> void:
 	for index in generated_waves:
 		if wave_live_counts.get(index, 0) == 0 and not cleared_waves.has(index):
 			cleared_waves[index] = true
+			if (index == 1 or index % 5 == 0) and is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active:
+				var player := SOS.main.player_controller
+				player.set_wood(self, player.wood + 3)
 			if manual_waves:
 				if ctx != null:
 					var base_rw := float(ctx.global_stats.get(&"wave_reward_base", 45.0))
@@ -257,7 +392,7 @@ func _check_clear() -> void:
 			if manual_waves and index < wave_resources.size():
 				ready_for_wave = true
 				preparation_started.emit(index + 1)
-	if all_spawning_finished and live_enemies.is_empty():
+	if all_spawning_finished and not live_enemies.values().any(func(index): return index >= 0):
 		if use_population_cap_mode and (_final_boss_spawned or wave_resources.size() >= 20) and not final_boss_killed:
 			is_game_over = true
 			SOS.main.level_controller.finish_battle(false)

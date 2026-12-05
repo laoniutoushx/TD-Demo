@@ -9,13 +9,14 @@ extends EffectDefinition
 @export var on_enter_buff: BuffDefinition
 @export var reconcile_interval: float = 0.5
 
-static var _area_pool: Array[Area3D] = []
+static var _area_pool: Array[int] = []
 static var _pool_generation := 0
 
 
 static func clear_pool() -> void:
 	_pool_generation += 1
-	for a in _area_pool:
+	for id in _area_pool:
+		var a := instance_from_id(id) as Area3D
 		if is_instance_valid(a):
 			a.free()
 	_area_pool.clear()
@@ -24,8 +25,9 @@ static func clear_pool() -> void:
 static func acquire_pooled_area(p_radius: float, p_height: float, p_y_offset: float, p_mask: int) -> Area3D:
 	var area: Area3D = null
 	while not _area_pool.is_empty():
-		var cand: Area3D = _area_pool.pop_back()
-		if is_instance_valid(cand):
+		var cand := instance_from_id(_area_pool.pop_back()) as Area3D
+		if is_instance_valid(cand) and not cand.is_queued_for_deletion():
+			cand.remove_meta(&"area_pool_returning")
 			area = cand
 			break
 	if area == null:
@@ -45,8 +47,9 @@ static func acquire_pooled_area(p_radius: float, p_height: float, p_y_offset: fl
 
 
 static func release_pooled_area(area: Area3D) -> void:
-	if not is_instance_valid(area):
+	if not is_instance_valid(area) or area.is_queued_for_deletion() or area.has_meta(&"area_pool_returning"):
 		return
+	area.set_meta(&"area_pool_returning", true)
 	area.set_deferred(&"monitoring", false)
 	_return_to_pool.call_deferred(area, _pool_generation)
 
@@ -60,7 +63,7 @@ static func _return_to_pool(area: Variant, generation: int) -> void:
 		return
 	if a3.get_parent() != null:
 		a3.get_parent().remove_child(a3)
-	_area_pool.append(a3)
+	_area_pool.append(a3.get_instance_id())
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:

@@ -4,6 +4,10 @@ extends PanelContainer
 signal draft_closed()
 
 const HudPanelStyleScript = preload("res://Components/hud/hud_panel_style.gd")
+const LEVEL_FILLED := Color("#5cc9b6")
+const LEVEL_NEXT := Color("#ffd17d")
+const LEVEL_EMPTY := Color("#334555")
+const DRAFT_TITLE := "战术补给 · 选择一张"
 
 const SCOPE_LABELS := {
 	TacticalCardDefinition.CardScope.GRANT_TOWER: "解锁新塔",
@@ -31,9 +35,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	SignalBus.player_selected_units.connect(_on_target_selected)
 	add_to_group("blocks_world_input")
-	custom_minimum_size = Vector2(720.0, 320.0)
-	size = Vector2(720.0, 320.0)
-	clip_contents = true
+	get_viewport().size_changed.connect(_center_in_viewport)
 	_center_in_viewport()
 
 	var margin := MarginContainer.new()
@@ -50,7 +52,7 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	root_box.add_child(header)
 	_title_label = Label.new()
-	_title_label.text = "战术补给 · 三选一"
+	_title_label.text = DRAFT_TITLE
 	_title_label.add_theme_font_size_override("font_size", 18)
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
@@ -78,19 +80,21 @@ func _ready() -> void:
 func _center_in_viewport() -> void:
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	var card_count := maxi(3, _cards_box.get_child_count()) if is_instance_valid(_cards_box) else 3
-	var target_sz := Vector2(740.0 if card_count <= 3 else 820.0, 340.0)
+	var target_sz := Vector2(850.0 if card_count <= 3 else 1020.0, 402.0)
+	if _pending_card != null:
+		target_sz = Vector2(520.0, 52.0)
 	var vp := get_viewport_rect().size
 	if vp.x <= 0.0 or vp.y <= 0.0:
 		vp = Vector2(1080.0, 768.0)
 	reset_size()
 	var min_sz := get_combined_minimum_size()
 	size = Vector2(
-		clampf(maxf(target_sz.x, min_sz.x), target_sz.x, vp.x - 32.0),
-		clampf(maxf(target_sz.y, min_sz.y), target_sz.y, minf(456.0, vp.y - 32.0))
+		maxf(min_sz.x, minf(target_sz.x, vp.x - 32.0)),
+		maxf(min_sz.y, minf(target_sz.y, vp.y - 32.0))
 	)
 	position = Vector2(
 		clampf((vp.x - size.x) * 0.5, 16.0, maxf(16.0, vp.x - size.x - 16.0)),
-		clampf((vp.y - size.y) * 0.5 + 32.0, 240.0, maxf(16.0, vp.y - size.y - 16.0))
+		maxf(16.0, vp.y - size.y - 150.0 if _pending_card != null else (vp.y - size.y) * 0.5)
 	)
 
 
@@ -138,11 +142,10 @@ func _rebuild_cards(offer: Array) -> void:
 	_reroll_button.text = "重抽 (%d)" % rerolls
 	_reroll_button.disabled = rerolls <= 0
 
-	for card in offer:
+	for card: TacticalCardDefinition in offer:
 		var panel := PanelContainer.new()
 		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		panel.custom_minimum_size = Vector2(180.0, 232.0)
-		panel.clip_contents = true
+		panel.custom_minimum_size.x = 180.0
 		_cards_box.add_child(panel)
 
 		var card_margin := MarginContainer.new()
@@ -153,7 +156,7 @@ func _rebuild_cards(offer: Array) -> void:
 		panel.add_child(card_margin)
 
 		var vbox := VBoxContainer.new()
-		vbox.add_theme_constant_override("separation", 4)
+		vbox.add_theme_constant_override("separation", 7)
 		card_margin.add_child(vbox)
 
 		var badge := Label.new()
@@ -175,55 +178,71 @@ func _rebuild_cards(offer: Array) -> void:
 		name_lbl.text = card.title if not card.title.is_empty() else String(card.card_id)
 		name_lbl.custom_minimum_size = Vector2(160.0, 22.0)
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_lbl.add_theme_font_size_override("font_size", 15)
+		name_lbl.add_theme_font_size_override("font_size", 21)
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		vbox.add_child(name_lbl)
 
-		var cur_lv: int = ctx.draft.get_card_level(card.card_id) if ctx != null else 0
-		var max_lv: int = ctx.draft.get_card_max_level(card) if ctx != null else 1
-		var level_lbl := Label.new()
-		level_lbl.name = "CardLevelLabel"
-		level_lbl.text = ctx.draft.format_card_level_badge(card) if ctx != null else "新获得 · Lv.1"
-		level_lbl.add_theme_font_size_override("font_size", 12)
-		if cur_lv > 0:
-			level_lbl.add_theme_color_override("font_color", Color(0.984, 0.749, 0.141, 1.0))
-		elif max_lv > 1:
-			level_lbl.add_theme_color_override("font_color", Color(0.29, 0.871, 0.502, 1.0))
-		else:
-			level_lbl.add_theme_color_override("font_color", Color(0.612, 0.639, 0.686, 1.0))
-		level_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		level_lbl.clip_text = true
-		vbox.add_child(level_lbl)
-
-		var diff_text: String = ctx.draft.format_card_level_diff(card) if ctx != null else ""
-		if not diff_text.is_empty():
-			var diff_lbl := Label.new()
-			diff_lbl.name = "CardDiffLabel"
-			diff_lbl.text = diff_text
-			diff_lbl.add_theme_font_size_override("font_size", 12)
-			diff_lbl.add_theme_color_override("font_color", Color(0.576, 0.773, 0.992, 1.0))
-			diff_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			diff_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			vbox.add_child(diff_lbl)
+		var effect_scroll := ScrollContainer.new()
+		effect_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		effect_scroll.custom_minimum_size.y = 66.0
+		effect_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		vbox.add_child(effect_scroll)
 
 		var desc_lbl := Label.new()
 		desc_lbl.text = card.desc
-		desc_lbl.custom_minimum_size = Vector2(160.0, 56.0)
 		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		desc_lbl.add_theme_font_size_override("font_size", 13)
+		desc_lbl.add_theme_font_size_override("font_size", 16)
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		desc_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		vbox.add_child(desc_lbl)
+		effect_scroll.add_child(desc_lbl)
+
+		var cur_lv: int = ctx.draft.get_card_level(card.card_id)
+		var max_lv: int = ctx.draft.get_card_max_level(card)
+		var next_lv := mini(cur_lv + 1, max_lv)
+		vbox.add_child(HSeparator.new())
+		if card.immediate_feathers <= 0:
+			_add_level_progress(vbox, cur_lv, next_lv, max_lv)
+
+		var diff_text: String = ctx.draft.format_card_level_diff(card)
+		if not diff_text.is_empty():
+			var diff_lbl := Label.new()
+			diff_lbl.name = "CardDiffLabel"
+			diff_lbl.text = ("%s\n%s" % ["本次升级" if cur_lv > 0 else "本次获得", diff_text])
+			diff_lbl.add_theme_font_size_override("font_size", 14)
+			diff_lbl.add_theme_color_override("font_color", LEVEL_NEXT)
+			diff_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vbox.add_child(diff_lbl)
 
 		var pick_btn := Button.new()
 		pick_btn.name = "PickCardButton"
-		pick_btn.text = ("升级 (Lv.%d→%d)" % [cur_lv, mini(cur_lv + 1, max_lv)]) if cur_lv > 0 else "选择"
+		pick_btn.text = "升至 Lv.%d" % next_lv if cur_lv > 0 else "领取"
 		pick_btn.add_theme_font_size_override("font_size", 15)
 		pick_btn.pressed.connect(_on_pick_card.bind(card))
 		vbox.add_child(pick_btn)
 
 	_center_in_viewport()
 	call_deferred(&"_center_in_viewport")
+
+
+func _add_level_progress(parent: VBoxContainer, current: int, next: int, maximum: int) -> void:
+	var level_label := Label.new()
+	level_label.name = "CardLevelLabel"
+	level_label.text = "当前 Lv.%d → Lv.%d / %d" % [current, next, maximum] if current > 0 else "未获得 → Lv.%d / %d" % [next, maximum]
+	level_label.add_theme_color_override("font_color", LEVEL_FILLED)
+	level_label.add_theme_font_size_override("font_size", 14)
+	level_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(level_label)
+
+	var track := HBoxContainer.new()
+	track.name = "CardLevelProgress"
+	track.add_theme_constant_override("separation", 3)
+	parent.add_child(track)
+	for level in range(1, maximum + 1):
+		var segment := ColorRect.new()
+		segment.color = LEVEL_FILLED if level <= current else (LEVEL_NEXT if level == next else LEVEL_EMPTY)
+		segment.custom_minimum_size.y = 7.0
+		segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		track.add_child(segment)
 
 
 func _on_reroll_pressed() -> void:
@@ -251,16 +270,27 @@ func _on_pick_card(card: TacticalCardDefinition) -> void:
 		_title_label.text = "请选择一座己方防御塔 · 右键或 ESC 返回"
 		_cards_box.hide()
 		_reroll_button.hide()
+		_center_in_viewport()
 		return
 	elif card.card_scope == TacticalCardDefinition.CardScope.GRANT_TOWER:
 		if selected_unit != null and selected_unit.get_parent() == _level:
 			builder_unit = selected_unit
 
 	if ctx.draft.apply_card(card, ctx, target_unit, builder_unit):
-		var new_lv: int = ctx.draft.get_card_level(card.card_id)
-		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-			SOS.main.message_bar.set_message(("已升级：%s (Lv.%d)" % [card.title, new_lv]) if new_lv > 1 else ("已领取：%s (Lv.1)" % card.title))
+		_show_pick_result(card, ctx.draft)
 		close_draft()
+
+
+func _show_pick_result(card: TacticalCardDefinition, draft: CardDraftService) -> void:
+	if not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.message_bar):
+		return
+	if card.immediate_feathers > 0:
+		SOS.main.message_bar.set_message("已领取 %s · 羽灵 +%d" % [card.title, card.immediate_feathers])
+		return
+	var level := draft.get_card_level(card.card_id)
+	var maximum := draft.get_card_max_level(card)
+	var action := "已升级" if level > 1 else "已领取"
+	SOS.main.message_bar.set_message("%s %s · Lv.%d / %d" % [action, card.title, level, maximum])
 
 
 func _get_selected_single_unit() -> BaseUnit:
@@ -280,6 +310,7 @@ func _on_target_selected(units: Dictionary, _position: Vector3, _status: int) ->
 		return
 	var ctx = _level.get(&"combat_context")
 	if ctx.draft.current_offer.has(_pending_card) and ctx.draft.apply_card(_pending_card, ctx, target):
+		_show_pick_result(_pending_card, ctx.draft)
 		close_draft()
 
 
@@ -295,6 +326,7 @@ func _input(event: InputEvent) -> void:
 
 func _cancel_targeting() -> void:
 	_pending_card = null
-	_title_label.text = "战术补给 · 三选一"
+	_title_label.text = DRAFT_TITLE
 	_cards_box.show()
 	_reroll_button.show()
+	_center_in_viewport()

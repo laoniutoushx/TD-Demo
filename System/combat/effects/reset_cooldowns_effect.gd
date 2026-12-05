@@ -15,6 +15,8 @@ class ResetCooldownRuntime extends EffectRuntime:
 			if not is_instance_valid(tower) or not tower.is_alive():
 				continue
 			for skill: Skill in tower.skill_map.values():
-				if skill.current_state != Skill.SKILL_STATE.Idle and is_instance_valid(skill.cool_down_timer):
+				if skill.charge_capacity > 0:
+					skill.restore_charge()
+				elif skill.current_state != Skill.SKILL_STATE.Idle and is_instance_valid(skill.cool_down_timer):
 					skill.cool_down_timer.timeout.emit()
 					skill.cool_down_timer.stop()

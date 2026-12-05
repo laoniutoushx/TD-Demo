@@ -111,6 +111,20 @@ func generate_chest(item: Item, position: Vector3) -> TreasureChest:
 
 
 
+func try_use_consumable(item: Item) -> bool:
+	if not is_instance_valid(item) or item.item_res == null or item.item_res.code != "healing_potion":
+		return false
+	var unit := item.unit
+	if not is_instance_valid(unit) or not unit.is_alive() or unit.item_map.get(item.code) != item:
+		return false
+	if unit.health >= unit.max_health:
+		return false
+	unit.health += unit.max_health * item.item_res.value
+	if is_instance_valid(item) and is_instance_valid(unit) and unit.item_map.get(item.code) == item:
+		remove_item_from_inventory(item)
+	return true
+
+
 func remove_item_from_inventory(reference: Item):
 
 	# 从背包中删除 item
@@ -215,7 +229,10 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 		item.unit = source_unit
 		CommonUtil.bean_properties_copy(item_meta_res, item)
 		item.item_script = item_meta_res.item_script
-		item.item_res = item_meta_res
+		item.item_res = item_meta_res.duplicate() as ItemResource if item_meta_res.is_growth_equip else item_meta_res
+		item.equip_level = clampi(item_meta_res.equip_level, 1, maxi(1, item_meta_res.equip_max_level))
+		item.equip_exp = maxf(0.0, item_meta_res.equip_exp)
+		item.equip_kills = maxi(0, item_meta_res.equip_kills)
 		item.sort = idx
 		if item.code == null:
 			printerr("ERROR: item code not define")
@@ -331,6 +348,16 @@ func sync_item_affix_leases(item: Item, unit: BaseUnit, attr_svc: AttributeServi
 		for umod in item.item_res.unique_modifiers:
 			if umod != null:
 				item._affix_leases.append(attr_svc.acquire_modifier(unit, umod.attribute, umod.op, umod.value, &"item_unique"))
+	if item.item_res != null and item.equip_kills >= 30:
+		match StringName(item.item_res.code):
+			&"basher_mace":
+				item._affix_leases.append(attr_svc.acquire_modifier(unit, &"armor_pen", CombatTypes.ModOp.FLAT_ADD, 0.05, &"item_kills"))
+				if item.equip_kills >= 100:
+					item._affix_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, 0.10, &"item_kills"))
+			&"storm_crossbow":
+				item._affix_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, 0.05, &"item_kills"))
+				if item.equip_kills >= 100:
+					item._affix_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.03, &"item_kills"))
 	if item.is_growth_equip and item.equip_level > 1 and not item.stat_per_level.is_empty():
 		var extra_lvls := float(item.equip_level - 1)
 		var bonus_str := float(item.stat_per_level.get("str", 0.0)) * extra_lvls
@@ -504,6 +531,10 @@ func unequip_item_to_backpack(item: Item, unit: BaseUnit) -> bool:
 
 
 func craft_legendary_from_backpack(idx_a: int, idx_b: int, recipe_id: StringName, dust_cost: int = -1) -> ItemResource:
+	var player := SOS.main.player_controller if is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active else null
+	if is_instance_valid(player) and player.wood < 6:
+		SOS.main.message_bar.set_message("锻造传奇装备需要 6 木材")
+		return null
 	if idx_a == idx_b or idx_a < 0 or idx_b < 0 or idx_a >= backpack_items.size() or idx_b >= backpack_items.size():
 		return null
 	var res: Dictionary = ItemMergeServiceScript.craft_legendary_recipe(
@@ -518,6 +549,8 @@ func craft_legendary_from_backpack(idx_a: int, idx_b: int, recipe_id: StringName
 	backpack_items.remove_at(hi)
 	backpack_items.remove_at(lo)
 	backpack_items.append(out)
+	if is_instance_valid(player):
+		player.set_wood(self, player.wood - 6)
 	return out
 
 

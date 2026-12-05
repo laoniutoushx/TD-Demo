@@ -9,6 +9,11 @@ class_name EnemyResource extends BaseUnitResource
 @export var tags: Array[StringName] = []
 @export var initial_buffs: Array[BuffDefinition] = []
 
+@export_group("Debuff Resistance")
+@export_range(-1.0, 0.95, 0.01) var hard_control_resist := -1.0
+@export_range(-1.0, 0.95, 0.01) var slow_resist := -1.0
+@export_range(-1.0, 0.95, 0.01) var periodic_debuff_resist := -1.0
+
 @export_group("Boss Mechanics")
 @export var is_boss: bool = false
 @export var enrage_seconds: float = 80.0

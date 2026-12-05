@@ -127,6 +127,8 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 		var dmg_res_cls := load("res://System/damage_system/damage_resolver.gd")
 		var buff_svc := _get_buff_service(ctx) if _def.on_hit_buff != null else null
 		var count := mini(maxi(1, _def.target_count), candidates.size())
+		var tier := ctx.derived_attack_tier()
+		var damage_ratio := 0.45 + 0.10 * float(tier - 1)
 
 		for idx in count:
 			var victim: Object = candidates[idx]
@@ -138,6 +140,7 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 			var is_b: bool = v_clz != null and v_clz.get(&"is_boss") == true
 			var pct_mult := (1.0 - pct_res) if pct_res > 0.0 else (0.25 if is_b else 1.0)
 			var total_dmg := source_base + (tgt_hp * _def.target_health_ratio + tgt_mhp * _def.target_max_hp_ratio + tgt_miss * _def.target_missing_hp_ratio) * pct_mult
+			total_dmg *= damage_ratio
 			if total_dmg > 0.0 and victim.has_method(&"take_damage"):
 				var dctx: Variant = dmg_ctx_cls.new(source, victim, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				dctx.is_secondary = true
@@ -149,9 +152,11 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 				ctx.apply_lineage_to_damage(dctx)
 				dmg_res_cls.apply_combat_context_defaults(dctx, source)
 				var ok := bool(victim.call(&"take_damage", dctx))
-				if ok and _def.on_hit_buff != null and buff_svc != null and bool(victim.call(&"is_alive")):
-					buff_svc.acquire(_def.on_hit_buff, source, victim)
-				if _def.strike_vfx != null and victim is Node3D and (victim as Node).get_parent() != null:
+				if ok and _def.on_hit_buff != null and buff_svc != null and is_instance_valid(victim) and bool(victim.call(&"is_alive")):
+					var scaled_buff := _def.on_hit_buff.duplicate() as BuffDefinition
+					scaled_buff.duration *= 0.25 + 0.10 * float(tier - 1)
+					buff_svc.acquire(scaled_buff, source if is_instance_valid(source) else null, victim)
+				if _def.strike_vfx != null and is_instance_valid(victim) and victim is Node3D and (victim as Node).get_parent() != null:
 					var vfx := _def.strike_vfx.instantiate() as Node3D
 					if is_instance_valid(vfx):
 						(victim as Node).get_parent().add_child(vfx)

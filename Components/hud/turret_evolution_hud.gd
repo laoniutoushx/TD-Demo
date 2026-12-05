@@ -5,6 +5,7 @@ const RoguelikeForgeOverlayScript = preload("res://Components/hud/roguelike_forg
 const HudPanelStyleScript = preload("res://Components/hud/hud_panel_style.gd")
 
 var forge_overlay: Control = null
+var _challenge_button: Button
 var evolution_panel: PanelContainer = null
 var evolution_bar: HBoxContainer = null
 var info_label: Label = null
@@ -44,6 +45,9 @@ func setup(level_node: Node, layer: CanvasLayer) -> void:
 		if is_instance_valid(forge_overlay):
 			forge_overlay.toggle_forge()
 	)
+
+	if SOS.main.level_controller.campaign_active:
+		_setup_challenge_menu(level_node, layer, forge_btn)
 
 	evolution_panel = PanelContainer.new()
 	evolution_panel.name = "TurretEvolutionPanel"
@@ -485,3 +489,44 @@ func confirm_material_picker(candidate_idx: int = -1, recipe_id: StringName = &"
 		material_picker.visible = false
 	refresh_info_label()
 	return ok
+
+func open_challenge_menu() -> void:
+	if is_instance_valid(_challenge_button):
+		_challenge_button.pressed.emit()
+
+
+func _setup_challenge_menu(level: Level, layer: CanvasLayer, forge_button: Button) -> void:
+	var entrance := Button.new()
+	_challenge_button = entrance
+	entrance.text = "副本"
+	entrance.theme = forge_button.theme
+	entrance.add_to_group("blocks_world_input")
+	layer.add_child(entrance)
+	entrance.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	entrance.offset_left = -286.0
+	entrance.offset_right = -212.0
+	entrance.offset_top = forge_button.offset_top
+	entrance.offset_bottom = forge_button.offset_bottom
+	var menu := PopupMenu.new()
+	entrance.add_child(menu)
+	menu.id_pressed.connect(func(id: int):
+		if id < 2:
+			level.wave_manager.start_resource_batch(id == 1)
+		else:
+			level.wave_manager.start_trial(id == 3)
+	)
+	entrance.pressed.connect(func():
+		menu.clear()
+		for id in 2:
+			var is_wood := id == 1
+			var status := level.wave_manager.resource_batch_status(is_wood)
+			menu.add_item(("%s · %s" % ["刷木（4 只 × 1 木）" if is_wood else "刷钱（8 只 × 6 金）", status]), id)
+			menu.set_item_disabled(id, status != "可挑战")
+		for id in range(2, 4):
+			var is_healing := id == 3
+			var status := level.wave_manager.trial_status(is_healing)
+			menu.add_item("%s · %s" % ["治疗试炼（120 金 + 药剂）" if is_healing else "破阵试炼（80 金）", status], id)
+			menu.set_item_disabled(id, status != "可挑战")
+		menu.position = Vector2i(entrance.get_screen_position() + Vector2(0, entrance.size.y))
+		menu.popup()
+	)

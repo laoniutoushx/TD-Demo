@@ -13,6 +13,7 @@ const WaveClearGoldEffectScript = preload("res://System/combat/effects/wave_clea
 
 var _event_serial := 0
 var session_id: int = 0
+var accepting_events := true
 var session_seed: int = 0
 var rng := RandomNumberGenerator.new()
 var triggers := preload("res://System/combat/battle_trigger_queue.gd").new()
@@ -178,7 +179,7 @@ func _get_ticker() -> CombatTicker:
 
 
 func register_unit(unit: BaseUnit) -> void:
-	if not is_instance_valid(unit):
+	if not accepting_events or not is_instance_valid(unit) or not unit.is_alive() or unit.is_queued_for_deletion():
 		return
 	var id := unit.get_instance_id()
 	if _units.has(id):
@@ -244,6 +245,19 @@ func _release_unit_bundles(id: int) -> void:
 
 
 func _on_unit_left(unit: BaseUnit, id: int) -> void:
+	_unregister_unit(id, unit)
+
+
+func _on_unit_tree_exiting(id: int) -> void:
+	var ref: WeakRef = _units.get(id)
+	if ref != null:
+		_unregister_unit(id, ref.get_ref() as BaseUnit)
+
+
+func _unregister_unit(id: int, unit: BaseUnit) -> void:
+	if not _units.erase(id):
+		return
+	var was_ally := _ally_units.erase(id)
 	if is_instance_valid(unit) and unit.has_method(&"on_removed_from_battle_context"):
 		unit.call(&"on_removed_from_battle_context")
 	_release_unit_bundles(id)
@@ -252,24 +266,7 @@ func _on_unit_left(unit: BaseUnit, id: int) -> void:
 		if mounts.has(id):
 			mounts[id].release_all()
 			mounts.erase(id)
-	var was_ally := _ally_units.has(id)
-	_units.erase(id)
-	_ally_units.erase(id)
-	if was_ally:
-		recompute_synergies()
-
-
-func _on_unit_tree_exiting(id: int) -> void:
-	_release_unit_bundles(id)
-	for subscription in _scoped_bundles.values():
-		var mounts: Dictionary = subscription.mounts
-		if mounts.has(id):
-			mounts[id].release_all()
-			mounts.erase(id)
-	var was_ally := _ally_units.has(id)
-	_units.erase(id)
-	_ally_units.erase(id)
-	if was_ally:
+	if was_ally and accepting_events:
 		recompute_synergies()
 
 
@@ -474,6 +471,8 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 
 
 func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> int:
+	if not accepting_events or (payload != null and payload.session_id != 0 and payload.session_id != session_id):
+		return 0
 	if rules.presentation_port == null:
 		rules.presentation_port = _get_presentation_port()
 	if payload == null:
@@ -489,6 +488,8 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 
 
 func record_kill(payload: CombatEventPayload) -> void:
+	if not accepting_events or (is_instance_valid(payload.target) and payload.target.has_meta(&"resource_enemy")):
+		return
 	emit_combat_event(&"on_unit_killed", payload)
 	total_kills += 1
 	var kill_mult := float(global_stats.get(&"kill_count_mult", 0.0))
@@ -523,8 +524,14 @@ func record_kill(payload: CombatEventPayload) -> void:
 			var attr_svc2 := _get_attribute_service()
 			for eq in item_map_val.values():
 				if is_instance_valid(eq) and eq.has_method(&"grant_equip_exp"):
+					var milestone := false
+					if eq is Item and eq.is_growth_equip:
+						eq.equip_kills += 1
+						milestone = eq.equip_kills == 30 or eq.equip_kills == 100
+						if eq.item_res != null:
+							eq.item_res.equip_kills = eq.equip_kills
 					var eq_gained: int = eq.call(&"grant_equip_exp", exp_amt)
-					if eq_gained > 0 and attr_svc2 != null and is_instance_valid(SystemUtil.item_system):
+					if (eq_gained > 0 or milestone) and attr_svc2 != null and is_instance_valid(SystemUtil.item_system):
 						SystemUtil.item_system.sync_item_affix_leases(eq, payload.source, attr_svc2)
 
 	kill_streak += 1
@@ -576,6 +583,8 @@ func on_wave_cleared_check(wave_index: int) -> void:
 
 
 func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
+	if not accepting_events:
+		return
 	if statuses != null:
 		buff_service = statuses
 	if ticker != null:
@@ -588,6 +597,8 @@ func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
 
 
 func advance_rules_only(delta: float) -> void:
+	if not accepting_events:
+		return
 	if _local_ticker != null:
 		_local_ticker.advance(delta)
 	if not _advancing_with_statuses and buff_service != null:
@@ -605,7 +616,13 @@ func track_persistent_scope(scope: CombatTypes.LeaseScope) -> void:
 		_persistent_scopes.append(scope)
 
 
+func stop_accepting_events() -> void:
+	accepting_events = false
+	triggers.clear()
+
+
 func clear() -> void:
+	stop_accepting_events()
 	if _local_ticker != null:
 		_local_ticker.cancel_all(&"session_reset")
 	for uid in _unit_bundles.keys():

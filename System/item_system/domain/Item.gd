@@ -65,6 +65,7 @@ var random_affixes: Dictionary = {}
 var is_growth_equip: bool = false
 var equip_level: int = 1
 var equip_exp: float = 0.0
+var equip_kills := 0
 var equip_max_level: int = 15
 var stat_per_level: Dictionary = {}
 var refine_level: int = 0
@@ -82,6 +83,9 @@ func grant_equip_exp(amount: float, base_req: float = 80.0, exp_growth: float = 
 		equip_level += 1
 		gained += 1
 		req = base_req * pow(exp_growth, equip_level - 1)
+	if item_res != null:
+		item_res.equip_level = equip_level
+		item_res.equip_exp = equip_exp
 	return gained
 
 

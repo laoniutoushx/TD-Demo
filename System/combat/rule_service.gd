@@ -153,7 +153,7 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 		var subscription: StringName = def.merge_group if def.merge_group != &"" else StringName("%s#%d" % [String(def.rule_id) if def.rule_id != &"" else "rule", lid])
 		var next_depth: int = payload.depth + 1
 
-		var action := Callable(self, &"_execute_entry").bind(lid, ckey, def, owner, payload)
+		var action := Callable(self, &"_execute_entry").bind(lid, ckey, payload)
 		if trigger_queue != null:
 			if trigger_queue.enqueue(root_id, subscription, next_depth, action):
 				enqueued += 1
@@ -201,10 +201,16 @@ func _evaluate_conditions(def: TriggerRuleDefinition, payload: CombatEventPayloa
 	return true
 
 
-func _execute_entry(lid: int, ckey: String, def: TriggerRuleDefinition, owner: Object, payload: CombatEventPayload) -> void:
+func _execute_entry(lid: int, ckey: String, payload: CombatEventPayload) -> void:
 	if not _entries.has(lid):
 		return
-	if def.scope == TriggerRuleDefinition.RuleScope.UNIT and not is_instance_valid(owner):
+	var entry: Dictionary = _entries[lid]
+	var def: TriggerRuleDefinition = entry["definition"]
+	var owner_ref: WeakRef = entry["owner_ref"]
+	var owner: Object = owner_ref.get_ref() if owner_ref != null else null
+	if (owner_ref != null or def.scope == TriggerRuleDefinition.RuleScope.UNIT) and not is_instance_valid(owner):
+		return
+	if owner is BaseUnit and (not owner.is_alive() or owner.is_queued_for_deletion()):
 		return
 	# Several events can enqueue before the first one consumes its allowance.
 	if def.cooldown > 0.0 and float(_cooldowns.get(ckey, 0.0)) > 0.0:

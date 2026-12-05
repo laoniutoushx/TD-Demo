@@ -31,7 +31,7 @@ func is_card_eligible(card: TacticalCardDefinition, deployed_tower_types: Dictio
 		return false
 	if card.unique_per_run and taken_card_ids.has(card.card_id):
 		return false
-	if not card.unique_per_run and card.max_stacks > 0 and int(card_stacks.get(card.card_id, 0)) >= card.max_stacks:
+	if not card.unique_per_run and card.max_stacks > 0 and int(card_stacks.get(card.card_id, 0)) >= get_card_max_level(card):
 		return false
 	if card.required_tower_type != &"":
 		if not deployed_tower_types.has(card.required_tower_type):
@@ -154,6 +154,10 @@ func get_card_level(card_id: StringName) -> int:
 func get_card_max_level(card: TacticalCardDefinition) -> int:
 	if card == null or card.unique_per_run:
 		return 1
+	if card.pantheon != &"" and card.bundle != null:
+		for mod in card.bundle.stat_modifiers:
+			if mod != null and mod.op == CombatTypes.ModOp.PERCENT_ADD and mod.value > 0.0 and mod.attribute not in [&"bounce_times", &"multi_shot_count"]:
+				return clampi(card.max_stacks, 1, 3)
 	return maxi(1, card.max_stacks)
 
 
@@ -165,14 +169,30 @@ func get_level_multiplier(card: TacticalCardDefinition, level: int) -> float:
 func build_leveled_bundle(card: TacticalCardDefinition, level: int) -> ModifierBundle:
 	if card == null or card.bundle == null:
 		return null
-	if level <= 1:
+	var balance_percent := card.pantheon != &"" and card.card_scope in [TacticalCardDefinition.CardScope.GLOBAL_RULE, TacticalCardDefinition.CardScope.TOWER_TYPE, TacticalCardDefinition.CardScope.TARGET_UNIT]
+	if level <= 1 and not balance_percent:
 		return card.bundle
 	var b := card.bundle.duplicate(true) as ModifierBundle
 	var mult := get_level_multiplier(card, level)
 	for mod in b.stat_modifiers:
 		if mod == null:
 			continue
-		if mod.attribute in [&"bounce_times", &"multi_shot_count"]:
+		if balance_percent and mod.op == CombatTypes.ModOp.PERCENT_ADD and mod.value > 0.0:
+			var global := card.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE
+			mod.value = minf(mod.value, 0.02 if global else 0.05) * (1.0 + (0.5 if global else 0.7) * float(maxi(0, level - 1)))
+			if global:
+				var used := 0.0
+				for other in pool:
+					if other.card_id == card.card_id or other.card_scope != TacticalCardDefinition.CardScope.GLOBAL_RULE or other.bundle == null:
+						continue
+					var other_level := get_card_level(other.card_id)
+					if other_level <= 0:
+						continue
+					for other_mod in other.bundle.stat_modifiers:
+						if other_mod != null and other_mod.attribute == mod.attribute and other_mod.op == CombatTypes.ModOp.PERCENT_ADD and other_mod.value > 0.0:
+							used += minf(other_mod.value, 0.02) * (1.0 + 0.5 * float(other_level - 1))
+				mod.value = minf(mod.value, maxf(0.0, 0.15 - used))
+		elif mod.attribute in [&"bounce_times", &"multi_shot_count"]:
 			mod.value *= float(level)
 		else:
 			mod.value *= mult
@@ -224,41 +244,71 @@ func _fmt_stat_val(val: float, is_pct: bool) -> String:
 	return "%+.1f" % val
 
 
+func _format_modifier_diff(mod: AttributeModifierDef, current: float, next: float) -> String:
+	if mod.attribute == &"move_speed" and mod.op == CombatTypes.ModOp.MULTIPLY:
+		current = maxf(current, -0.65)
+		next = maxf(next, -0.65)
+	if is_equal_approx(current, next):
+		return ""
+	var title := str(STAT_PREVIEW_NAMES.get(mod.attribute, mod.attribute))
+	var is_pct := mod.attribute not in [&"bounce_times", &"multi_shot_count"] and (mod.op == CombatTypes.ModOp.MULTIPLY or absf(mod.value) < 1.0)
+	return "%s %s → %s" % [title, _fmt_stat_val(current, is_pct), _fmt_stat_val(next, is_pct)]
+
+
 func format_card_level_diff(card: TacticalCardDefinition) -> String:
 	if card == null:
 		return ""
+	if card.immediate_feathers > 0:
+		return "羽灵 +%d" % card.immediate_feathers
 	var cur := get_card_level(card.card_id)
 	var max_lv := get_card_max_level(card)
 	var nxt := mini(cur + 1, max_lv)
 	var parts: Array[String] = []
 	if card.card_scope == TacticalCardDefinition.CardScope.COMMAND_SKILL and card.grant_skill_meta != null:
 		var base_cd := float(card.grant_skill_meta.get(&"cooldown"))
-		var cur_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(maxi(0, cur - 1)))) if cur > 0 else base_cd
-		var nxt_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(maxi(0, nxt - 1))))
-		if cur > 0:
-			parts.append("冷却 %.1fs→%.1fs" % [cur_cd, nxt_cd])
+		var cur_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(cur - 1))) if cur > 1 else base_cd
+		var nxt_cd := maxf(2.0, base_cd * maxf(0.55, 1.0 - 0.08 * float(nxt - 1))) if nxt > 1 else base_cd
+		parts.append("冷却 %.1f 秒 → %.1f 秒" % [cur_cd, nxt_cd] if cur > 0 else "冷却 %.1f 秒" % nxt_cd)
 		var base_wave := int(card.grant_skill_meta.get(&"wave"))
 		if base_wave > 1:
 			var cur_w := (base_wave + maxi(0, cur - 1)) if cur > 0 else 0
 			var nxt_w := base_wave + maxi(0, nxt - 1)
-			parts.append("弹跳 %d→%d" % [cur_w, nxt_w])
-		else:
-			var cur_pct := roundi((1.0 + 0.35 * float(maxi(0, cur - 1))) * 100.0) if cur > 0 else 0
-			var nxt_pct := roundi((1.0 + 0.35 * float(maxi(0, nxt - 1))) * 100.0)
-			parts.append("威力 %d%%→%d%%" % [cur_pct, nxt_pct])
+			parts.append("弹跳 %d → %d" % [cur_w, nxt_w] if cur > 0 else "弹跳 %d 次" % nxt_w)
+		var ability := card.grant_skill_meta.get(&"ability_definition") as AbilityDefinition
+		if ability != null and cur > 0 and base_wave <= 1:
+			var old_extra := float(cur - 1)
+			var new_extra := float(nxt - 1)
+			for phase in ability.phases:
+				if phase == null:
+					continue
+				for effect in phase.on_enter + phase.sustained:
+					if effect == null:
+						continue
+					var distance: Variant = effect.get(&"distance_m")
+					if distance != null and not is_zero_approx(float(distance)):
+						parts.append("聚拢距离 %.2f → %.2f 米" % [float(distance) * (1.0 + 0.12 * old_extra), float(distance) * (1.0 + 0.12 * new_extra)])
+					var ally_buff := effect.get(&"ally_buff") as BuffDefinition
+					if ally_buff != null:
+						for mod in ally_buff.modifiers:
+							if mod != null:
+								var diff := _format_modifier_diff(mod, mod.value * (1.0 + 0.30 * old_extra), mod.value * (1.0 + 0.30 * new_extra))
+								if not diff.is_empty() and not parts.has(diff):
+									parts.append(diff)
 	else:
 		var cur_mult := get_level_multiplier(card, cur) if cur > 0 else 0.0
 		var nxt_mult := get_level_multiplier(card, nxt)
 		if card.bundle != null:
-			for mod in card.bundle.stat_modifiers:
+			var current_bundle := build_leveled_bundle(card, cur) if cur > 0 else null
+			var next_bundle := build_leveled_bundle(card, nxt)
+			for i in card.bundle.stat_modifiers.size():
+				var mod := card.bundle.stat_modifiers[i]
 				if mod == null or parts.size() >= 2:
 					continue
-				var sname: String = str(STAT_PREVIEW_NAMES.get(mod.attribute, String(mod.attribute)))
-				var is_discrete: bool = mod.attribute in [&"bounce_times", &"multi_shot_count"]
-				var is_pct: bool = (not is_discrete) and (mod.op == CombatTypes.ModOp.MULTIPLY or absf(mod.value) < 1.0)
-				var v0 := mod.value * (float(cur) if is_discrete else cur_mult)
-				var v1 := mod.value * (float(nxt) if is_discrete else nxt_mult)
-				parts.append("%s %s→%s" % [sname, _fmt_stat_val(v0, is_pct), _fmt_stat_val(v1, is_pct)])
+				var v0 := current_bundle.stat_modifiers[i].value if current_bundle != null else 0.0
+				var v1 := next_bundle.stat_modifiers[i].value
+				var diff := _format_modifier_diff(mod, v0, v1)
+				if not diff.is_empty():
+					parts.append(diff)
 		for gk in card.global_stat_deltas.keys():
 			if parts.size() >= 2:
 				break
@@ -268,9 +318,53 @@ func format_card_level_diff(card: TacticalCardDefinition) -> String:
 			var gname: String = str(STAT_PREVIEW_NAMES.get(StringName(str(gk)), str(gk)))
 			var is_pct := absf(delta) <= 2.0 and StringName(str(gk)) != &"wave_bonus_gold"
 			parts.append("%s %s→%s" % [gname, _fmt_stat_val(delta * cur_mult, is_pct), _fmt_stat_val(delta * nxt_mult, is_pct)])
-		if parts.is_empty() and cur > 0:
-			parts.append("等级提升：Lv.%d → Lv.%d（效果强化至 %d%%）" % [cur, nxt, roundi(nxt_mult * 100.0)])
-	return " · ".join(parts)
+		if card.bundle != null and parts.size() < 2:
+			if card.bundle.item_slot_unlock_bonus > 0:
+				parts.append("装备槽 +%d" % card.bundle.item_slot_unlock_bonus)
+			parts.append_array(_format_trigger_diffs(card.bundle, cur_mult, nxt_mult, 2 - parts.size(), cur, nxt))
+	if card.reroll_bonus > 0:
+		parts.append("重抽次数 +%d" % card.reroll_bonus)
+	if card.card_scope == TacticalCardDefinition.CardScope.SYNERGY_BOOST and card.synergy_id != &"":
+		parts.append("羁绊计数 +%d" % card.synergy_count_delta)
+	return "\n".join(parts)
+
+
+func _format_trigger_diffs(bundle: ModifierBundle, current: float, next: float, limit: int, cur_level: int, next_level: int) -> Array[String]:
+	var parts: Array[String] = []
+	var properties := {
+		&"damage_multiplier": "触发伤害系数",
+		&"flat_bonus": "触发附伤",
+		&"primary_damage": "触发伤害",
+		&"aoe_damage": "范围伤害",
+		&"percent_max_hp": "生命值伤害比例",
+		&"gold_amount": "触发金币",
+		&"armor_shred": "触发削甲",
+	}
+	for rule in bundle.trigger_rules:
+		if rule == null:
+			continue
+		for effect in rule.effects:
+			if effect == null:
+				continue
+			for property in properties:
+				var value: Variant = effect.get(property)
+				if value != null and not is_zero_approx(float(value)) and parts.size() < limit:
+					var is_pct: bool = property in [&"damage_multiplier", &"percent_max_hp"]
+					parts.append("%s %s → %s" % [properties[property], _fmt_stat_val(float(value) * current, is_pct), _fmt_stat_val(float(value) * next, is_pct)])
+			for property in [&"on_hit_buff", &"buff_definition", &"impact_buff"]:
+				var buff := effect.get(property) as BuffDefinition
+				if buff != null:
+					for mod in buff.modifiers:
+						if mod != null and parts.size() < limit:
+							var diff := _format_modifier_diff(mod, mod.value * current, mod.value * next)
+							if not diff.is_empty() and not parts.has(diff):
+								parts.append(diff)
+			var duration: Variant = effect.get(&"duration")
+			if cur_level > 0 and duration != null and float(duration) > 0.0 and parts.size() < limit:
+				parts.append("触发时长 %.1f → %.1f 秒" % [float(duration) * (1.0 + 0.2 * float(cur_level - 1)), float(duration) * (1.0 + 0.2 * float(next_level - 1))])
+			if parts.size() >= limit:
+				return parts
+	return parts
 
 
 func apply_card(

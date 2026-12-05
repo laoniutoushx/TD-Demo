@@ -7,8 +7,18 @@ var event_id := 0
 var parent_event_id := 0
 var session_id := 0
 var depth: int = 0
-var source: Object = null
-var target: Object = null
+var _source_ref: WeakRef
+var source: Object:
+	get:
+		return _source_ref.get_ref() as Object if _source_ref != null else null
+	set(value):
+		_source_ref = weakref(value) if is_instance_valid(value) else null
+var _target_ref: WeakRef
+var target: Object:
+	get:
+		return _target_ref.get_ref() as Object if _target_ref != null else null
+	set(value):
+		_target_ref = weakref(value) if is_instance_valid(value) else null
 var position: Vector3 = Vector3.ZERO
 var damage_ctx: RefCounted = null
 var damage_result: RefCounted = null

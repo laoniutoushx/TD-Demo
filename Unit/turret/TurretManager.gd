@@ -1,5 +1,6 @@
 class_name TurretManager extends Node3D
 
+const RoadPath = preload("res://System/movement/baked_path_data.gd")
 const BattleInput = preload("res://Scripts/utils/BattleInput.gd")
 const HOLOGRAM_VALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_valid_mat.tres")
 const HOLOGRAM_INVALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_invalid_mat.tres")
@@ -19,6 +20,9 @@ var cell_mesh_container: Dictionary = {}
 ## 记录被占用的 2m 细分子格字典: occupied[subcell_vector3i] = building_instance_id
 var occupied: Dictionary = {}
 var grid: GridMap
+var _road_path: RefCounted
+var _road_half_width := 0.0
+var _road_cells: Dictionary = {}
 var preview_cell := Vector3i.ZERO # 当前鼠标锁定的基准 2m 子格坐标
 var preview_valid := false
 var last_reason := ""
@@ -27,6 +31,11 @@ var _active_range_indicator: Node = null
 
 func _ready() -> void:
 	grid = get_parent().get_node("GridMap")
+	var path := get_parent().get_node_or_null(^"Path3D") as Path3D
+	var road := get_parent().get_node_or_null(^"Environment/MonsterRoad")
+	if path != null and road != null:
+		_road_path = RoadPath.for_path3d(path)
+		_road_half_width = float(road.get(&"road_width")) * 0.5
 	SignalBus.building_floor_indicator_show.connect(_on_building_floor_indicator_show)
 	SignalBus.building_floor_indicator_hide.connect(_on_building_floor_indicator_hide)
 	SOS.main.turret_manager = self
@@ -94,11 +103,27 @@ func get_subcell_state(subcell: Vector3i) -> int:
 	if occupied.has(subcell):
 		return 2 # 已被建筑占用
 	var pt = subcell_to_world(subcell)
+	if is_road_subcell(subcell):
+		return 0
 	if is_instance_valid(grid):
 		var macro_cell = grid.local_to_map(grid.to_local(pt))
 		if grid.get_cell_item(macro_cell) == 0:
 			return 1 # 可建造
 	return 0 # 不可建 / 道路
+
+func is_road_subcell(subcell: Vector3i) -> bool:
+	if _road_path == null or not _road_path.is_valid_path():
+		return false
+	if not _road_cells.has(subcell):
+		var point := subcell_to_world(subcell)
+		var nearest: Dictionary = _road_path.sample_at_distance(_road_path.get_closest_distance(point))
+		var center: Vector3 = nearest["position"]
+		var right: Vector3 = nearest["right"]
+		var distance := Vector2(point.x - center.x, point.z - center.z).length()
+		var half_cell_projection := SUBCELL_SIZE * 0.5 * (absf(right.x) + absf(right.z))
+		_road_cells[subcell] = distance < _road_half_width + half_cell_projection
+	return _road_cells[subcell]
+
 
 func placement_reason(base_subcell: Vector3i, definition: BaseUnitResource = null) -> String:
 	for sub in footprint_cells(base_subcell, definition):
@@ -106,7 +131,7 @@ func placement_reason(base_subcell: Vector3i, definition: BaseUnitResource = nul
 		if st == 2:
 			return "地块已被建筑占用"
 		if st == 0:
-			return "占地范围包含不可建造地块"
+			return "占地范围包含道路" if is_road_subcell(sub) else "占地范围包含不可建造地块"
 	return ""
 
 ## 计算防御塔落位的物理世界中心坐标（4 个子格几何中心）
@@ -221,41 +246,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			SOS.main.message_bar.set_message(last_reason if last_reason != "" else "请选择可建造地块")
 			return
 
-		var is_shift = event.shift_pressed
-		var confirmed_cell = preview_cell
-		var action_bar_ref = BaseSlot.action_bar if is_instance_valid(BaseSlot.action_bar) else (SOS.main.get(&"action_bar") if is_instance_valid(SOS.main) else null)
-		var bar_was_temp_hidden: bool = action_bar_ref != null and bool(action_bar_ref.get(&"_temp_hidden_by_aiming"))
-		var ok = confirm_build(confirmed_cell)
-		if ok:
+		if confirm_build(preview_cell, event.shift_pressed):
 			get_viewport().set_input_as_handled()
-			# 3. Shift 连续建造队列支持
-			if is_shift and skill_context and is_instance_valid(skill_context.skill):
-				_continue_shift_build()
-				if bar_was_temp_hidden and is_instance_valid(turret) and action_bar_ref != null:
-					action_bar_ref.temp_hide_for_aiming()
 
-func _continue_shift_build() -> void:
-	var cost_reason = ""
-	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-		cost_reason = SOS.main.player_controller.validate_skill_cost(skill_context)
-	if cost_reason != "":
-		SOS.main.message_bar.set_message(cost_reason)
-		return
-
-	var definition: BaseUnitResource = skill_context.skill.skill_meta_res.building_res
-	if definition != null:
-		turret = SystemUtil.unit_system.create_unit(definition, SOS.main.player_controller.player_group_idx)
-		add_child(turret)
-		turret.global_position = placement_position(preview_cell) + Vector3.UP * 0.001
-		_apply_hologram(preview_valid)
-		_update_range_indicator(true)
-
-func confirm_build(cell: Vector3i) -> bool:
+func confirm_build(cell: Vector3i, keep_placing: bool = false) -> bool:
 	var level := get_parent() as Level
 	var is_opening_gate := level != null and level.wave_manager != null and level.wave_manager.cur_wave_index == 0
 	if is_opening_gate and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
 		return false
 	if not is_instance_valid(turret) or skill_context == null or placement_reason(cell) != "": return false
+	var skill := skill_context.skill
+	if not is_instance_valid(skill):
+		return false
+	if not skill.cool_down_timer.is_stopped():
+		SOS.main.message_bar.set_message("建造冷却中 · %.1f 秒" % skill.cool_down_timer.time_left)
+		return false
 	var reason := SOS.main.player_controller.validate_skill_cost(skill_context)
 	if reason != "":
 		SOS.main.message_bar.set_message(reason)
@@ -263,21 +268,44 @@ func confirm_build(cell: Vector3i) -> bool:
 	var building: BaseUnit = turret
 	var point := placement_position(cell) + Vector3.UP * 0.001
 	var cells := footprint_cells(cell)
+	var fp := get_effective_footprint()
+	_restore_turret_materials()
+	_update_range_indicator(false)
+	skill_context.building = building
+	skill_context.callback = _finish_building.bind(building, point)
+	building.global_position = point
+	var previous_release := skill_context.release_id
+	skill.change_state(Skill.SKILL_STATE.Release, keep_placing)
+	skill_context.building = null
+	skill_context.callback = Callable()
+	if skill_context.release_id == previous_release:
+		_apply_hologram(preview_valid)
+		_update_range_indicator(true)
+		return false
+
+	turret = null
+	preview_valid = false
 	for reserved_cell in cells: occupied[reserved_cell] = building.get_instance_id()
 	building.set_meta("build_cell", cell)
 	building.set_meta("build_cells", cells)
 	building.tree_exiting.connect(_release_cells.bind(cells, building.get_instance_id()), CONNECT_ONE_SHOT)
 	building.logical_death.connect(_on_building_left.bind(cells, building.get_instance_id()), CONNECT_ONE_SHOT)
-	_restore_turret_materials()
-	_update_range_indicator(false)
-	var fp := get_effective_footprint()
 	var clearance := maxf(float(fp.x), float(fp.y)) * SUBCELL_SIZE * 0.72
 	if is_instance_valid(SystemUtil.item_system):
 		SystemUtil.item_system.eject_chests_from_footprint(point, clearance, get_tree())
-	skill_context.building = building
-	skill_context.callback = _finish_building.bind(building, point)
-	building.global_position = point
-	skill_context.skill.change_state(Skill.SKILL_STATE.Release)
+	if keep_placing and skill.current_state == Skill.SKILL_STATE.Building_Indicate:
+		skill_context.cost_paid = false
+		var next_reason := SOS.main.player_controller.validate_skill_cost(skill_context)
+		if next_reason.is_empty():
+			_spawn_preview(skill.skill_meta_res.building_res)
+			if is_instance_valid(turret):
+				turret.global_position = point
+			var camera := get_viewport().get_camera_3d()
+			if camera is RayPicker:
+				callable_build_turret(camera.ray_cast_3d, grid)
+		else:
+			SOS.main.message_bar.set_message(next_reason)
+			skill.change_state(Skill.SKILL_STATE.Idle)
 	return true
 
 func _finish_building(building: BaseUnit, point: Vector3) -> void:
@@ -387,15 +415,8 @@ func _on_building_floor_indicator_show(context: SkillContext) -> void:
 	cancel_preview()
 	skill_context = context
 	skill_context.cost_paid = false
-	_clear_cell_mesh_indicator_in_position()
 	_ensure_tactical_grid()
-
-	var definition: BaseUnitResource = context.skill.skill_meta_res.building_res
-	if definition != null:
-		turret = SystemUtil.unit_system.create_unit(definition, SOS.main.player_controller.player_group_idx)
-		add_child(turret)
-		_apply_hologram(false)
-		_update_range_indicator(true)
+	_spawn_preview(context.skill.skill_meta_res.building_res)
 
 	# 开启战术全息网格
 	if is_instance_valid(tactical_grid):
@@ -423,6 +444,14 @@ func _on_building_floor_indicator_show(context: SkillContext) -> void:
 		cell_mesh_indicator = cell_mesh_indicator_scene.instantiate()
 		add_child(cell_mesh_indicator)
 	SignalBus.ray_picker_regist.emit(callable_build_turret)
+
+func _spawn_preview(definition: BaseUnitResource) -> void:
+	if definition == null:
+		return
+	turret = SystemUtil.unit_system.create_unit(definition, SOS.main.player_controller.player_group_idx)
+	add_child(turret)
+	_apply_hologram(false)
+	_update_range_indicator(true)
 
 func _on_building_floor_indicator_hide(context: SkillContext) -> void:
 	if context != skill_context: return

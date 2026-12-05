@@ -75,6 +75,9 @@ enum ITEM_RELEASE_TYPE{
 @export_group("Six-Tier & Growth Equipment")
 @export_enum("WHITE", "GREEN", "BLUE", "RED", "PURPLE", "ORANGE") var rarity_tier: int = 0
 @export var random_affixes: Dictionary = {}
+@export var equip_level := 1
+@export var equip_exp := 0.0
+@export var equip_kills := 0
 @export var is_growth_equip: bool = false
 @export var equip_max_level: int = 10
 @export var stat_per_level: Dictionary = {}

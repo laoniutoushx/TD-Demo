@@ -11,7 +11,7 @@ enum VFX_TYPE {
 }
 
 var vfx_res_map: Dictionary = {}
-var _pool: Dictionary = {}
+var _pool: Dictionary = {}  # VFX key -> instance IDs
 var session_active: bool = true
 var _session_generation: int = 1
 var _vfx_generations: Dictionary = {}  # instance_id -> int
@@ -28,7 +28,7 @@ func play_electro_shock(target: Node3D, duration: float = 0.4) -> void:
 		return
 	if target.has_meta(&"_electro_shock_vfx"):
 		var existing: Variant = target.get_meta(&"_electro_shock_vfx")
-		if existing is Node3D and is_instance_valid(existing) and existing.has_method(&"apply_to_unit"):
+		if is_instance_valid(existing) and existing is Node3D and not existing.is_queued_for_deletion() and existing.get_parent() == target and existing.has_method(&"apply_to_unit"):
 			existing.call(&"apply_to_unit", target, duration)
 			return
 	var shock := create_vfx("electro_shock", VFX_TYPE.RUNNING)
@@ -139,8 +139,9 @@ func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
 	# 1. Check object pool
 	var pool_list: Array = _pool.get(path, [])
 	while not pool_list.is_empty():
-		var recycled: Node3D = pool_list.pop_back()
-		if is_instance_valid(recycled):
+		var recycled := instance_from_id(pool_list.pop_back()) as Node3D
+		if is_instance_valid(recycled) and not recycled.is_queued_for_deletion():
+			recycled.remove_meta(&"vfx_pooled")
 			if recycled.get_parent():
 				recycled.get_parent().remove_child(recycled)
 			_prepare_vfx_for_reuse(recycled)
@@ -190,6 +191,8 @@ func schedule_recycle(vfx_node: Node3D, delay: float) -> void:
 func recycle_vfx(vfx_node: Node3D) -> void:
 	if not is_instance_valid(vfx_node) or vfx_node.is_queued_for_deletion():
 		return
+	if vfx_node.has_meta(&"vfx_pooled"):
+		return
 	if not session_active:
 		vfx_node.queue_free()
 		return
@@ -197,6 +200,8 @@ func recycle_vfx(vfx_node: Node3D) -> void:
 		var key: String = vfx_node.get_meta(&"vfx_key")
 		var pool_list: Array = _pool.get_or_add(key, [])
 		if pool_list.size() < MAX_POOL_CAPACITY:
+			vfx_node.set_meta(&"vfx_pooled", true)
+			_bump_vfx_generation(vfx_node)
 			vfx_node.set_process(false)
 			vfx_node.set_physics_process(false)
 			vfx_node.visible = false
@@ -208,7 +213,7 @@ func recycle_vfx(vfx_node: Node3D) -> void:
 				if vfx_node.get_parent():
 					vfx_node.get_parent().remove_child(vfx_node)
 				add_child(vfx_node)
-			pool_list.push_back(vfx_node)
+			pool_list.push_back(vfx_node.get_instance_id())
 			return
 
 	vfx_node.queue_free()
@@ -242,11 +247,6 @@ func reset_session() -> void:
 	session_active = false
 	_session_generation += 1
 	_vfx_generations.clear()
-	for key in _pool:
-		var list: Array = _pool[key]
-		for node in list:
-			if is_instance_valid(node):
-				node.queue_free()
 	_pool.clear()
 	for effect in get_children():
 		effect.queue_free()

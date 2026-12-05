@@ -464,6 +464,9 @@ func action_craft_legendary() -> bool:
 	var recipe_id: StringName = _legendary_recipe.get_item_metadata(_legendary_recipe.selected)
 	var rec: Resource = load("res://System/combat/content_registry.gd").get_legendary_item_recipe(recipe_id)
 	var req_dust: int = int(rec.get(&"dust_cost")) if rec != null else 80
+	if SOS.main.level_controller.campaign_active and SOS.main.player_controller.wood < 6:
+		_status_label.text = "橙装合成需要 6 木材"
+		return false
 	if sel.size() != 2 or not is_instance_valid(SystemUtil.item_system):
 		_status_label.text = "请选择 2 件紫色装备（消耗 %d 粉尘）" % req_dust
 		forge_action_completed.emit(&"craft_legendary", false)

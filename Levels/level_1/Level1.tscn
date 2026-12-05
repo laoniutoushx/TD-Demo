@@ -293,7 +293,7 @@ material = SubResource("ShaderMaterial_forest_air")
 [node name="MonsterRoad" type="Node3D" parent="Environment"]
 script = ExtResource("script_monster_road")
 path_node_path = NodePath("../../Path3D")
-road_width = 2.4
+road_width = 3.6
 slab_height = 0.08
 curb_height = 0.11
 curb_width = 0.16

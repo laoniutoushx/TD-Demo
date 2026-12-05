@@ -142,7 +142,13 @@ static func format_item_bbcode(item_obj: Variant) -> String:
 	if is_growth:
 		var lv := int(item_obj.get(&"equip_level")) if item_obj.get(&"equip_level") != null else 1
 		var max_lv := int(item_obj.get(&"equip_max_level")) if item_obj.get(&"equip_max_level") != null else 10
-		growth_str = " (成长 Lv.%d/%d)" % [lv, max_lv]
+		growth_str = " (成长 Lv.%d/%d · 击杀 %d)" % [lv, max_lv, int(item_obj.get(&"equip_kills"))]
+		var code := str(item_obj.get(&"code"))
+		if code in ["basher_mace", "storm_crossbow"]:
+			var kills := int(item_obj.get(&"equip_kills"))
+			var first := "护甲穿透 +5%" if code == "basher_mace" else "攻击速率 +5%"
+			var second := "护壳伤害 +10%" if code == "basher_mace" else "暴击率 +3%"
+			growth_str += "\n%s %s · %s %s" % ["已解锁" if kills >= 30 else "30 杀", first, "已解锁" if kills >= 100 else "100 杀", second]
 
 	var lines: Array[String] = []
 	lines.append("[b][color=%s][%s] %s[/color][/b]%s" % [color, r_name, d_name, growth_str])

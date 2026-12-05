@@ -74,6 +74,7 @@ class _DamageRuntime extends EffectRuntime:
 					if _def.consume_scaled_buff_group:
 						bs.remove_group(target, _def.scale_by_buff_stacks_group)
 		var source := ctx.get_source()
+		base_dmg *= float(ctx.source_snapshot.get(&"periodic_damage_scale", 1.0))
 		if target.has_method(&"apply_snapshot_damage"):
 			target.call(&"apply_snapshot_damage", base_dmg)
 		elif target.has_method(&"take_damage"):

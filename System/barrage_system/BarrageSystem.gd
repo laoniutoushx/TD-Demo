@@ -2,6 +2,7 @@ class_name BarrageSystem extends Node3D
 
 const PROJECTILE_SCENE = preload("res://System/barrage_system/projectile.tscn")
 
+var _generation := 0
 var _active_projectiles: Array[Node3D] = []
 
 
@@ -55,6 +56,7 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_u
 		_tint_projectile_effect(effect, tint)
 	projectile.add_child(effect)
 	var target_id = target.get_instance_id()
+	var generation := _generation
 	add_child(projectile)
 	var animation = CommonUtil.get_first_node_by_node_type(effect, "AnimationPlayer")
 	if animation and animation.has_animation(Constants.ANIM_RUN):
@@ -68,7 +70,7 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, attack_u
 	if tree == null:
 		return []
 	await tree.process_frame
-	if not is_inside_tree() or not is_instance_valid(target) or (not independent and not is_instance_valid(source)):
+	if not is_inside_tree() or generation != _generation or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree() or not target.is_alive() or (not independent and not is_instance_valid(source)):
 		return []
 	return [completion[0], target_id, target]
 
@@ -87,6 +89,10 @@ func _tint_projectile_effect(root: Node, tint: Color) -> void:
 
 
 func reset_session() -> void:
+	_generation += 1
 	_active_projectiles.clear()
 	for projectile in get_children():
-		projectile.queue_free()
+		if projectile.has_method(&"cancel_flight"):
+			projectile.cancel_flight()
+		else:
+			projectile.queue_free()

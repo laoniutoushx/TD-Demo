@@ -17,7 +17,7 @@ static func is_selectable(node: Variant) -> bool:
 		return node.is_alive()
 	if node is TreasureChest:
 		return true
-	if node.is_in_group("warehouse_towers"):
+	if node.is_in_group("warehouse_towers") or node.is_in_group("challenge_gates"):
 		return true
 	return false
 

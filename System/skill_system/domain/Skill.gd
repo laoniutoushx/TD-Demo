@@ -126,6 +126,9 @@ var buff_map: Dictionary = {}
 
 # Timer
 var cool_down_timer: Timer
+var charges_remaining := 0
+var charge_capacity := 0
+signal charges_changed
 
 # 禁用 skill
 var _is_disabled = false
@@ -180,6 +183,10 @@ func _ready() -> void:
     cool_down_timer.autostart = false
     cool_down_timer.wait_time = maxf(cooldown, 0.001)
     add_child(cool_down_timer)
+    charge_capacity = skill_meta_res.max_charges if skill_meta_res != null else 0
+    charges_remaining = charge_capacity
+    if charge_capacity > 0:
+        cool_down_timer.timeout.connect(restore_charge)
 
     # player 监听技能释放
     skill_released.connect(SOS.main.player_controller._on_skill_released)
@@ -478,10 +485,45 @@ func _set_action_bar_aiming_hidden(hide_bar: bool) -> void:
             if bar != null and bar.has_method(&"restore_from_aiming"):
                 bar.restore_from_aiming()
 
-func change_state(new_state: SKILL_STATE) -> void:
+func refund_charge() -> void:
+    if charges_remaining >= charge_capacity:
+        return
+    charges_remaining += 1
+    if charges_remaining == charge_capacity:
+        cool_down_timer.stop()
+    charges_changed.emit()
+
+
+func restore_charge() -> void:
+    if charge_capacity <= 0 or charges_remaining >= charge_capacity:
+        return
+    charges_remaining += 1
+    if charges_remaining < charge_capacity:
+        _start_charge_timer()
+    else:
+        cool_down_timer.stop()
+    charges_changed.emit()
+
+
+func _start_charge_timer() -> void:
+    var scale := unit.cooldown_scale if is_instance_valid(unit) else 1.0
+    cool_down_timer.start(maxf(cooldown * scale, 0.001))
+
+
+func _release_skill_context() -> void:
+    var released_context := skill_context.snapshot()
+    skill_released.emit(released_context)
+    SystemUtil.skill_system.release(released_context)
+
+func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -> void:
     var triggered_by_user := manual_user_trigger
     manual_user_trigger = false
     if is_instance_valid(unit) and unit.get(&"is_illusion") == true and new_state != SKILL_STATE.Idle and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, release_type):
+        return
+
+    if charge_capacity > 0 and charges_remaining == 0 and new_state in [
+        SKILL_STATE.Targeted_Indicate, SKILL_STATE.Direction_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Release
+    ]:
         return
 
     if new_state == SKILL_STATE.Release:
@@ -492,6 +534,7 @@ func change_state(new_state: SKILL_STATE) -> void:
             if not SystemUtil.skill_system.can_compile_ability(ab_def):
                 return
         skill_context.cost_paid = false
+        skill_context.paid_charge = false
         skill_context.paid_mana = 0.0
         skill_context.paid_wood = 0
         skill_context.paid_money = 0
@@ -505,7 +548,18 @@ func change_state(new_state: SKILL_STATE) -> void:
                 if err_reason != "":
                     SOS.main.message_bar.set_message(err_reason)
                     return
+        if charge_capacity > 0:
+            skill_context.paid_charge = true
+            charges_remaining -= 1
+            if cool_down_timer.is_stopped():
+                _start_charge_timer()
+            charges_changed.emit()
         skill_context.release_id += 1
+        if keep_building_preview and current_state == SKILL_STATE.Building_Indicate:
+            if cooldown > -1:
+                cool_down_timer.start(maxf(cooldown * unit.cooldown_scale, 0.001))
+            _release_skill_context()
+            return
 
     # 前置条件检查（魔耗）
     # if _is_disabled:
@@ -655,11 +709,7 @@ func change_state(new_state: SKILL_STATE) -> void:
             #     return            
 
             # 技能释放魔法消耗
-            var released_context := skill_context.snapshot()
-            skill_released.emit(released_context)
-
-            # releasing
-            SystemUtil.skill_system.release(released_context)
+            _release_skill_context()
 
             # 技能为持续释放（记录持续释放状态）
             if cast_duration > -1:
@@ -670,7 +720,7 @@ func change_state(new_state: SKILL_STATE) -> void:
                 )
 
             
-            if cooldown > -1:
+            if cooldown > -1 and charge_capacity == 0:
                 change_state(SKILL_STATE.Cool_Down)
             else:
                 change_state(SKILL_STATE.Idle)

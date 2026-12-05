@@ -124,6 +124,11 @@ func _ready() -> void:
 	warehouse_tower.name = "WarehouseTower"
 	add_child(warehouse_tower)
 	warehouse_tower.global_position = Vector3(5.0, 0.165, 0.0)
+	if SOS.main.level_controller.campaign_active:
+		var gate := preload("res://Unit/turret/scenes/challenge_gate.gd").new() as Node3D
+		gate.name = "ChallengeGate"
+		add_child(gate)
+		gate.global_position = warehouse_tower.global_position + Vector3(0.0, 0.0, 3.6)
 
 	item_transfer_controller = ItemTransferControllerScript.new()
 	item_transfer_controller.name = "ItemTransferController"
@@ -135,6 +140,11 @@ func _ready() -> void:
 
 	$BGMPlayer.bus = "Music"
 	$BGMPlayer.volume_db = 0.0
+
+
+func open_challenge_menu() -> void:
+	if is_instance_valid(_evolution_hud):
+		_evolution_hud.open_challenge_menu()
 
 
 func _on_bgm_volume_changed(_value: float) -> void:

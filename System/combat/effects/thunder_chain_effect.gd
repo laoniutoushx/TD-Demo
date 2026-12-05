@@ -30,7 +30,7 @@ class _ThunderChainRuntime extends EffectRuntime:
 		return (loop as SceneTree).root.get_node_or_null(node_name) if loop is SceneTree else null
 
 	func start(ctx: ExecutionContext) -> void:
-		_skill = ctx.source_snapshot.get("skill") as Skill
+		_skill = ctx.get_snapshot_node("skill") as Skill
 		_src_u = ctx.get_source() as BaseUnit
 		_tgt_u = ctx.get_target() as BaseUnit
 		if not is_instance_valid(_skill) or not is_instance_valid(_src_u) or not is_instance_valid(_tgt_u):

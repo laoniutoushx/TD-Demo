@@ -53,6 +53,7 @@ class_name SkillMetaResource extends Resource
 # 释放距离
 @export var release_distance: float = 10.0
 # 技能点数（使用次数）
+@export_range(0, 9) var max_charges: int = 0
 @export var stock: int  = -1
 
 # 技能伤害值

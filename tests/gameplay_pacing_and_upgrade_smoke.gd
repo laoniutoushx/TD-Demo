@@ -140,10 +140,7 @@ func _run() -> void:
 		await create_timer(0.02).timeout
 	assert(bar.layer.visible == false, "ActionBar must stay hidden after 0.1s building_floor_indicator_show")
 
-	# Cancel restores ActionBar
 	build_skill.change_state(skill_cls.SKILL_STATE.Idle)
-	if is_instance_valid(sos.main.turret_manager):
-		sos.main.turret_manager.cancel_preview()
 	await process_frame
 	assert(bar.layer.visible == true, "Cancelling Building_Indicate must restore ActionBar")
 
@@ -199,7 +196,27 @@ func _run() -> void:
 	var level_labels: Array = lvl.draft_overlay.find_children("CardLevelLabel", "Label", true, false)
 	assert(level_labels.size() == 3, "Expected 3 CardLevelLabels")
 	assert("Lv.2 → Lv.3" in (level_labels[0] as Label).text, "Unexpected CardLevelLabel text: %s" % (level_labels[0] as Label).text)
+	var progress_tracks: Array = lvl.draft_overlay.find_children("CardLevelProgress", "HBoxContainer", true, false)
+	assert(progress_tracks.size() == 3 and progress_tracks[0].get_child_count() == 5)
+	assert(progress_tracks[0].get_child(0).color == progress_tracks[0].get_child(1).color)
+	assert(progress_tracks[0].get_child(1).color != progress_tracks[0].get_child(2).color)
+	assert(progress_tracks[0].get_child(2).color != progress_tracks[0].get_child(3).color)
+	var gains: Array = lvl.draft_overlay.find_children("CardDiffLabel", "Label", true, false)
+	assert(gains.size() == 3 and "冷却" in gains[1].text and "弹跳" in gains[1].text)
 	lvl.draft_overlay.close_draft()
+
+	var gravity = registry.get_blessing(&"command_gravity_vortex")
+	var gravity_base = gravity.grant_skill_meta.ability_definition.phases[0].on_enter[0]
+	var base_periodic_distance: float = gravity_base.periodic_effects[0].distance_m
+	for rank in range(1, 4):
+		bctx.draft.current_offer.assign([gravity])
+		assert(lvl.draft_overlay.open_draft(lvl, 1))
+		lvl.draft_overlay._on_pick_card(gravity)
+		assert(bctx.draft.get_card_level(gravity.card_id) == rank)
+	var upgraded_gravity = lvl.builder.skill_map[gravity.grant_skill_meta.code]
+	var upgraded_periodic = upgraded_gravity.skill_meta_res.ability_definition.phases[0].on_enter[0].periodic_effects[0]
+	assert(is_equal_approx(upgraded_periodic.distance_m, base_periodic_distance * 1.24))
+	assert(is_equal_approx(gravity_base.periodic_effects[0].distance_m, base_periodic_distance))
 
 	# Overview HUD shows Lv.2/5
 	if is_instance_valid(lvl.build_overview_hud):
@@ -255,6 +272,93 @@ func _run() -> void:
 	var haste_enemy = sys_util.unit_system.create_unit(haste_res, 1)
 	lvl.add_child(haste_enemy)
 	assert(is_equal_approx(haste_enemy.move_speed, w1_enm.move_speed * 1.25), "haste affix must multiply move_speed by 1.25")
+
+	# Shift uses the same confirmed placement path twice while keeping the preview active.
+	pc.refresh_selection_units({lvl.builder.get_instance_id(): lvl.builder}, lvl.builder.global_position, pc.PLAYER_STATUS.DEFAULT)
+	await process_frame
+	bar.skill_bar_comp._on_slot_clicked(build_skill.slot)
+	await create_timer(0.15).timeout
+	var manager = lvl.turret_manager
+	var build_cells: Array[Vector3i] = []
+	for cell in manager.grid.get_used_cells():
+		var point: Vector3 = manager.grid.to_global(manager.grid.map_to_local(cell))
+		var subcell: Vector3i = manager.world_to_subcell(point) - Vector3i(1, 0, 1)
+		if manager.placement_reason(subcell) == "":
+			build_cells.append(subcell)
+		if build_cells.size() == 2:
+			break
+	assert(build_cells.size() == 2, "Expected two buildable cells")
+	var original_money: int = pc.money
+	var price: int = manager.turret.money_cost
+	pc.set_money(lvl.builder, maxi(original_money, 3 * price))
+	var start_money: int = pc.money
+	var first: Node3D = manager.turret
+	assert(manager.confirm_build(build_cells[0], true), "First Shift placement failed")
+	assert(is_instance_valid(manager.turret) and manager.turret != first, "Shift must create a fresh preview")
+	assert(not manager.placement_reason(build_cells[0]).is_empty(), "First footprint must be reserved")
+	assert(build_skill.current_state == skill_cls.SKILL_STATE.Building_Indicate and not bar.layer.visible)
+	var second: Node3D = manager.turret
+	assert(not manager.confirm_build(build_cells[1], true), "Shift placement must respect cooldown")
+	await build_skill.cool_down_timer.timeout
+	assert(manager.confirm_build(build_cells[1], true), "Second Shift placement failed")
+	assert(pc.money == start_money - 2 * price, "Each building must charge exactly once")
+	var cancelled_preview: Node3D = manager.turret
+
+	# Cancel restores ActionBar
+	var cancel := InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	cancel.pressed = true
+	manager._unhandled_input(cancel)
+	await process_frame
+	assert(bar.layer.visible == true, "Cancelling Building_Indicate must restore ActionBar")
+	assert(not is_instance_valid(cancelled_preview) and is_instance_valid(first) and is_instance_valid(second))
+	pc.set_money(lvl.builder, original_money)
+
+	var vfx_system = sys_util.vfx_system
+	var effect: Node3D = vfx_system.create_vfx("hit_sparks", null)
+	assert(is_instance_valid(effect))
+	vfx_system.recycle_vfx(effect)
+	vfx_system.recycle_vfx(effect)
+	assert(vfx_system.create_vfx("hit_sparks", null) == effect, "Recycling twice must not duplicate a pool entry")
+	vfx_system.recycle_vfx(effect)
+	var old_effect_id := effect.get_instance_id()
+	effect.free()
+	var replacement: Node3D = vfx_system.create_vfx("hit_sparks", null)
+	assert(is_instance_valid(replacement) and replacement.get_instance_id() != old_effect_id)
+	vfx_system.recycle_vfx(replacement)
+	await create_timer(1.5).timeout
+	assert(first.has_meta(&"paid_feathers") and second.has_meta(&"paid_feathers"), "Both Shift placements must finish construction")
+
+	var expired_source = load("res://Scripts/base/BaseUnit.gd").new()
+	var detached_hit = dmg_ctx_cls.new(expired_source, haste_enemy, 10.0)
+	expired_source.free()
+	assert(detached_hit.source == null)
+	haste_enemy.use_layered_defense = false
+	var detached_result = dmg_res_cls.resolve(detached_hit, false, true)
+	assert(detached_result.health_damage > 0.0 and detached_result.target_alive)
+
+	var crossbow = sys_util.unit_system.create_unit(load("res://Content/towers/zhu_xian_crossbow.tres"), 0)
+	lvl.turret_manager.add_child(crossbow)
+	crossbow.global_position = haste_enemy.global_position + Vector3(8.0, 0.0, 0.0)
+	var fire_marks: Array = common_util.get_fire_pos(crossbow)
+	assert(not fire_marks.is_empty())
+	var old_health: float = haste_enemy.health
+	sys_util.damage_system.process_single_fire_position_async(crossbow, haste_enemy, fire_marks[0], "smoke:detached")
+	crossbow.free()
+	var impact_timeout := create_timer(3.0)
+	while haste_enemy.health == old_health and impact_timeout.time_left > 0.0:
+		await physics_frame
+	assert(haste_enemy.health < old_health, "Crossbow shots must hit after the source is freed")
+
+	haste_enemy.use_layered_defense = true
+	haste_enemy.armor_shell_remaining = 5.0
+	var kills_before: int = bctx.total_kills
+	detached_hit.damage = 10000.0
+	var fatal_result = dmg_res_cls.resolve(detached_hit, false, true)
+	assert(fatal_result.shell_broken and fatal_result.killed)
+	assert(bctx.total_kills == kills_before + 1, "A source-less kill must count exactly once")
+	dmg_res_cls.resolve(detached_hit, false, true)
+	assert(bctx.total_kills == kills_before + 1)
 
 	print("GAMEPLAY_PACING_AND_UPGRADE_SMOKE: PASS")
 	quit(0)

@@ -197,16 +197,21 @@ static func serialize_item_resource(item_res: Resource) -> Dictionary:
 		"rarity_tier": int(item_res.get(&"rarity_tier")) if item_res.get(&"rarity_tier") != null else 0,
 		"random_affixes": (affixes as Dictionary).duplicate(true) if affixes is Dictionary else {},
 		"is_growth_equip": bool(item_res.get(&"is_growth_equip")),
+		"equip_level": int(item_res.get(&"equip_level")),
+		"equip_exp": float(item_res.get(&"equip_exp")),
+		"equip_kills": int(item_res.get(&"equip_kills")),
 		"equip_max_level": int(item_res.get(&"equip_max_level")) if item_res.get(&"equip_max_level") != null else 10,
 		"stat_per_level": (stat_lv as Dictionary).duplicate(true) if stat_lv is Dictionary else {},
 		"guaranteed_crit_interval": int(item_res.get(&"guaranteed_crit_interval")) if item_res.get(&"guaranteed_crit_interval") != null else 0,
-		"growth_recipe_id": str(item_res.get(&"growth_recipe_id")),
+		"growth_recipe_id": str(item_res.get(&"code")),
 	}
 
 
 static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 	var out := ItemResource.new()
 	var code_str := str(raw.get("code", ""))
+	if code_str == "healing_potion":
+		return preload("res://Content/items/healing_potion.tres").duplicate() as ItemResource
 	if not code_str.is_empty():
 		var reg = load("res://System/combat/content_registry.gd")
 		var rec: Resource = reg.get_legendary_item_recipe(StringName(code_str)) if reg != null else null
@@ -246,6 +251,9 @@ static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 		out.is_growth_equip = bool(raw["is_growth_equip"])
 	if raw.has("equip_max_level") and int(raw["equip_max_level"]) > 0:
 		out.equip_max_level = int(raw["equip_max_level"])
+	out.equip_level = clampi(int(raw.get("equip_level", 1)), 1, maxi(1, out.equip_max_level))
+	out.equip_exp = maxf(0.0, float(raw.get("equip_exp", 0.0)))
+	out.equip_kills = maxi(0, int(raw.get("equip_kills", 0)))
 	if raw.get("stat_per_level") is Dictionary and not (raw["stat_per_level"] as Dictionary).is_empty():
 		out.stat_per_level = (raw["stat_per_level"] as Dictionary).duplicate(true)
 	if raw.has("guaranteed_crit_interval") and int(raw["guaranteed_crit_interval"]) > 0:

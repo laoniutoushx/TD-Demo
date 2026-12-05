@@ -23,7 +23,7 @@ class _UpgradeTowerRuntime extends EffectRuntime:
 
 	func start(ctx: ExecutionContext) -> void:
 		_source_unit = ctx.get_source() as BaseUnit
-		_skill = ctx.source_snapshot.get("skill") as Skill
+		_skill = ctx.get_snapshot_node("skill") as Skill
 		if not is_instance_valid(_source_unit) or not _source_unit.is_alive() or not is_instance_valid(_skill) or _skill.skill_meta_res == null:
 			_finished = true
 			return

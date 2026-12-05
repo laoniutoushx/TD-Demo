@@ -21,7 +21,7 @@ func _ready() -> void:
 	SystemUtil.damage_system = self
 
 
-func action(source: BaseUnit, target: BaseUnit):
+func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 	if not is_instance_valid(source) or not is_instance_valid(target):
 		return
 	var generation = SOS.main.level_controller.session_id
@@ -48,8 +48,14 @@ func action(source: BaseUnit, target: BaseUnit):
 		if is_instance_valid(level) and level.combat_context != null:
 			level.combat_context.emit_combat_event(&"on_attack_fired", CombatEventPayload.create(&"on_attack_fired", attack_uid, source, target))
 	process_all_fire_positions_concurrent(source, target, fire_pos_marks, attack_uid)
+	if not fire_pos_marks.is_empty():
+		for extra_target in additional_targets:
+			if is_instance_valid(source) and is_instance_valid(extra_target) and source is Turret and source.can_fire_at(extra_target):
+				process_single_fire_position_async(source, extra_target, fire_pos_marks[0], attack_uid, &"split")
 
 	# 火力点轮换
+	if not is_instance_valid(source):
+		return
 	source.current_fire_pos_key = CommonUtil.get_next_fire_pos_key(source)
 
 
@@ -58,14 +64,14 @@ func process_all_fire_positions_concurrent(source: BaseUnit, target: BaseUnit, f
 	# 直接启动所有并发任务，所有火力点共享同一根攻击事件 ID (attack_uid)
 	for index in fire_pos_marks.size():
 		var fire_pos_mark: Marker3D = fire_pos_marks[index]
-		process_single_fire_position_async(source, target, fire_pos_mark, attack_uid)
+		process_single_fire_position_async(source, target, fire_pos_mark, attack_uid, &"primary" if index == 0 else &"split")
 
 	# 可选：如果需要等待所有任务完成，可以使用信号或计数器
 	# 这里不等待，实现真正的"发射后不管"并发
 
 
 # 单个火力点的异步处理 - 完全独立
-func process_single_fire_position_async(source: BaseUnit, original_target: BaseUnit, fire_pos_mark: Marker3D, attack_uid := "") -> void:
+func process_single_fire_position_async(source: BaseUnit, original_target: BaseUnit, fire_pos_mark: Marker3D, attack_uid := "", role: StringName = &"primary") -> void:
 	if not is_instance_valid(source) or not is_instance_valid(original_target) or not is_instance_valid(fire_pos_mark):
 		return
 	var fire_pos = fire_pos_mark.global_position
@@ -82,26 +88,35 @@ func process_single_fire_position_async(source: BaseUnit, original_target: BaseU
 	var tower := source.clazz as TurretResource
 	var on_hit := tower.on_primary_hit_buff if tower != null else null
 	var per_proj_orb: Resource = source.runtime.get_best_enabled_orb() if source.runtime != null else null
-	if per_proj_orb != null and bool(per_proj_orb.get(&"consume_per_projectile")):
+	if role == &"primary" and per_proj_orb != null and bool(per_proj_orb.get(&"consume_per_projectile")):
 		source.runtime.consume_orb_for_attack(attack_uid, source)
 	var rolled_atk: float = source.roll_attack_damage() if source.has_method(&"roll_attack_damage") else source.attack_value
-	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, &"primary", rolled_atk)
+	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, role, rolled_atk)
 	if snapshot == null:
 		return
+	if role != &"primary":
+		snapshot.damage *= _derived_ratio(source, 0.45)
 	var proj_tint := Color.WHITE
 	if snapshot.attack_orb != null and snapshot.attack_orb.get(&"projectile_tint") != null:
 		proj_tint = snapshot.attack_orb.get(&"projectile_tint") as Color
 	var arrival = await SystemUtil.barrage_system.action(source, fire_pos, current_target, fire_pos_mark, attack_uid, true, proj_tint)
 	if arrival.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
 		return
-	_resolve_projectile_hit(snapshot, on_hit)
-	if is_instance_valid(source) and source.is_alive() and source.is_inside_tree() and is_instance_valid(fire_pos_mark):
+	_resolve_projectile_hit(snapshot, on_hit if role == &"primary" else null)
+	if role == &"primary" and is_instance_valid(current_target) and is_instance_valid(source) and source.is_alive() and source.is_inside_tree() and is_instance_valid(fire_pos_mark):
 		await process_bounce_chain(source, current_target, arrival[0], arrival[1], fire_pos_mark, attack_uid, rolled_atk)
 
 
 func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName, base_damage_override: float = -1.0) -> DamageCtx:
 	var atk_dmg: float = base_damage_override if base_damage_override >= 0.0 else (source.roll_attack_damage() if source.has_method(&"roll_attack_damage") else source.attack_value)
 	var snapshot := DamageCtx.new(source, target, atk_dmg)
+	snapshot.source_stats = {
+		&"armor_pen": source.armor_pen,
+		&"magic_pen": source.magic_pen,
+		&"boss_dmg": source.get(&"boss_dmg"),
+	}
+	snapshot.fired_by_illusion = source.is_illusion
+	snapshot.credit_ref = weakref(source.resolve_credit_unit())
 	snapshot.attack_uid = attack_uid
 	snapshot.attack_round = source.runtime.attack_counter if source.runtime != null else 0
 	snapshot.hit_role = role
@@ -129,12 +144,13 @@ func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: Str
 			if bool(orb.get(&"pierces_magic_immune")):
 				snapshot.pierces_magic_immune = true
 	DamageResolverScript.apply_combat_context_defaults(snapshot, source)
-	DamageResolverScript.roll_source_critical(snapshot)
+	if role == &"primary":
+		DamageResolverScript.roll_source_critical(snapshot)
 	if role == &"primary" and source.runtime != null and source.runtime.is_guaranteed_crit_round(attack_uid):
 		if snapshot.damage_type != DamageCtx.DamageType.CRITICAL:
 			snapshot.damage_type = DamageCtx.DamageType.CRITICAL
 			snapshot.damage *= DamageResolverScript.effective_crit_multiplier(maxf(source.crit_multiplier, 1.5), target)
-	return source.action_damage(snapshot)
+	return source.action_damage(snapshot) if role == &"primary" else snapshot
 
 
 func _compute_orb_bonus_damage(source: BaseUnit, orb: Resource) -> float:
@@ -149,14 +165,20 @@ func _compute_orb_bonus_damage(source: BaseUnit, orb: Resource) -> float:
 	)
 
 
+func _derived_ratio(source: BaseUnit, base_ratio: float, level_step: float = 0.10) -> float:
+	var tier := clampi(source.runtime.star_level, 1, 3) if source.runtime != null else 1
+	return base_ratio + float(tier - 1) * level_step
+
+
 # 处理弹跳链
 func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "", base_damage_override: float = -1.0) -> void:
 	var current_dest_pos = dest_pos
 	var current_target_unit_id = target_unit_id
 	var level := SOS.main.level_controller._cur_scene as Level
-	var retention := 1.0
+	var retention := _derived_ratio(source, 0.60)
 	if is_instance_valid(level) and level.combat_context != null:
-		retention = clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)), 0.0, 1.0)
+		retention *= clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)), 0.0, 1.0)
+	var visited := {target_unit_id: true}
 
 	# 弹跳处理
 	for bounce_count in range(source.bounce_times):
@@ -164,12 +186,13 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 			break
 
 		# 寻找下一个弹跳目标
-		var next_target = get_units_in_range_physics_3d(current_dest_pos, source.bounce_distance, current_target_unit_id, source.player_group)
+		var next_target = get_units_in_range_physics_3d(current_dest_pos, source.bounce_distance, current_target_unit_id, source.player_group, visited)
 
 		if not next_target:
 			break
 
 		# 计算新的发射位置
+		visited[next_target.get_instance_id()] = true
 		var new_fire_pos: Vector3 = current_dest_pos
 
 		var controller := SOS.main.level_controller
@@ -192,23 +215,26 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
 	var source := context.source
 	var target := context.target
-	var source_active := is_instance_valid(source) and source.is_alive()
-	if not is_instance_valid(target) or not target.is_alive():
+	if not is_instance_valid(target) or not target.is_alive() or target.is_queued_for_deletion():
 		return
 	var result := DamageResolverScript.resolve(context, false)
+	source = context.source
+	target = context.target
+	var source_active := is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
 	var level := SOS.main.level_controller._cur_scene as Level
 	var primary_event_id := 0
-	if context.hit_role == &"primary" and source_active and not result.missed and is_instance_valid(level) and level.combat_context != null:
+	if context.hit_role == &"primary" and source_active and not result.missed and not result.immune and is_instance_valid(target) and is_instance_valid(level) and level.combat_context != null:
 		var hit_payload := CombatEventPayload.create(&"on_primary_hit", context.attack_uid, source, target, 0, {"attack_round": context.attack_round})
 		hit_payload.damage_ctx = context
 		hit_payload.damage_result = result
 		level.combat_context.emit_combat_event(&"on_primary_hit", hit_payload)
 		primary_event_id = hit_payload.event_id
+		source_active = is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
 	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
 		var origin: Vector3 = target.global_position
 		for enemy in get_tree().get_nodes_in_group("enemy"):
 			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
-				var splash_ctx := DamageCtx.new(source, enemy, context.damage * 0.35, context.damage_type, context.damage_source_type)
+				var splash_ctx := DamageCtx.new(source, enemy, context.damage * _derived_ratio(source, 0.35, 0.05), context.damage_type, context.damage_source_type)
 				splash_ctx.attack_uid = context.attack_uid
 				splash_ctx.parent_event_id = primary_event_id
 				splash_ctx.proc_depth = context.proc_depth + 1
@@ -325,9 +351,9 @@ func _vfx_projectile_destory(target: BaseUnit):
 
 
 # 范围内单位查找
-func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1) -> BaseUnit:
+func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1, visited: Dictionary = {}) -> BaseUnit:
 	for unit in SOS.main.get_tree().get_nodes_in_group("enemy"):
-		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and unit.player_group != excluded_team:
+		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and not visited.has(unit.get_instance_id()) and unit.player_group != excluded_team:
 			if unit.global_position.distance_to(center_position) <= range_distance:
 				return unit
 	return null
@@ -340,7 +366,7 @@ func _process(delta: float) -> void:
 # 技能伤害
 func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 	if is_instance_valid(source) and is_instance_valid(target) and target.is_alive():
-		var ctx := DamageCtxPool.get_ctx(source, target, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+		var ctx := DamageCtx.new(source, target, skill.value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
 		ctx.skill = skill
 		ctx.attack_element_type = source.attack_element_type
 		if skill is Object and skill.get(&"attack_element_type") != null and int(skill.get(&"attack_element_type")) > 0:
@@ -390,7 +416,7 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		var offset = (unit.global_position - target_position).abs()
 		var edge_distance = Vector2(maxf(offset.x - half_size.x, 0.0), maxf(offset.z - half_size.z, 0.0))
 		if edge_distance.length_squared() <= affect_range * affect_range:
-			var ctx := DamageCtxPool.get_ctx(source, unit, dmg_val, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+			var ctx := DamageCtx.new(source, unit, dmg_val, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
 			ctx.skill = skill
 			ctx.attack_element_type = source.attack_element_type
 			if skill is Object and skill.get(&"attack_element_type") != null and int(skill.get(&"attack_element_type")) > 0:
@@ -405,47 +431,3 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 			if unit.take_skill_damage(ctx):
 				affected.append(unit)
 	return affected
-
-## 伤害池：
-class DamageCtxPool extends RefCounted:
-	const POOL_SIZE := 64
-	static var _pool: Array[DamageCtx] = []
-
-	static func get_ctx(_source: BaseUnit, _target: BaseUnit, _damage: float, _damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL, _damage_source: DamageCtx.DamageSourceType = DamageCtx.DamageSourceType.UNIT) -> DamageCtx:
-		if _pool.is_empty():
-			return DamageCtx.new(_source, _target, _damage, _damage_type, _damage_source) # fallback，少数情况
-		var context = _pool.pop_back()
-		context.source = _source
-		context.target = _target
-		context.damage = _damage
-		context.damage_type = _damage_type
-		context.damage_source_type = _damage_source
-		context.shell_multiplier = 1.0
-		context.damage_dealt_mult = 1.0
-		context.attack_uid = ""
-		context.attack_round = 0
-		context.proc_depth = 0
-		context.parent_event_id = 0
-		context.hit_role = &"primary"
-		context.can_crit = false
-		context.can_spell_crit = true
-		context.is_spell_crit = false
-		context.can_miss = false
-		context.is_secondary = false
-		context.from_ult = false
-		context.ignore_defense = false
-		context.is_hitch_echo = false
-		context.pierces_magic_immune = false
-		context.immune_reason = &""
-		context.attack_orb = null
-		context.damage_category = DamageCtx.DamageCategory.AUTO
-		context.skill = null
-		return context
-
-	static func return_ctx(ctx: DamageCtx) -> void:
-		if _pool.size() < POOL_SIZE:
-			ctx.source = null
-			ctx.target = null
-			_pool.push_back(ctx)
-func reset_session() -> void:
-	DamageCtxPool._pool.clear()

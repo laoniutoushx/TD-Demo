@@ -20,14 +20,22 @@ class DamageResult extends RefCounted:
 
 static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers := true) -> DamageResult:
 	var result := DamageResult.new()
-	if ctx == null or not is_instance_valid(ctx.target) or not ctx.target.is_alive():
+	if ctx == null or not is_instance_valid(ctx.target) or ctx.target.is_queued_for_deletion() or not ctx.target.is_alive():
 		return result
 	var target := ctx.target
+	var target_node: Variant = target
+	var impact_position := Vector3.ZERO
+	if target_node is Node3D:
+		impact_position = target_node.global_position if target_node.is_inside_tree() else target_node.position
+	var active_level := _get_active_level()
+	var battle: Object = active_level.get(&"combat_context") if is_instance_valid(active_level) else null
+	if battle != null and not battle.accepting_events:
+		return result
 	if source_modifiers and is_instance_valid(ctx.source):
 		roll_source_critical(ctx)
 		ctx.damage_dealt_mult = ctx.source.damage_dealt_mult
 		ctx = ctx.source.action_damage(ctx)
-	if ctx == null:
+	if ctx == null or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_alive():
 		return result
 	if source_modifiers or target_modifiers:
 		target.play_damage_contact_audio()
@@ -35,7 +43,7 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		for callback in target.take_damage_callback_list.duplicate():
 			if callback.is_valid():
 				ctx = callback.call(ctx)
-				if ctx == null:
+				if ctx == null or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_alive():
 					return result
 	if not is_instance_valid(target) or not target.is_alive():
 		return result
@@ -85,20 +93,17 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL or result.spell_critical
 
 
-	var active_level := _get_active_level()
-	var buff_service: BuffService = null
-	if is_instance_valid(active_level) and active_level.get(&"combat_context") != null:
-		buff_service = active_level.get(&"combat_context").resolve_buff_service()
+	var buff_service: BuffService = battle.resolve_buff_service() if battle != null else null
 
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
 	var boss_mult := 1.0
 	var is_boss_or_elite: bool = target.clazz != null and (target.clazz.get(&"is_boss") == true or (target.clazz.get(&"population_weight") != null and int(target.clazz.get(&"population_weight")) >= 2))
-	if is_instance_valid(ctx.source) and is_boss_or_elite and ctx.source.get(&"boss_dmg") != null:
-		boss_mult += maxf(0.0, float(ctx.source.get(&"boss_dmg")))
+	if is_boss_or_elite:
+		boss_mult += maxf(0.0, _source_stat(ctx, &"boss_dmg"))
 	var orig_mult := 1.0
-	if is_instance_valid(active_level) and active_level.get(&"combat_context") != null and buff_service != null:
-		var o_bonus: float = float(active_level.get(&"combat_context").global_stats.get(&"origination_dual_curse_mult", 0.0))
+	if battle != null and buff_service != null:
+		var o_bonus: float = float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
 		if o_bonus > 0.0 and buff_service.count_distinct_curse_groups(target) >= 2:
 			orig_mult += o_bonus
 	var remaining: float = maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult * boss_mult * orig_mult
@@ -110,12 +115,12 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	if target_modifiers and not ctx.bypasses_defense():
 		if dmg_cat == DamageCtx.DamageCategory.MAGICAL:
 			if target.use_layered_defense or not is_zero_approx(target.magic_resistance):
-				var m_pen := clampf(float(ctx.source.get(&"magic_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"magic_pen") != null) else 0.0
+				var m_pen := clampf(_source_stat(ctx, &"magic_pen"), 0.0, 0.85)
 				var raw_mr: float = target.magic_resistance
 				var eff_mr: float = raw_mr * (1.0 - m_pen) if raw_mr >= 0.0 else raw_mr
 				remaining *= clampf(1.0 - clampf(eff_mr, -0.65, 0.90), 0.10, 1.65)
 		elif target.use_layered_defense:
-			var pen := clampf(float(ctx.source.get(&"armor_pen")), 0.0, 0.85) if (is_instance_valid(ctx.source) and ctx.source.get(&"armor_pen") != null) else 0.0
+			var pen := clampf(_source_stat(ctx, &"armor_pen"), 0.0, 0.85)
 			var eff_armor := target.armor_amount * (1.0 - pen) if target.armor_amount >= 0.0 else target.armor_amount
 			if eff_armor < 0.0:
 				remaining *= minf(1.75, 2.0 - pow(0.94, absf(eff_armor)))
@@ -167,13 +172,18 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 			hitch_targets = buff_service.get_hitch_targets(target)
 	if result.health_damage > 0.0:
 		target.health -= result.health_damage
+		if not is_instance_valid(target) or target.is_queued_for_deletion():
+			result.target_alive = false
+			return result
 		if target.health <= 0.0:
 			result.killed = true
 			result.target_alive = false
 			target._last_fatal_damage_ctx = ctx
 			target.do_logical_death()
 		elif buff_service != null and target_modifiers:
-			buff_service.notify_damage_taken(target, result.health_damage, ctx.source)
+			var live_target := ctx.target
+			if is_instance_valid(live_target) and live_target == target and live_target.is_alive() and not live_target.is_queued_for_deletion():
+				buff_service.notify_damage_taken(live_target, result.health_damage)
 		if hitch_ratio > 0.0 and not hitch_targets.is_empty():
 			var echo_dmg := result.health_damage * hitch_ratio
 			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
@@ -186,9 +196,15 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 					h_ctx.hit_role = &"hitch_echo"
 					h_ctx.proc_depth = ctx.proc_depth + 1
 					ht.call(&"receive_damage", h_ctx, false, true)
-	target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.mana_shield_damage + result.health_damage)
-	_emit_resolution_events(ctx, result, target_buff_tags, target_buff_stacks)
+	if is_instance_valid(target) and not target.is_queued_for_deletion():
+		target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.mana_shield_damage + result.health_damage)
+	_emit_resolution_events(battle, ctx, result, impact_position, target_buff_tags, target_buff_stacks)
 	return result
+
+
+static func _source_stat(ctx: DamageCtx, key: StringName) -> float:
+	var value: Variant = ctx.source_stats.get(key) if ctx.source_stats.has(key) else (ctx.source.get(key) if is_instance_valid(ctx.source) else null)
+	return float(value) if value != null else 0.0
 
 
 static func _get_active_level() -> Object:
@@ -273,9 +289,8 @@ static func roll_source_critical(ctx: DamageCtx) -> void:
 				ctx.damage *= effective_crit_multiplier(maxf(sc_mult, 1.0), ctx.target)
 
 
-static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target_buff_tags: Array[StringName], target_buff_stacks: Dictionary) -> void:
-	var level := _get_active_level()
-	if not is_instance_valid(level) or level.get(&"combat_context") == null:
+static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: DamageResult, impact_position: Vector3, target_buff_tags: Array[StringName], target_buff_stacks: Dictionary) -> void:
+	if battle == null or not battle.accepting_events:
 		return
 	var root_id := ctx.attack_uid
 	var total_dmg: float = result.shell_damage + result.shield_damage + result.health_damage
@@ -286,16 +301,18 @@ static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target
 			"tags": target_buff_tags,
 			"buff_stacks": target_buff_stacks,
 		})
+		dealt_payload.position = impact_position
 		dealt_payload.parent_event_id = ctx.parent_event_id
 		dealt_payload.damage_ctx = ctx
 		dealt_payload.damage_result = result
-		level.combat_context.emit_combat_event(&"on_damage_dealt", dealt_payload)
+		battle.emit_combat_event(&"on_damage_dealt", dealt_payload)
 	if result.shell_broken:
 		var shell_payload := CombatEventPayload.create(&"on_shell_broken", root_id, ctx.source, ctx.target, ctx.proc_depth, {"tags": target_buff_tags})
+		shell_payload.position = impact_position
 		shell_payload.parent_event_id = ctx.parent_event_id
 		shell_payload.damage_ctx = ctx
 		shell_payload.damage_result = result
-		level.combat_context.emit_combat_event(&"on_shell_broken", shell_payload)
+		battle.emit_combat_event(&"on_shell_broken", shell_payload)
 	if result.killed:
 		var kill_src: BaseUnit = ctx.source
 		var by_illusion := false
@@ -304,10 +321,16 @@ static func _emit_resolution_events(ctx: DamageCtx, result: DamageResult, target
 			if is_instance_valid(credited) and credited != kill_src:
 				kill_src = credited as BaseUnit
 				by_illusion = true
+		if ctx.credit_ref != null:
+			kill_src = ctx.credit_ref.get_ref() as BaseUnit
+			if is_instance_valid(kill_src) and (not kill_src.is_alive() or kill_src.is_queued_for_deletion()):
+				kill_src = null
+			by_illusion = ctx.fired_by_illusion
 		var kill_payload := CombatEventPayload.create(&"on_unit_killed", root_id, kill_src, ctx.target, ctx.proc_depth, {
 			"from_ult": ctx.from_ult, "tags": target_buff_tags, "buff_stacks": target_buff_stacks, "killed_by_illusion": by_illusion,
 		})
+		kill_payload.position = impact_position
 		kill_payload.parent_event_id = ctx.parent_event_id
 		kill_payload.damage_ctx = ctx
 		kill_payload.damage_result = result
-		level.combat_context.record_kill(kill_payload)
+		battle.record_kill(kill_payload)

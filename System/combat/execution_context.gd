@@ -71,6 +71,13 @@ static func _snapshot_source(source: Object) -> Dictionary:
 	}
 
 
+func get_snapshot_node(key: String) -> Object:
+	var entry: Variant = source_snapshot.get(key)
+	if not is_instance_valid(entry):
+		return null
+	return entry.get_ref() if entry is WeakRef else entry
+
+
 func get_source() -> Object:
 	return source_ref.get_ref() if source_ref != null else null
 
@@ -103,6 +110,12 @@ func derive_for_target(new_target: Object, new_pos: Vector3 = Vector3.ZERO, incr
 	child.params = params.duplicate()
 	child.source_snapshot = source_snapshot.duplicate()
 	return child
+
+
+func derived_attack_tier() -> int:
+	var owner := get_source()
+	var runtime: Variant = owner.get(&"runtime") if is_instance_valid(owner) else null
+	return clampi(int(runtime.star_level), 1, 3) if runtime != null else 1
 
 
 func apply_lineage_to_damage(dmg_ctx: Variant) -> void:

@@ -136,14 +136,14 @@ func _setup_opening_blessing_and_wave_btn(layer: CanvasLayer, wave_manager: Vari
 		wave_manager.start_next_wave()
 	)
 	wave_manager.preparation_started.connect(func(index: int) -> void:
-		start_wave_button.text = "开始第 %d 波" % index
+		start_wave_button.text = "第 %d 波 · %s" % [index, wave_manager.get_wave_threat(index)]
 		start_wave_button.disabled = wave_manager.cur_wave_index == 0 and is_instance_valid(draft_overlay) and draft_overlay.visible
 	)
 	if wave_manager.has_signal(&"auto_wave_countdown_updated"):
 		wave_manager.auto_wave_countdown_updated.connect(func(next_wave: int, remaining: float) -> void:
 			if not is_instance_valid(start_wave_button):
 				return
-			start_wave_button.text = "第 %d 波 (%.1fs) 立即开波" % [next_wave, maxf(0.0, remaining)]
+			start_wave_button.text = "第 %d 波 · %s (%.1fs)" % [next_wave, wave_manager.get_wave_threat(next_wave), maxf(0.0, remaining)]
 			start_wave_button.disabled = (wave_manager.cur_wave_index == 0 and is_instance_valid(draft_overlay) and draft_overlay.visible) or not wave_manager.ready_for_wave
 		)
 	if not SignalBus.wave_start.is_connected(_on_wave_started_ui):
@@ -159,6 +159,9 @@ func _exit_tree() -> void:
 
 
 func _on_wave_started_ui(wave_index: int, _wave_resource: Variant, _wave_resources: Array) -> void:
+	var level := _get_level() as Level
+	if is_instance_valid(level) and is_instance_valid(level.wave_manager):
+		SOS.main.message_bar.set_message("第 %d 波 · %s" % [wave_index + 1, level.wave_manager.get_wave_threat(wave_index + 1)])
 	if is_instance_valid(start_wave_button):
 		start_wave_button.text = "第 %d 波进行中" % (wave_index + 1)
 		start_wave_button.disabled = true

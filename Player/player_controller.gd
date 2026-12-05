@@ -244,6 +244,11 @@ func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 	_last_hover_mouse_pos = Vector2.INF
 	if unit_map.size() == 1:
 		var single: Variant = unit_map.values()[0]
+		if is_instance_valid(single) and single is Node and single.is_in_group("challenge_gates"):
+			var level := single.get_parent() as Level
+			if is_instance_valid(level):
+				level.open_challenge_menu()
+			return
 		if is_instance_valid(single) and single is Node and (single as Node).is_in_group("warehouse_towers"):
 			var active_lvl: Node = SOS.main.level_controller._cur_scene if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
 			if not is_instance_valid(active_lvl) or active_lvl.get(&"forge_overlay") == null:
@@ -253,7 +258,7 @@ func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 			return
 	for key in unit_map.keys().duplicate():
 		var u: Variant = unit_map[key]
-		if is_instance_valid(u) and u is Node and (u as Node).is_in_group("warehouse_towers"):
+		if is_instance_valid(u) and u is Node and ((u as Node).is_in_group("warehouse_towers") or (u as Node).is_in_group("challenge_gates")):
 			unit_map.erase(key)
 
 	# remove last selected units
@@ -423,10 +428,10 @@ func _on_unit_logic_death(id: int, unit: BaseUnit):
 	cur_unit_map.erase(id)
 
 	# 树木、金钱处理
-	if unit.wood_reward > -1:
+	if unit.wood_reward > 0 and unit.exit_reason == "killed":
 		set_wood(unit, wood + unit.wood_reward)
 
-	if unit.money_reward > -1:
+	if unit.money_reward > 0 and unit.exit_reason == "killed":
 		set_money(unit, money + unit.money_reward)
 
 	# 积分累计
@@ -463,9 +468,18 @@ func validate_skill_cost(context: SkillContext) -> String:
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
 		var resource: BaseUnitResource = skill.skill_meta_res.building_res
 		if resource == null: return "建筑配置缺失"
-		if wood < maxi(0, int(resource.wood_cost)): return "木材不足"
+		if wood < _skill_wood_cost(skill): return "木材不足"
 		if money < maxi(0, int(resource.money_cost)): return "金币不足"
+	elif wood < _skill_wood_cost(skill):
+		return "木材不足"
 	return ""
+
+func _skill_wood_cost(skill: Skill) -> int:
+	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
+		return maxi(0, int(skill.skill_meta_res.building_res.wood_cost))
+	if SOS.main.level_controller.campaign_active and skill.skill_meta_res.max_charges > 0:
+		return 2
+	return 0
 
 func commit_skill_cost(context: SkillContext) -> bool:
 	if context.cost_paid: return true
@@ -474,10 +488,9 @@ func commit_skill_cost(context: SkillContext) -> bool:
 		SOS.main.message_bar.set_message(reason)
 		return false
 	var skill: Skill = context.skill
-	var wood_cost := 0
+	var wood_cost := _skill_wood_cost(skill)
 	var money_cost := 0
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
-		wood_cost = maxi(0, int(skill.skill_meta_res.building_res.wood_cost))
 		money_cost = maxi(0, int(skill.skill_meta_res.building_res.money_cost))
 	var mana_cost := maxf(0.0, skill.mana_cost)
 	context.cost_paid = true
@@ -495,6 +508,9 @@ func refund_skill_cost(context: SkillContext) -> bool:
 	if context == null or not context.cost_paid:
 		return false
 	context.cost_paid = false
+	if context.paid_charge and is_instance_valid(context.skill):
+		context.paid_charge = false
+		context.skill.refund_charge()
 	var r_wood := context.paid_wood
 	var r_money := context.paid_money
 	var r_mana := context.paid_mana

@@ -22,7 +22,7 @@ func _run() -> void:
 	var sac1 = merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE, rng)
 	var sac2 = merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE, rng)
 	var res: Dictionary = merge_svc.directed_merge(main_item, [sac1, sac2], 100, 25, rng)
-	var orange: ItemResource = res["item"]
+	var orange = res["item"]
 	assert(orange != null and orange.rarity_tier == merge_svc.RarityTier.ORANGE)
 	assert(orange.random_affixes.has(&"crit_chance"))
 	assert(orange.is_growth_equip)
@@ -39,6 +39,7 @@ func _run() -> void:
 	var item_node = load("res://System/item_system/domain/Item.gd").new()
 	item_node.is_growth_equip = true
 	item_node.equip_max_level = 10
+	item_node.item_res = orange
 	item_node.random_affixes = orange.random_affixes
 	item_node.stat_per_level = orange.stat_per_level
 	item_sys.sync_item_affix_leases(item_node, host_unit, attr_svc)
@@ -47,6 +48,11 @@ func _run() -> void:
 	assert(gained == 1 and item_node.equip_level == 2)
 	item_sys.sync_item_affix_leases(item_node, host_unit, attr_svc)
 	assert(host_unit.attack_value >= atk_lv1)
+
+	var save_service = load("res://System/save/save_profile_service.gd")
+	orange.equip_kills = 30
+	var restored = save_service.deserialize_item_resource(save_service.serialize_item_resource(orange))
+	assert(restored.equip_level == 2 and is_equal_approx(restored.equip_exp, 20.0) and restored.equip_kills == 30)
 
 	# 4. Salvage dust
 	assert(merge_svc.salvage_item(orange) == 180)
