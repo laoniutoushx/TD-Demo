@@ -32,7 +32,7 @@ func _run() -> void:
 	var towers: Dictionary = factory.build_eastern_tower_roster()
 	var bosses: Dictionary = factory.build_western_boss_roster()
 	var waves_20: Array = factory.build_20_wave_campaign()
-	assert(towers.size() == 11 and bosses.size() == 8 and waves_20.size() == 40)
+	assert(towers.size() == 29 and bosses.size() == 8 and waves_20.size() == 40)
 	assert(waves_20[18].enemy_spawner_resource.size() == 2 and waves_20[19].enemy_spawner_resource.size() == 2 and waves_20[38].enemy_spawner_resource.size() == 2 and waves_20[39].enemy_spawner_resource.size() == 2)
 	var pop_svc = load("res://System/combat/population_cap_service.gd").new()
 	var pop_hud = load("res://Components/hud/population_hud.gd").new()
@@ -83,7 +83,7 @@ func _run() -> void:
 	assert(caster.bounce_times == bounce_before + 2)
 	var thunder_extra := 0
 	for c in bctx.draft.pool:
-		if c.pantheon == &"thunder" and c.card_id != &"leizhenzi_chain" and bctx.draft.is_card_eligible(c, {}) and c.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE and thunder_extra < 1:
+		if c.pantheon == &"thunder" and c.card_id != &"leizhenzi_chain" and bctx.draft.is_card_eligible(c, {}) and c.card_scope == TacticalCardDefinition.CardScope.GLOBAL_RULE and thunder_extra < 2:
 			assert(bctx.draft.apply_card(c, bctx, null, null, true))
 			thunder_extra += 1
 	assert(bctx.synergies.get_active_tier(&"leizhenzi_resonance") == 0)
@@ -139,7 +139,7 @@ func _run() -> void:
 	caster.armor_pen = 0.50
 	var pen_ctx = ctx_cls.new(caster, elite_unit, 100.0, ctx_cls.DamageType.NORMAL, ctx_cls.DamageSourceType.UNIT)
 	var pen_out = resolver.resolve(pen_ctx, true)
-	assert(is_equal_approx(pen_out.health_damage, 80.0))
+	assert(is_equal_approx(pen_out.health_damage, 100.0 / (1.0 + 0.06 * 20.0)))
 	caster.armor_pen = 0.0
 	elite_unit.free()
 
@@ -273,6 +273,7 @@ func _run() -> void:
 	assert(camp_lvl.draft_overlay.visible == true and camp_lvl.draft_overlay.allow_skip == false and camp_lvl.campaign_start_wave_button.disabled == true)
 	camp_lvl.draft_overlay.close_draft()
 	assert(camp_lvl.campaign_start_wave_button.disabled == true)
+	camp_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	camp_lvl.combat_context.draft.apply_card(camp_lvl.combat_context.draft.current_offer[0], camp_lvl.combat_context, null, null, true)
 	camp_lvl.draft_overlay.close_draft()
 	assert(camp_lvl.campaign_start_wave_button.disabled == false)
@@ -337,6 +338,7 @@ func _run() -> void:
 	live_item_sys.backpack_items.append(merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE, camp_lvl.combat_context.rng))
 	live_item_sys.backpack_items.append(merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE, camp_lvl.combat_context.rng))
 	live_item_sys.dust_balance = 100
+	main.player_controller.set_wood(self, 10)
 	camp_lvl.forge_overlay.refresh()
 	camp_lvl.forge_overlay.select_indices([0, 1])
 	assert(camp_lvl.forge_overlay.action_craft_legendary())
@@ -400,6 +402,7 @@ func _run() -> void:
 	camp_lvl.combat_context.register_unit(t_array)
 	camp_lvl.combat_context.register_unit(t_stele)
 	sig_bus.player_selected_units.emit({t_array.get_instance_id(): t_array}, Vector3.ZERO, 0)
+	main.player_controller.set_wood(main, 10)
 	assert(camp_lvl._trigger_selected_fuse())
 	var stele_idx: int = camp_lvl._picker_candidates.find(t_stele)
 	assert(stele_idx >= 0 and camp_lvl.confirm_material_picker(stele_idx, &"anhei_prison"))

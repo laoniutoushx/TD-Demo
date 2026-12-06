@@ -8,7 +8,8 @@ const ItemFormatterScript = preload("res://System/item_system/item_description_f
 const PANEL_SIZE := Vector2(580.0, 420.0)
 const PANTHEON_NAMES := {
 	&"flame": "火部·祝融",
-	&"thunder": "雷部·雷震子",
+	&"thunder": "金部·雷震子",
+	&"wood": "木部·句芒",
 	&"frost": "水部·共工",
 	&"earth": "土部·后土",
 	&"fate": "财部·赵公明",
@@ -164,6 +165,7 @@ func _center_panel() -> void:
 
 
 func open_overview() -> void:
+	if not is_instance_valid(panel) or not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(panel, &"panel", close_overview): return
 	refresh()
 	if is_instance_valid(panel):
 		panel.visible = true
@@ -171,6 +173,7 @@ func open_overview() -> void:
 
 
 func close_overview() -> void:
+	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(panel)
 	if is_instance_valid(panel):
 		panel.visible = false
 
@@ -188,6 +191,7 @@ func refresh() -> void:
 	var lines: Array[String] = []
 	var total_blessings := 0
 	var talent_count := 0
+	var unit_card_lines: Array[String] = []
 
 	# 1. 五神系共鸣进度
 	lines.append("[b][color=#FBBF24]一、五神系共鸣进度[/color][/b]")
@@ -227,8 +231,13 @@ func refresh() -> void:
 					card_lookup[c.card_id] = c
 			for cid in stacks.keys():
 				var cnt := int(stacks[cid])
-				total_blessings += cnt
 				var card: Variant = card_lookup.get(cid)
+				if card != null and CardDraftService.OrdinaryCards.is_ordinary(card):
+					for unit in bctx.get_active_allies():
+						if bctx.has_unit_bundle(unit, "card:%s" % cid):
+							unit_card_lines.append("  • %s · %s" % [unit.title, card.title])
+					continue
+				total_blessings += cnt
 				if card != null:
 					var rarity_i := clampi(int(card.get(&"rarity")), 0, 5)
 					var r_col: String = ItemFormatterScript.get_rarity_color(rarity_i)
@@ -248,6 +257,11 @@ func refresh() -> void:
 					lines.append("  • %s Lv.%d" % [String(cid), cnt])
 	else:
 		lines.append("  [color=#9CA3AF]暂未获得神明祝福[/color]")
+
+	if not unit_card_lines.is_empty():
+		lines.append("")
+		lines.append("[b][color=#75EBD5]普通卡 · 单塔强化[/color][/b]")
+		lines.append_array(unit_card_lines)
 
 	# 3. 玩家天赋
 	lines.append("")

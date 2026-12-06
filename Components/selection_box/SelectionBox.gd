@@ -60,6 +60,7 @@ func _process(_delta: float) -> void:
 
 func _can_continue() -> bool:
 	if not window_focused or not BattleInput.interaction_available(get_viewport()): return false
+	if not BattleInput.world_idle() and not BattleInput.ui().owns(self, &"selection"): return false
 	return is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller) and SOS.main.player_controller.player_status == PlayerController.PLAYER_STATUS.DEFAULT
 
 func _input(event: InputEvent) -> void:
@@ -82,7 +83,7 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			_move_pointer(event.position)
-			if BattleInput.pointer_available(get_viewport(), event.position): _finish()
+			if BattleInput.pointer_available(get_viewport(), event.position, self): _finish()
 			else: cancel_selection("release_over_ui")
 			# This release belongs to the gesture, including when released over UI.
 			get_viewport().set_input_as_handled()
@@ -90,6 +91,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed: return
 	if is_selecting() or not _can_continue() or not BattleInput.pointer_available(get_viewport(), event.position): return
+	if not BattleInput.ui().acquire(self, &"selection", cancel_selection): return
 	start_screen_pos = event.position
 	end_screen_pos = event.position
 	player_status = SOS.main.player_controller.player_status
@@ -112,6 +114,7 @@ func _move_pointer(point: Vector2) -> void:
 		rectangular_selection_2d.show_rect(Rect2(start_screen_pos, point - start_screen_pos))
 
 func cancel_selection(reason := "cancelled") -> void:
+	if BattleInput.ui() != null: BattleInput.ui().release(self)
 	last_cancel_reason = reason
 	gesture_state = GestureState.IDLE
 	Constants.SELECTION_START = false

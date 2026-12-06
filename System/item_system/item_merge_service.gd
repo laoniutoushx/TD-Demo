@@ -32,6 +32,12 @@ const AFFIX_POOL := [
 	{"id": &"spell_crit_chance", "min": 0.045, "max": 0.085},
 	{"id": &"spell_crit_multiplier", "min": 0.15, "max": 0.26},
 	{"id": &"magic_pen", "min": 0.07, "max": 0.13},
+	{"id": &"constitution", "min": 2.0, "max": 4.0},
+	{"id": &"spirit", "min": 2.0, "max": 4.0},
+	{"id": &"agility", "min": 2.0, "max": 4.0},
+	{"id": &"element_power", "min": 0.06, "max": 0.12},
+	{"id": &"cast_range_bonus", "min": 1.0, "max": 2.5},
+	{"id": &"exp_gain_mult", "min": 0.12, "max": 0.25},
 ]
 
 const AFFIX_NAME_PREFIX := {
@@ -50,6 +56,12 @@ const AFFIX_NAME_PREFIX := {
 	&"spell_crit_chance": "秘法",
 	&"spell_crit_multiplier": "星陨",
 	&"magic_pen": "破魔",
+	&"constitution": "磐石",
+	&"spirit": "灵蕴",
+	&"agility": "飞燕",
+	&"element_power": "五行",
+	&"cast_range_bonus": "通玄",
+	&"exp_gain_mult": "悟道",
 }
 
 const TIER_WEAPON_NOUN := ["短刃", "战符", "灵宝", "玄兵", "仙器", "神兵"]
@@ -70,6 +82,12 @@ const AFFIX_ICONS := {
 	&"spell_crit_chance": "res://Asserts/Images/icon/skill/starfall.png",
 	&"spell_crit_multiplier": "res://Asserts/Images/icon/skill/starfall.png",
 	&"magic_pen": "res://Asserts/Images/icon/skill/ice_storm.png",
+	&"constitution": "res://Asserts/Images/icon/skill/force_field.png",
+	&"spirit": "res://Asserts/Images/icon/skill/starfall.png",
+	&"agility": "res://Asserts/Images/icon/skill/ack_speed_up.png",
+	&"element_power": "res://Asserts/Images/icon/skill/rage_power.png",
+	&"cast_range_bonus": "res://Asserts/Images/icon/skill/mult_attack.png",
+	&"exp_gain_mult": "res://Asserts/Images/icon/skill/starfall.png",
 }
 
 
@@ -84,9 +102,14 @@ static func generate_random_item(rarity: int, rng: RandomNumberGenerator = null,
 	var tier := clampi(rarity, RarityTier.WHITE, RarityTier.ORANGE)
 	var item := ItemResource.new()
 	item.rarity_tier = tier
-	var mult: float = STAT_MULT[tier]
-	var cnt: int = AFFIX_COUNTS[tier]
-	var pool := AFFIX_POOL.duplicate()
+	var mult: float = STAT_MULT[tier] * float(preload("res://System/combat/balance_profile.gd").section("equipment").get("affix_scale_by_tier", [1,1,1,1,1,1])[tier])
+	var settings := preload("res://System/combat/balance_profile.gd").section("equipment")
+	var cnt: int = int(settings.get("affix_counts", {}).get(str(tier), AFFIX_COUNTS[tier]))
+	var pool := AFFIX_POOL.duplicate(true)
+	for entry in pool:
+		var bounds: Dictionary = settings.get("affix_bounds", {}).get(String(entry.id), {})
+		entry.min = bounds.get("min", entry.min)
+		entry.max = bounds.get("max", entry.max)
 	var affixes: Dictionary = {}
 
 	if forced_first_affix != &"":
@@ -101,6 +124,15 @@ static func generate_random_item(rarity: int, rng: RandomNumberGenerator = null,
 		var idx := r.randi_range(0, pool.size() - 1)
 		var af: Dictionary = pool[idx]
 		pool.remove_at(idx)
+		var conflict := false
+		for group in settings.get("exclusive_affixes", []):
+			if not String(af.id) in group:
+				continue
+			for selected in affixes:
+				if String(selected) in group:
+					conflict = true
+		if conflict:
+			continue
 		affixes[af["id"]] = snappedf(r.randf_range(af["min"], af["max"]) * mult, 0.001)
 
 	item.random_affixes = affixes
@@ -173,6 +205,9 @@ static func craft_legendary_recipe(item_a: ItemResource, item_b: ItemResource, r
 	orange.equip_max_level = int(recipe.get(&"equip_max_level"))
 	orange.random_affixes = (recipe.get(&"affixes") as Dictionary).duplicate()
 	orange.stat_per_level = (recipe.get(&"stat_per_level") as Dictionary).duplicate()
+	var elem_aff: Variant = recipe.get(&"element_affinity_bonuses")
+	if elem_aff is Dictionary:
+		orange.element_affinity_bonuses = (elem_aff as Dictionary).duplicate()
 	orange.guaranteed_crit_interval = int(recipe.get(&"guaranteed_crit_interval"))
 	var umods: Array[AttributeModifierDef] = []
 	var src_mods: Variant = recipe.get(&"unique_modifiers")
@@ -191,4 +226,4 @@ static func salvage_item(item: ItemResource) -> int:
 	if item == null:
 		return 0
 	var tier := clampi(item.rarity_tier, RarityTier.WHITE, RarityTier.ORANGE)
-	return SALVAGE_DUST[tier]
+	return int(preload("res://System/combat/balance_profile.gd").section("equipment").get("salvage_dust", SALVAGE_DUST)[tier])

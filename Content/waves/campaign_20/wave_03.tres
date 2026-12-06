@@ -10,16 +10,16 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 80.0
+armor_shell = 111.6
 clz_name = "orc_wave_03"
 model_path = ExtResource("3_mdl")
 title = "西方兽人先锋"
 defense_element_type = 1
 unit_move_type = 1
-armor_amount = 10.0
-magic_resistance = 0.08
+armor_amount = 6.0
+magic_resistance = 0.09
 money_reward = 5
-max_health = 450.0
+max_health = 395.6
 move_speed = 4.6
 turn_speed = 8.0
 anim_attack = "attack"
@@ -33,8 +33,8 @@ anim_release = "release"
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_03"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.45
-enemy_amount = 30
+spawn_interval = 0.48
+enemy_amount = 28
 
 [resource]
 script = ExtResource("6_wav")

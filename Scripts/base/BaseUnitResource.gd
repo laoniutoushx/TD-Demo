@@ -41,6 +41,7 @@ enum ELEMENT_PHASE_STR{
 @export var crit_multiplier: float = 1.5
 @export var spell_crit_chance: float = 0.0
 @export var spell_crit_multiplier: float = 1.5
+@export_range(0.0, 2.0, 0.01) var hit_chance: float = 1.0
 @export_range(0.0, 0.75, 0.01) var crit_chance_resist: float = 0.0
 @export_range(0.0, 0.75, 0.01) var crit_damage_reduction: float = 0.0
 @export_range(0.0, 0.95, 0.01) var percent_hp_damage_resist: float = 0.0
@@ -86,6 +87,13 @@ enum ELEMENT_PHASE_STR{
 @export var attack_value_max: float = 0.0	# 攻击上限（<=0 时按 attack_value 与波动比自动推导）
 @export_range(0.0, 0.5, 0.01) var attack_spread_ratio: float = 0.15	# 未显式配置上下限时的默认攻击波动比例
 @export var unit_growth_factor: float = 0.0     # 单位成长率
+@export var can_level_up: bool = true
+@export var max_unit_level: int = 25
+@export_range(0.0, 5.0, 0.05) var exp_gain_mult: float = 1.0
+@export var element_power: float = 0.0
+@export var cast_range_bonus: float = 0.0
+@export_range(0.25, 3.0, 0.05) var cast_range_scale: float = 1.0
+@export_range(0.0, 20.0, 0.1) var projectile_arc: float = 4.0
 @export var strength_range := Vector2(5.0, 9.0)
 @export var agility_range := Vector2(5.0, 9.0)
 @export var spirit_range := Vector2(5.0, 9.0)

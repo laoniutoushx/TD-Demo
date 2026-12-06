@@ -2,7 +2,11 @@ class_name ItemTransferController
 extends Node
 
 const ItemFormatterScript = preload("res://System/item_system/item_description_formatter.gd")
-const TreasureChestScene = preload("res://System/item_system/resources/treasure_chest.tscn")
+const Marker = preload("res://Components/hud/world_target_marker.gd")
+const BattleInput = preload("res://Scripts/utils/BattleInput.gd")
+var _carry_icon: TextureRect
+var _target_ring: MeshInstance3D
+var _backpack_snapshot: Array = []
 
 var _level_ref: WeakRef = null
 var _modal_layer_ref: WeakRef = null
@@ -12,7 +16,6 @@ var _source_backpack_idx: int = -1
 var _source_unit_ref: WeakRef = null
 var _source_item_ref: WeakRef = null
 var _item_res: ItemResource = null
-var _preview_chest: Node3D = null
 var _hint_label: Label = null
 
 
@@ -59,9 +62,11 @@ func begin_transfer_from_backpack(idx: int) -> bool:
 	if res == null:
 		return false
 	cancel_transfer()
+	if not BattleInput.ui().acquire(self, &"transfer", cancel_transfer): return false
 	_active = true
 	_source_kind = &"backpack"
 	_source_backpack_idx = idx
+	_backpack_snapshot = SystemUtil.item_system.backpack_items.duplicate()
 	_item_res = res
 	_enter_transfer_visuals()
 	return true
@@ -74,6 +79,7 @@ func begin_transfer_from_unit(unit: BaseUnit, item: Item) -> bool:
 	if res == null:
 		return false
 	cancel_transfer()
+	if not BattleInput.ui().acquire(self, &"transfer", cancel_transfer): return false
 	_active = true
 	_source_kind = &"unit"
 	_source_unit_ref = weakref(unit)
@@ -90,15 +96,14 @@ func _enter_transfer_visuals() -> void:
 	if is_instance_valid(lvl) and lvl.get(&"forge_overlay") != null and lvl.forge_overlay.visible:
 		lvl.forge_overlay.close_forge()
 	_cleanup_preview()
-	if TreasureChestScene != null and is_instance_valid(lvl):
-		_preview_chest = TreasureChestScene.instantiate() as Node3D
-		if is_instance_valid(_preview_chest):
-			if _preview_chest.is_in_group("selectable_units"):
-				_preview_chest.remove_from_group("selectable_units")
-			if _preview_chest.is_in_group("treasure_chests"):
-				_preview_chest.remove_from_group("treasure_chests")
-			lvl.add_child(_preview_chest)
-			_preview_chest.scale = Vector3.ONE * 0.85
+	var layer := _modal_layer_ref.get_ref() as CanvasLayer
+	if is_instance_valid(layer):
+		_carry_icon = _make_item_icon()
+		layer.add_child(_carry_icon)
+	if is_instance_valid(lvl):
+		_target_ring = Marker.new()
+		lvl.add_child(_target_ring)
+		_target_ring.hide()
 	if is_instance_valid(_hint_label) and _item_res != null:
 		var short_n: String = ItemFormatterScript.get_short_name(_item_res, 6)
 		_hint_label.text = "搬运中: [%s] | 左键塔=装备 左键仓库=存回 左键地面=丢弃 | 右键/ESC=取消" % short_n
@@ -117,11 +122,86 @@ func _process(_delta: float) -> void:
 	var mouse_pos := vp.get_mouse_position()
 	if is_instance_valid(_hint_label):
 		_hint_label.position = mouse_pos + Vector2(16.0, 18.0)
-	var cam := vp.get_camera_3d()
-	if is_instance_valid(cam) and is_instance_valid(_preview_chest):
-		var ground_pos := _project_to_ground(cam, mouse_pos)
-		if ground_pos != Vector3.INF:
-			_preview_chest.global_position = ground_pos
+	if is_instance_valid(_carry_icon):
+		_carry_icon.position = mouse_pos + Vector2(12, -42)
+	var hit := _pointed_unit(mouse_pos)
+	if is_instance_valid(_target_ring):
+		_target_ring.visible = hit != null
+		if hit != null:
+			var valid := _is_valid_equip_target(hit)
+			_target_ring.global_position = hit.global_position + Vector3.UP * 0.17
+			_target_ring.call(&"style", Color("#74ffd8") if valid else Color("#ff8b80"), 1.42)
+			_hint_label.text = "左键装备 · %s" % hit.title if valid else _equip_failure(hit)
+	if hit == null and is_instance_valid(_hint_label):
+		_hint_label.text = "%s · 左键交付 / 存回 / 丢弃 · 右键或 ESC 取消" % _item_res.title
+
+
+func _pointed_unit(point: Vector2) -> Turret:
+	var vp := get_viewport()
+	var camera := vp.get_camera_3d()
+	if camera != null and BattleInput.pointer_available(vp, point, self):
+		for hit in RTSPicker.pick_all_units(camera, point):
+			if hit is Turret:
+				return hit
+			if hit.is_in_group("warehouse_towers"):
+				break
+	return null
+
+
+func _make_item_icon() -> TextureRect:
+	var icon := TextureRect.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size = Vector2(36, 36)
+	var path := _item_res.icon_path
+	if path.begins_with("res://") and ResourceLoader.exists(path):
+		icon.texture = load(path) as Texture2D
+	if icon.texture == null:
+		icon.texture = ActionBar.icon_res_container.get(path.get_file().get_basename()) as Texture2D
+	if icon.texture == null:
+		icon.texture = preload("res://icon.svg")
+	var glow := StyleBoxFlat.new()
+	glow.bg_color = Color(0.08, 0.10, 0.16, 0.92)
+	glow.border_color = Color(ItemFormatterScript.get_rarity_color(_item_res.rarity_tier))
+	glow.set_border_width_all(2)
+	glow.set_corner_radius_all(7)
+	glow.shadow_color = glow.border_color * Color(1, 1, 1, 0.6)
+	glow.shadow_size = 7
+	var backdrop := Panel.new()
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backdrop.add_theme_stylebox_override("panel", glow)
+	icon.add_child(backdrop)
+	backdrop.show_behind_parent = true
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return icon
+
+
+func _play_handoff(target: Turret) -> void:
+	var level := _level_ref.get_ref() as Node3D
+	var layer := _modal_layer_ref.get_ref() as CanvasLayer
+	var camera := get_viewport().get_camera_3d()
+	if not is_instance_valid(level) or not is_instance_valid(layer) or camera == null:
+		return
+	var icon := _make_item_icon()
+	layer.add_child(icon)
+	var origin := _carry_icon.position if is_instance_valid(_carry_icon) else get_viewport().get_mouse_position()
+	var point: Vector3 = target.global_position + Vector3.UP * 1.8
+	var target_ref: WeakRef = weakref(target)
+	icon.position = origin
+	var tween := icon.create_tween()
+	tween.tween_method(func(progress: float) -> void:
+		if is_instance_valid(camera):
+			var moving_target := target_ref.get_ref() as Turret
+			var end: Vector3 = moving_target.global_position + Vector3.UP * 1.8 if is_instance_valid(moving_target) else point
+			icon.position = origin.lerp(camera.unproject_position(end) - icon.size * 0.5, progress) - Vector2(0, sin(progress * PI) * 55.0)
+	, 0.0, 1.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(func() -> void:
+		var receiver := target_ref.get_ref() as Turret
+		if is_instance_valid(receiver) and receiver.is_inside_tree():
+			Marker.announce(level, receiver, "装备已交付", Color("#ffd688"))
+		icon.queue_free()
+	)
 
 
 func _project_to_ground(cam: Camera3D, screen_pos: Vector2) -> Vector3:
@@ -135,7 +215,7 @@ func _project_to_ground(cam: Camera3D, screen_pos: Vector2) -> Vector3:
 
 
 func handle_transfer_input(event: InputEvent) -> bool:
-	if not _active:
+	if not _active or not BattleInput.ui().owns(self):
 		return false
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		cancel_transfer()
@@ -148,19 +228,19 @@ func handle_transfer_input(event: InputEvent) -> bool:
 			get_viewport().set_input_as_handled()
 			return true
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			var bi := get_tree().root.get_node_or_null(^"BattleInput")
-			if is_instance_valid(bi) and not bi.call(&"pointer_available", get_viewport(), mb.position):
+			if not BattleInput.pointer_available(get_viewport(), mb.position, self):
 				return false
+			var target := _pointed_unit(mb.position)
+			if target != null:
+				complete_transfer_to_unit(target)
+				get_viewport().set_input_as_handled()
+				return true
 			var cam := get_viewport().get_camera_3d()
 			if is_instance_valid(cam):
 				var hits := RTSPicker.pick_all_units(cam, mb.position)
 				for h in hits:
 					if is_instance_valid(h) and h.is_in_group("warehouse_towers"):
 						complete_transfer_to_warehouse()
-						get_viewport().set_input_as_handled()
-						return true
-					if h is Turret and _is_valid_equip_target(h as Turret):
-						complete_transfer_to_unit(h as Turret)
 						get_viewport().set_input_as_handled()
 						return true
 				var ground_pos := _project_to_ground(cam, mb.position)
@@ -172,50 +252,59 @@ func handle_transfer_input(event: InputEvent) -> bool:
 
 
 func _is_valid_equip_target(t: Turret) -> bool:
-	if not is_instance_valid(t) or not t.is_alive() or t.player_group != 0:
-		return false
 	var lvl := _level_ref.get_ref() as Node if _level_ref != null else null
-	if is_instance_valid(lvl) and t == lvl.get(&"builder"):
-		return false
-	return true
+	var source = _source_unit_ref.get_ref() if _source_unit_ref != null else null
+	return is_instance_valid(t) and t.is_inside_tree() and t != source and is_instance_valid(lvl) and t != lvl.get(&"builder") and SystemUtil.item_system.can_grant_item(t, _item_res)
+
+
+func _equip_failure(target: Turret) -> String:
+	if target.player_group != 0 or target.get(&"is_illusion") == true:
+		return "该单位无法接收装备"
+	var slots := SystemUtil.item_system.get_max_slots_for_unit(target)
+	if slots == 0:
+		return "装备栏未解锁"
+	if target.item_map.has(_item_res.code):
+		return "已拥有同类装备"
+	if target.item_map.size() >= slots:
+		return "装备栏已满"
+	return "该单位无法接收此装备"
+
+
+func _backpack_source_valid() -> bool:
+	var items: Array = SystemUtil.item_system.backpack_items
+	return _source_backpack_idx >= 0 and _source_backpack_idx < items.size() and items.slice(0, _source_backpack_idx + 1) == _backpack_snapshot.slice(0, _source_backpack_idx + 1) and items[_source_backpack_idx] == _item_res
 
 
 func complete_transfer_to_unit(target_unit: BaseUnit) -> bool:
-	if not _active or _item_res == null or not is_instance_valid(target_unit) or not is_instance_valid(SystemUtil.item_system):
-		cancel_transfer()
+	var target := target_unit as Turret
+	if not _active or _item_res == null or not is_instance_valid(SystemUtil.item_system):
 		return false
-	if _source_kind == &"unit":
-		var src_unit := _source_unit_ref.get_ref() as BaseUnit if _source_unit_ref != null else null
-		var src_item := _source_item_ref.get_ref() as Item if _source_item_ref != null else null
-		if src_unit == target_unit:
+	if not _is_valid_equip_target(target):
+		if is_instance_valid(target):
+			SOS.main.message_bar.set_message(_equip_failure(target))
+		return false
+	var item_system := SystemUtil.item_system
+	if _source_kind == &"backpack":
+		if not _backpack_source_valid():
+			SOS.main.message_bar.set_message("仓库库存已变化，请重新拿起装备")
 			cancel_transfer()
 			return false
-		if not SystemUtil.item_system.can_grant_item(target_unit, _item_res):
-			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-				SOS.main.message_bar.set_message("转移失败：目标塔装备栏已满或未解锁")
+		item_system.backpack_items.remove_at(_source_backpack_idx)
+		if item_system.grant_item(target, _item_res) == null:
+			item_system.backpack_items.insert(_source_backpack_idx, _item_res)
+			return false
+	else:
+		var source := _source_unit_ref.get_ref() as BaseUnit
+		var source_item := _source_item_ref.get_ref() as Item
+		if not is_instance_valid(source) or not is_instance_valid(source_item) or source.item_map.get(source_item.code) != source_item:
 			cancel_transfer()
 			return false
-		if is_instance_valid(src_unit) and is_instance_valid(src_item):
-			SystemUtil.item_system.unequip_item_to_backpack(src_item, src_unit)
-			var b_idx: int = SystemUtil.item_system.backpack_items.find(_item_res)
-			if b_idx >= 0 and SystemUtil.item_system.grant_item(target_unit, _item_res) != null:
-				SystemUtil.item_system.backpack_items.remove_at(b_idx)
-				_finish_success("装备已转移至 %s" % str(target_unit.title))
-				return true
-		cancel_transfer()
-		return false
-	elif _source_kind == &"backpack":
-		if SystemUtil.item_system.grant_item(target_unit, _item_res) != null:
-			if _source_backpack_idx >= 0 and _source_backpack_idx < SystemUtil.item_system.backpack_items.size():
-				SystemUtil.item_system.backpack_items.remove_at(_source_backpack_idx)
-			_finish_success("已将装备穿戴至 %s" % str(target_unit.title))
-			return true
-		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
-			SOS.main.message_bar.set_message("装备失败：目标塔装备栏已满、未解锁或已有同类装备")
-		cancel_transfer()
-		return false
-	cancel_transfer()
-	return false
+		if item_system.grant_item(target, _item_res) == null:
+			return false
+		item_system.remove_item_from_inventory(source_item)
+	_play_handoff(target)
+	_finish_success("装备已交付至 %s" % target.title)
+	return true
 
 
 func complete_transfer_to_warehouse() -> bool:
@@ -228,7 +317,7 @@ func complete_transfer_to_warehouse() -> bool:
 	elif _source_kind == &"unit":
 		var src_unit := _source_unit_ref.get_ref() as BaseUnit if _source_unit_ref != null else null
 		var src_item := _source_item_ref.get_ref() as Item if _source_item_ref != null else null
-		if is_instance_valid(src_unit) and is_instance_valid(src_item) and SystemUtil.item_system.unequip_item_to_backpack(src_item, src_unit):
+		if is_instance_valid(src_unit) and is_instance_valid(src_item) and src_unit.item_map.get(src_item.code) == src_item and SystemUtil.item_system.unequip_item_to_backpack(src_item, src_unit):
 			_finish_success("装备已存回神匠仓库塔")
 			return true
 	cancel_transfer()
@@ -240,7 +329,7 @@ func complete_transfer_to_ground(world_pos: Vector3) -> bool:
 		cancel_transfer()
 		return false
 	if _source_kind == &"backpack":
-		if _source_backpack_idx < 0 or _source_backpack_idx >= SystemUtil.item_system.backpack_items.size():
+		if not _backpack_source_valid():
 			cancel_transfer()
 			return false
 		var chest: TreasureChest = SystemUtil.item_system.spawn_ground_chest_for_resource(_item_res, world_pos)
@@ -251,20 +340,18 @@ func complete_transfer_to_ground(world_pos: Vector3) -> bool:
 	elif _source_kind == &"unit":
 		var src_unit := _source_unit_ref.get_ref() as BaseUnit if _source_unit_ref != null else null
 		var src_item := _source_item_ref.get_ref() as Item if _source_item_ref != null else null
-		if is_instance_valid(src_unit) and is_instance_valid(src_item):
-			if SystemUtil.item_system.unequip_item_to_backpack(src_item, src_unit):
-				var b_idx: int = SystemUtil.item_system.backpack_items.find(_item_res)
-				var chest: TreasureChest = SystemUtil.item_system.spawn_ground_chest_for_resource(_item_res, world_pos)
-				if is_instance_valid(chest) and b_idx >= 0:
-					SystemUtil.item_system.backpack_items.remove_at(b_idx)
-					_finish_success("装备已放置到地面")
-					return true
+		if is_instance_valid(src_unit) and is_instance_valid(src_item) and src_unit.item_map.get(src_item.code) == src_item:
+			var chest: TreasureChest = SystemUtil.item_system.spawn_ground_chest_for_resource(_item_res, world_pos)
+			if is_instance_valid(chest):
+				SystemUtil.item_system.remove_item_from_inventory(src_item)
+				_finish_success("装备已放置到地面")
+				return true
 	cancel_transfer()
 	return false
 
 
 func cancel_transfer() -> void:
-	if not _active and not is_instance_valid(_preview_chest):
+	if not _active:
 		return
 	_reset_state()
 
@@ -279,9 +366,11 @@ func _finish_success(msg: String) -> void:
 
 
 func _reset_state() -> void:
+	if BattleInput.ui() != null: BattleInput.ui().release(self)
 	_active = false
 	_source_kind = &""
 	_source_backpack_idx = -1
+	_backpack_snapshot.clear()
 	_source_unit_ref = null
 	_source_item_ref = null
 	_item_res = null
@@ -294,6 +383,25 @@ func _reset_state() -> void:
 
 
 func _cleanup_preview() -> void:
-	if is_instance_valid(_preview_chest):
-		_preview_chest.queue_free()
-		_preview_chest = null
+	if is_instance_valid(_carry_icon):
+		_carry_icon.queue_free()
+		_carry_icon = null
+	if is_instance_valid(_target_ring):
+		_target_ring.queue_free()
+		_target_ring = null
+
+
+func ui_operation_valid() -> bool:
+	if not _active or not is_instance_valid(SystemUtil.item_system):
+		return false
+	if _source_kind == &"backpack":
+		return _backpack_source_valid()
+	var source := _source_unit_ref.get_ref() as BaseUnit if _source_unit_ref != null else null
+	var item := _source_item_ref.get_ref() as Item if _source_item_ref != null else null
+	return PlayerController.is_live_selection_unit(source) and is_instance_valid(item) and source.item_map.get(item.code) == item
+
+
+func set_ui_suspended(suspended: bool) -> void:
+	for visual in [_carry_icon, _hint_label, _target_ring]:
+		if is_instance_valid(visual):
+			visual.visible = not suspended and visual != _target_ring

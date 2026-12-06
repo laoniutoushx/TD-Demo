@@ -12,17 +12,17 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 94000.0
+armor_shell = 481250.0
 affixes = Array[StringName]([&"armored", &"haste"])
 clz_name = "orc_wave_36"
 model_path = ExtResource("3_mdl")
 title = "世界树终焉侵蚀军"
 defense_element_type = 1
 unit_move_type = 1
-armor_amount = 90.0
-magic_resistance = 0.54
+armor_amount = 88.0
+magic_resistance = 0.55
 money_reward = 36
-max_health = 330000.0
+max_health = 1706250.0
 move_speed = 5.1
 turn_speed = 8.0
 anim_attack = ""
@@ -36,13 +36,13 @@ anim_release = ""
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_36"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.21
-enemy_amount = 86
+spawn_interval = 0.23
+enemy_amount = 78
 
 [sub_resource type="Resource" id="Resource_enemy_elite"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 252000.0
+armor_shell = 1347500.0
 population_weight = 3
 tree_damage = 3
 affixes = Array[StringName]([&"armored", &"haste"])
@@ -51,10 +51,10 @@ model_path = ExtResource("3_mdl")
 title = "世界树终焉侵蚀军精锐"
 defense_element_type = 1
 unit_move_type = 1
-armor_amount = 102.0
-magic_resistance = 0.58
+armor_amount = 92.0
+magic_resistance = 0.59
 money_reward = 145
-max_health = 900000.0
+max_health = 4777500.0
 move_speed = 4.7
 turn_speed = 8.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
@@ -70,8 +70,8 @@ script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_elite_36"
 enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 0.6
-enemy_amount = 11
+spawn_interval = 1.63
+enemy_amount = 10
 
 [resource]
 script = ExtResource("6_wav")

@@ -15,16 +15,11 @@ func _ready() -> void:
 
 
 func _on_unit_item_slots_changed(unit: BaseUnit) -> void:
+	if not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.player_controller) or not SOS.main.level_controller.battle_active:
+		return
 	if not is_instance_valid(_action_bar) or not is_instance_valid(_action_bar.active_unit) or unit != _action_bar.active_unit:
 		return
-	for slot in _slots:
-		if is_instance_valid(slot) and _action_bar.has_method(&"deregister_active"):
-			_action_bar.deregister_active(slot.active_callback)
-	for child in _item_bar.get_children():
-		child.queue_free()
-	_slots.clear()
-	_slot_num = 0
-	_slot_fill_num = 0
+	clear()
 	setup_for_unit({unit.get_instance_id(): unit})
 
 
@@ -215,6 +210,7 @@ func clear():
 		if child is BaseSlot:
 			_action_bar.deregister_active(child.active_callback)
 
+		_item_bar.remove_child(child)
 		child.queue_free()
 	_slot_num = 0
 	_slot_fill_num = 0

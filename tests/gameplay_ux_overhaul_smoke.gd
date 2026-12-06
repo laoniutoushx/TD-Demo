@@ -46,9 +46,27 @@ func _run() -> void:
 	assert(wm.auto_wave_countdown < 0.0, "Countdown must not run before opening pick")
 
 	# Pick opening blessing
+	assert(lvl.draft_overlay._cards_box.get_child_count() == 3, "Expected three deities")
+	for deity_button in lvl.draft_overlay._cards_box.get_children():
+		if not "赵公明" in deity_button.text:
+			deity_button.pressed.emit()
+			break
+	var core := {}
+	for card in bctx.draft.pool:
+		if card.core_blessing:
+			core[card.pantheon] = int(core.get(card.pantheon, 0)) + 1
+			assert(card.max_stacks == 3)
+			if card.grant_skill_meta != null:
+				assert(sys_util.skill_system.can_compile_ability(card.grant_skill_meta.ability_definition), "Core deity command must compile")
+	assert(core.size() == 5)
+	for count in core.values():
+		assert(count == 7)
 	var opening_cards: Array = bctx.draft.current_offer
-	assert(not opening_cards.is_empty(), "Opening offer must be populated")
+	assert(opening_cards.size() == 3, "Opening offer must contain three blessings")
+	for card in opening_cards:
+		assert(card.pantheon == opening_cards[0].pantheon)
 	assert(bctx.draft.apply_card(opening_cards[0], bctx, lvl.builder, lvl.builder), "Opening pick failed")
+	assert(is_equal_approx(float(bctx.draft.affinity.values()[0]), 4.0))
 	lvl.draft_overlay.close_draft()
 	for _i in 3:
 		await process_frame
@@ -92,6 +110,85 @@ func _run() -> void:
 	assert(t_stele.runtime.get_unlocked_item_slots() == 0 and t_stele.runtime.get_max_item_slots() == 2)
 	assert(t_shrine.runtime.get_unlocked_item_slots() == 0 and t_shrine.runtime.get_max_item_slots() == 1)
 
+	var balance := load("res://System/combat/balance_profile.gd")
+	var alternate: Dictionary = balance.defaults()
+	var config_test_path := "res://.godot/balance-test-profile.json"
+	assert(balance.save(alternate, config_test_path) == OK)
+	alternate.economy.starting_wood = 3
+	assert(balance.save(alternate, config_test_path) == OK)
+	assert(balance._read(config_test_path).economy.starting_wood == 3)
+	assert(balance.section("economy").starting_wood == 0)
+	var ordinary := load("res://System/combat/ordinary_cards.gd")
+	var bounce = ordinary.build()[0]
+	t_crossbow.set_meta(&"paid_feathers", 60)
+	t_stele.set_meta(&"paid_feathers", 90)
+	var before_crossbow: int = t_crossbow.bounce_times
+	var before_stele: int = t_stele.bounce_times
+	assert(bctx.draft.apply_card(bounce, bctx, t_crossbow, null, true))
+	assert(t_crossbow.bounce_times == before_crossbow + 1)
+	assert(t_stele.bounce_times == before_stele)
+	for rank in range(2, 4):
+		assert(bctx.draft.apply_card(bounce, bctx, t_crossbow, null, true))
+		assert(bctx.unit_card_level(t_crossbow, "card:ordinary_bounce_times") == rank)
+	assert(not bctx.draft.apply_card(bounce, bctx, t_crossbow, null, true))
+	var skill_sys = sys_util.skill_system
+	var aim = skill_sys.grant_skill(lvl.builder, load("res://System/skill_system/resources/damage/chain_frost.tres"))
+	aim.change_state(aim.SKILL_STATE.Targeted_Indicate)
+	assert(lc.game_ui.owns(aim, &"aim"))
+	lvl._campaign_coordinator.on_blessing_draft_requested(&"wave_clear", 4, 1)
+	assert(not lvl.draft_overlay.visible and bctx.draft.offer_queue.size() == 1)
+	var settings = lc.open_settings()
+	assert(paused and lc.game_ui.suspended)
+	settings.toggle()
+	await process_frame
+	await process_frame
+	assert(not paused and lc.game_ui.owns(aim, &"aim"))
+	var stop_aim := InputEventKey.new()
+	stop_aim.keycode = KEY_ESCAPE
+	stop_aim.pressed = true
+	Input.parse_input_event(stop_aim)
+	await process_frame
+	await process_frame
+	assert(lvl.draft_overlay.visible and bctx.draft.offer_queue.is_empty())
+	var ordinary_offer: Array = bctx.draft.current_offer
+	assert(ordinary_offer.size() == 4)
+	for card in ordinary_offer:
+		assert(ordinary.is_ordinary(card))
+	var random_card_id: StringName = ordinary_offer[0].card_id
+	# Exercise actual GUI hit testing with the evolution HUD behind the claim button.
+	pc.refresh_selection_units({t_crossbow.get_instance_id(): t_crossbow}, t_crossbow.global_position, pc.PLAYER_STATUS.DEFAULT)
+	await process_frame
+	var evolution: Control = lvl._evolution_hud.evolution_panel
+	assert(evolution.is_visible_in_tree())
+	var claim: Button = lvl.draft_overlay.find_child("PickCardButton", true, false)
+	assert(is_instance_valid(claim))
+	var click_point := claim.get_global_transform_with_canvas() * (claim.size * 0.5)
+	var evolution_position := evolution.position
+	evolution.position += click_point - evolution.get_global_rect().get_center()
+	assert(evolution.get_global_rect().has_point(click_point))
+	for pressed in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.position = click_point
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		root.push_input(click, true)
+	evolution.position = evolution_position
+	assert(lc.game_ui.owns(lvl.draft_overlay, &"draft_target"))
+	aim.change_state(aim.SKILL_STATE.Targeted_Indicate)
+	assert(aim.current_state == aim.SKILL_STATE.Idle)
+	settings = lc.open_settings()
+	assert(paused and not lvl.draft_overlay.visible)
+	settings.toggle()
+	await process_frame
+	await process_frame
+	assert(lc.game_ui.owns(lvl.draft_overlay, &"draft_target"))
+	var random_skip := InputEventKey.new()
+	random_skip.keycode = KEY_ESCAPE
+	random_skip.pressed = true
+	lvl.draft_overlay._input(random_skip)
+	assert(not lvl.draft_overlay.visible)
+	assert(bctx.has_unit_bundle(t_crossbow, "card:%s" % random_card_id) or bctx.has_unit_bundle(t_stele, "card:%s" % random_card_id))
+
 	var test_item_a = merge_svc.generate_random_item(1)
 	test_item_a.code = "ux_test_a"
 	test_item_a.title = "玄铁重弩箭"
@@ -134,7 +231,7 @@ func _run() -> void:
 	purple_item.title = "九霄紫电神符"
 	var bb := fmt.format_item_bbcode(purple_item) as String
 	assert(bb.contains("【基础属性】") and bb.contains("【特效与词条】") and bb.contains("【合成与分解】"))
-	assert(bb.contains("130 粉尘"), "Purple item salvage dust should be 130")
+	assert(bb.contains("%d 粉尘" % merge_svc.salvage_item(purple_item)), "Tooltip must match actual salvage dust")
 	assert(bb.contains("粉尘") or bb.contains("尘"), "Purple item should show legendary recipe dust cost")
 	assert(fmt.get_short_name(purple_item, 5).length() <= 5)
 
@@ -284,6 +381,61 @@ func _run() -> void:
 	await process_frame
 	assert(not t_crossbow2.item_map.has("ux_test_a"))
 	assert(item_sys.backpack_items.size() == bp_cnt + 1, "Returning to warehouse must place item back in backpack")
+	lvl.warehouse_tower._process(0.0)
+	assert(lvl.warehouse_tower._stock_label.text == "装备 ×%d" % item_sys.backpack_items.size())
+	var roster := load("res://Unit/player/jingwei/jingwei_roster.gd")
+	assert(roster.TOWERS.size() == 16)
+	for path in roster.TOWERS:
+		var tower = load(path)
+		assert(lvl.builder.skill_map.has(tower.clz_name))
+		assert(tower.skill_metas.size() >= 2 and tower.skill_metas.size() <= 4)
+	var preview_bar = lvl.action_bar.skill_bar_comp
+	preview_bar.setup_for_unit({lvl.builder.get_instance_id(): lvl.builder})
+	assert(preview_bar._skill_bar.get_child_count() == 8)
+	while not preview_bar._pager.get_child(2).disabled:
+		preview_bar._change_page(1)
+	assert(preview_bar._skill_bar.get_child_count() > 0)
+	var displayed_skill = preview_bar._skill_bar.get_child(0).reference
+	assert(displayed_skill.skill_meta_res.building_res != null or displayed_skill.title != "")
+
+	# Automatic recovery has a grace period and commits only on arrival.
+	var warehouse = lvl.warehouse_tower
+	var loot = item_sys.spawn_ground_chest_for_resource(merge_svc.generate_random_item(2), warehouse.global_position + Vector3(3.0, 0.0, 0.0))
+	loot.set_meta(&"monster_loot", true)
+	var stock_before: int = item_sys.backpack_items.size()
+	warehouse._process(0.10)
+	assert(item_sys.backpack_items.size() == stock_before and not loot.is_queued_for_deletion())
+	var gold_before: int = pc.money
+	assert(warehouse.upgrade_recovery())
+	assert(pc.money == gold_before - 120)
+	warehouse._scan_loot(0.20)
+	assert(not loot.is_queued_for_deletion())
+	warehouse._scan_loot(0.30)
+	assert(loot.is_queued_for_deletion() and item_sys.backpack_items.size() == stock_before)
+	warehouse.flush_recovery()
+	warehouse.flush_recovery()
+	assert(item_sys.backpack_items.size() == stock_before + 1)
+
+	# Switch panels without exposing the world, then suspend an equipment transfer.
+	lvl.forge_overlay.open_forge()
+	assert(lc.game_ui.owns(lvl.forge_overlay, &"panel"))
+	lvl.build_overview_hud.open_overview()
+	assert(not lvl.forge_overlay.visible and lc.game_ui.owns(lvl.build_overview_hud.panel, &"panel"))
+	lvl.forge_overlay.open_forge()
+	assert(not lvl.build_overview_hud.panel.visible and lvl.forge_overlay.visible)
+	assert(tc.begin_transfer_from_backpack(bp_cnt))
+	assert(lc.game_ui.owns(tc, &"transfer"))
+	settings = lc.open_settings()
+	assert(paused and tc.is_transferring() and not tc._carry_icon.visible)
+	settings.toggle()
+	await process_frame
+	await process_frame
+	assert(lc.game_ui.owns(tc, &"transfer") and tc._carry_icon.visible)
+	lc.finish_battle(false)
+	assert(lc.game_ui.scene_state == &"result" and not tc.is_transferring())
+	assert(lc.game_ui.mode == &"idle" and bctx.draft.offer_queue.is_empty())
+	await lc.return_to_menu()
+	assert(lc.game_ui.available() and lc.game_ui.scene_state == &"menu" and not paused)
 
 	# Clean shutdown
 	main_node.queue_free()

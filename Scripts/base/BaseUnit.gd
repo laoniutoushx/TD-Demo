@@ -3,6 +3,9 @@ class_name BaseUnit extends Node
 
 const BloodDecalSystem = preload("res://Scripts/manager/BloodDecalSystem.gd")
 const UnitAnimationControllerScript = preload("res://System/animation/unit_animation_controller.gd")
+const UuidUtil = preload("res://Scripts/utils/uuid.gd")
+const CombatRng = preload("res://System/combat/combat_rng.gd")
+static var _uid_rng := RandomNumberGenerator.new()
 
 
 @export_group("Unit Steup")
@@ -160,6 +163,7 @@ var base_crit_chance : float = 0.0
 var base_crit_multiplier : float = 1.5
 var base_spell_crit_chance : float = 0.0
 var base_spell_crit_multiplier : float = 1.5
+var base_hit_chance : float = 1.0
 var base_evasion_chance : float = 0.0
 var base_splash_radius : float = 0.0
 var base_attack_num : float = 1.0
@@ -167,6 +171,14 @@ var base_pierce_count : float = 0.0
 var base_bounce_times : float = 0.0
 var base_bounce_distance: float = 20.0
 var base_cooldown_scale : float = 1.0
+var base_strength : float = 0.0
+var base_agility : float = 0.0
+var base_spirit : float = 0.0
+var base_constitution : float = 0.0
+var base_element_power : float = 0.0
+var base_exp_gain_mult : float = 1.0
+var base_cast_range_bonus : float = 0.0
+var base_cast_range_scale : float = 1.0
 @export var immune_tags : Array[StringName] = []
 @export var synergy_tags : Array[StringName] = []
 
@@ -207,6 +219,7 @@ var crit_chance : float = 0.0
 var crit_multiplier : float = 1.5
 var spell_crit_chance : float = 0.0
 var spell_crit_multiplier : float = 1.5
+var hit_chance : float = 1.0
 var evasion_chance : float = 0.0
 var splash_radius : float = 0.0
 var pierce_count : int = 0
@@ -216,6 +229,17 @@ var cooldown_scale : float = 1.0
 @export var bounce_distance: float = 20.0	# 弹射距离
 @export var bounce_decay_factor: float = 0.3	# 衰减因子
 @export var unit_growth_factor: float = 0.0     # 单位成长率
+@export var can_level_up: bool = true
+@export var max_unit_level: int = 25
+var strength: float = 0.0
+var agility: float = 0.0
+var spirit: float = 0.0
+var constitution: float = 0.0
+var element_power: float = 0.0
+var exp_gain_mult: float = 1.0
+var cast_range_bonus: float = 0.0
+var cast_range_scale: float = 1.0
+@export_range(0.0, 20.0, 0.1) var projectile_arc: float = 4.0
 @export var projectile_speed: float:	# 弹道速率
 	set (value):
 		projectile_speed = value / 10	# 取值缩小 100 倍
@@ -329,7 +353,9 @@ func _on_level_component_changed(new_level: int) -> void:
 
 
 func get_unit_level() -> int:
-	return level_component.level if is_instance_valid(level_component) else 1
+	if runtime != null:
+		return maxi(1, int(runtime.unit_level))
+	return 1
 
 
 # AUDIO
@@ -460,8 +486,9 @@ func _on_unit_action_damage_unregist(callable: Callable) -> void:
 
 
 func _ready() -> void:
+	set_process(false)
 	add_to_group("selectable_units")
-	if unit_uid == "": unit_uid = UUID.v4()
+	if unit_uid == "": unit_uid = UuidUtil.v4_rng(_uid_rng)
 	# 注意 BaseUnit 与 BaseUnitResource 的 cycle reference 
 	clazz_init()
 
@@ -533,8 +560,8 @@ func _ready() -> void:
 	# 魔法值设置
 	mana = max_mana
 
-	# 监听自己的等级升级事件
-	SignalBus.unit_level_up.connect(_on_unit_level_up)
+	# 监听新运行时升级事件，仅触发纯表现反馈（特效/音效）
+	level_up.connect(_on_runtime_level_up_feedback)
 
 
 
@@ -565,6 +592,7 @@ func clazz_init():
 		base_crit_multiplier = crit_multiplier
 		base_spell_crit_chance = spell_crit_chance
 		base_spell_crit_multiplier = spell_crit_multiplier
+		base_hit_chance = hit_chance
 		base_evasion_chance = evasion_chance
 		base_splash_radius = splash_radius
 		base_attack_num = float(attack_num)
@@ -582,8 +610,24 @@ func clazz_init():
 		base_health_recove_rate_factor = health_recove_rate_factor
 		base_health_regen_pct = health_regen_pct
 		base_mana_recove_rate_factor = mana_recove_rate_factor
+		base_element_power = element_power
+		base_exp_gain_mult = exp_gain_mult
+		base_cast_range_bonus = cast_range_bonus
+		base_cast_range_scale = cast_range_scale
+		if self is Enemy:
+			can_level_up = false
 		_seed_attack_bounds_from_current()
-		runtime.roll_initial_attributes(clazz)
+		runtime.roll_initial_attributes(clazz, CombatRng.current)
+		if self is Enemy:
+			runtime.can_level_up = false
+			runtime.growth_rates = {"str": 0.0, "agi": 0.0, "spi": 0.0, "con": 0.0}
+		runtime.sync_base_four_stats_to_unit(self)
+
+
+func get_effective_cast_range(base_distance: float) -> float:
+	if base_distance <= 0.0:
+		return base_distance
+	return maxf(0.5, (base_distance + cast_range_bonus) * cast_range_scale)
 
 
 func _seed_attack_bounds_from_current() -> void:
@@ -627,8 +671,9 @@ func roll_attack_damage(rng: RandomNumberGenerator = null) -> float:
 	var bounds := get_attack_damage_bounds()
 	if bounds.y <= bounds.x + 0.0001:
 		return maxf(0.0, bounds.x)
-	if rng != null:
-		return rng.randf_range(bounds.x, bounds.y)
+	var effective_rng := rng if rng != null else CombatRng.current
+	if effective_rng != null:
+		return effective_rng.randf_range(bounds.x, bounds.y)
 	return randf_range(bounds.x, bounds.y)
 
 	
@@ -790,27 +835,13 @@ func is_logic_dead() -> bool:
 
 
 
-# 单位升级
-func _on_unit_level_up(id: int, unit: BaseUnit, level: int) -> void:
-	if self.get_instance_id() == id:
-		# 升级后基础攻击力=前一级基础攻击力×(1+成长率+随机波动)，再由 AttributeService 重算有效值
-		var growth_mult := 1.0 + unit_growth_factor + randf_range(0, SOS.main.player_controller.lucky_factor)
-		if base_attack_value <= 0.0 and attack_value > 0.0:
-			base_attack_value = attack_value
-		if base_attack_value_max <= 0.0 and base_attack_value > 0.0:
-			var spread := clampf(attack_spread_ratio, 0.0, 0.5)
-			base_attack_value_min = base_attack_value * (1.0 - spread)
-			base_attack_value_max = base_attack_value * (1.0 + spread)
-		base_attack_value = base_attack_value * growth_mult
-		base_attack_value_min = base_attack_value_min * growth_mult
-		base_attack_value_max = base_attack_value_max * growth_mult
-		if SystemUtil.buff_system != null and SystemUtil.buff_system.attribute_service != null:
-			SystemUtil.buff_system.attribute_service.recalculate(self, &"attack_value")
-		else:
-			attack_value = base_attack_value
-			attack_value_min = base_attack_value_min
-			attack_value_max = base_attack_value_max
-			_synced_attack_value = attack_value
+# 单位升级纯表现反馈（数值成长统一由 UnitRuntime + AttributeService 驱动）
+func _on_runtime_level_up_feedback(_unit: BaseUnit, _new_level: int) -> void:
+	if self is Turret and is_inside_tree() and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+		var vfx_instance = SystemUtil.vfx_system.create_vfx("level_up_tower", VFXSystem.VFX_TYPE.BURNING)
+		if vfx_instance:
+			call_deferred("add_child", vfx_instance)
+			CommonUtil.play_audio(self, "VIP升级_爱给网_aigei_com", true)
 
 
 
@@ -915,7 +946,23 @@ func do_logical_death(reason := "killed") -> void:
 
 # heal unit health
 func heal(amount: int):
-	health = min(health + amount, max_health)
+	health = minf(health + amount * wood_support_multiplier(), max_health)
+
+
+func elemental_area_multiplier() -> float:
+	if player_group != 0 or attack_element_type != 4 or not is_instance_valid(SOS.main):
+		return 1.0
+	var level = SOS.main.level_controller._cur_scene
+	var context = level.get(&"combat_context") if is_instance_valid(level) else null
+	return 1.0 + float(context.draft.ranked_value(&"huo_shi", [0.03, 0.05, 0.07])) if context != null else 1.0
+
+
+func wood_support_multiplier() -> float:
+	if player_group != 0 or attack_element_type != 2 or not is_instance_valid(SOS.main):
+		return 1.0
+	var level = SOS.main.level_controller._cur_scene
+	var context = level.get(&"combat_context") if is_instance_valid(level) else null
+	return 1.0 + float(context.draft.ranked_value(&"gen_mai", [0.08, 0.12, 0.16])) if context != null else 1.0
 
 
 	
@@ -1033,7 +1080,7 @@ func _can_regen_health() -> bool:
 	return true
 
 
-func _process(delta: float) -> void:
+func _tick_regen(delta: float) -> void:
 	if not is_alive() or delta <= 0.0:
 		return
 	if mana_recove_rate_factor > 0.0 and mana < max_mana:
@@ -1044,6 +1091,14 @@ func _process(delta: float) -> void:
 			regen_per_sec += max_health * health_regen_pct
 		if regen_per_sec > 0.0:
 			health = minf(max_health, health + regen_per_sec * delta)
+
+
+func _process(delta: float) -> void:
+	_tick_regen(delta)
+
+
+func _physics_process(delta: float) -> void:
+	_tick_regen(delta)
 
 
 ## 获取用于精确选框拾取的世界空间 AABB

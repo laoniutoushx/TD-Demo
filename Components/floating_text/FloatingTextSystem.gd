@@ -67,6 +67,8 @@ func spawn_damage(
 			return inst as Node3D
 		_active_buckets.erase(bkey)
 
+	if available_texts.is_empty() and get_child_count() >= max_pool_size:
+		return null
 	var slot_idx: int = int(_target_fan_slots.get(target_id, 0))
 	_target_fan_slots[target_id] = (slot_idx + 1) % FAN_OFFSETS.size()
 	var fan_off: Vector3 = FAN_OFFSETS[slot_idx]

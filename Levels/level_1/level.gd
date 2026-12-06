@@ -8,6 +8,7 @@ class_name Level extends Node3D
 @onready var turret_manager: TurretManager = $TurretManager
 @onready var wave_manager: WaveManager = $WaveManager
 
+const JingweiRoster = preload("res://Unit/player/jingwei/jingwei_roster.gd")
 const BattleContext = preload("res://System/combat/battle_context.gd")
 const PantheonCatalogScript = preload("res://System/combat/pantheon_blessing_catalog.gd")
 const PopulationHudScript = preload("res://Components/hud/population_hud.gd")
@@ -42,7 +43,11 @@ func _enter_tree() -> void:
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
 		enable_pantheon_blessings = true
 	if enable_pantheon_blessings:
-		PantheonCatalogScript.install_into(combat_context)
+		var deity_catalog := preload("res://System/combat/five_deity_catalog.gd")
+		combat_context.draft.register_cards(deity_catalog.cards())
+		for resonance in PantheonCatalogScript.build_resonances():
+			combat_context.synergies.register_definition(resonance)
+		combat_context.synergies.register_definition(deity_catalog.wood_resonance())
 		combat_context.blessing_draft_requested.connect(_on_blessing_draft_requested)
 
 
@@ -81,9 +86,11 @@ func _ready() -> void:
 	if is_instance_valid(SystemUtil.buff_system):
 		combat_context.set_buff_service(SystemUtil.buff_system.buff_service)
 
+	JingweiRoster.grant_to(builder)
 	combat_context.register_unit(builder)
 	var initial_builder_tower := get_node_or_null("InitialBuilderTower") as BaseUnit
 	if is_instance_valid(initial_builder_tower):
+		JingweiRoster.grant_to(initial_builder_tower)
 		combat_context.register_unit(initial_builder_tower)
 
 	var modal_layer := CanvasLayer.new()
@@ -156,6 +163,7 @@ func spawn_extra_builder() -> BaseUnit:
 	add_child(extra)
 	var offset := Vector3(2.5 * float(_extra_builders.size() + 1), 0.0, 0.0)
 	extra.global_position = builder.global_position + offset
+	JingweiRoster.grant_to(extra)
 	_extra_builders.append(extra)
 	if combat_context != null:
 		combat_context.register_unit(extra)

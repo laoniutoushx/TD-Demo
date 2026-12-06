@@ -91,6 +91,8 @@ class _FrostNovaRuntime extends EffectRuntime:
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
 		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		var resolver := load("res://System/damage_system/damage_resolver.gd")
+		var attack_value := _source.attack_value
 		var r_sq := _def.radius * _def.radius
 
 		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
@@ -102,12 +104,11 @@ class _FrostNovaRuntime extends EffectRuntime:
 			var pos: Vector3 = enemy.global_position
 			if Vector2(pos.x - _target_pos.x, pos.z - _target_pos.z).length_squared() <= r_sq:
 				var is_primary := enemy == _primary_target
-				var atk_val := float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
-				var dmg := (_def.primary_damage + atk_val * _def.primary_attack_multiplier) if is_primary else (_def.aoe_damage + atk_val * _def.aoe_attack_multiplier)
+				var dmg := (_def.primary_damage + attack_value * _def.primary_attack_multiplier) if is_primary else (_def.aoe_damage + attack_value * _def.aoe_attack_multiplier)
 				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
-				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dctx, _source)
+				resolver.apply_combat_context_defaults(dctx, _source)
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and buff_svc != null and enemy.is_alive():
 					if is_primary and _def.primary_freeze_buff != null:

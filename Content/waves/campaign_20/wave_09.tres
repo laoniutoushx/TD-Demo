@@ -11,17 +11,17 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 400.0
+armor_shell = 659.1
 affixes = Array[StringName]([&"regen", &"splitter"])
 clz_name = "orc_wave_09"
 model_path = ExtResource("3_mdl")
 title = "霜火维京军"
 defense_element_type = 2
 unit_move_type = 1
-armor_amount = 15.0
-magic_resistance = 0.26
+armor_amount = 21.5
+magic_resistance = 0.29
 money_reward = 8
-max_health = 1850.0
+max_health = 2336.7
 move_speed = 5.2
 turn_speed = 8.0
 anim_attack = "attack"
@@ -35,13 +35,13 @@ anim_release = "release"
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_09"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.32
-enemy_amount = 48
+spawn_interval = 0.36
+enemy_amount = 45
 
 [sub_resource type="Resource" id="Resource_enemy_elite"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 400.0
+armor_shell = 1845.5
 population_weight = 2
 tree_damage = 2
 affixes = Array[StringName]([&"regen", &"splitter"])
@@ -50,10 +50,10 @@ model_path = ExtResource("3_mdl")
 title = "霜火维京军精锐"
 defense_element_type = 2
 unit_move_type = 1
-armor_amount = 15.0
-magic_resistance = 0.28
+armor_amount = 25.5
+magic_resistance = 0.33
 money_reward = 24
-max_health = 1850.0
+max_health = 6542.8
 move_speed = 4.8
 turn_speed = 8.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref")])
@@ -69,8 +69,8 @@ script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_elite_09"
 enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 0.96
-enemy_amount = 4
+spawn_interval = 2.7
+enemy_amount = 5
 
 [resource]
 script = ExtResource("6_wav")

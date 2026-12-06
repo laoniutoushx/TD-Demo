@@ -45,22 +45,28 @@ static func build_20_wave_campaign(
 	if camp == null:
 		return result
 	var src_waves: Array = camp.get(&"waves")
+	var settings: Dictionary = ItemSystem.Balance.section("waves").get(String(campaign_id), {})
 	for raw_w in src_waves:
 		if not (raw_w is WaveResource):
 			continue
-		if enemy_model_path == null and boss_model_path == null:
+		var patch: Dictionary = settings.get(str(result.size() + 1), {})
+		if enemy_model_path == null and boss_model_path == null and patch.is_empty():
 			result.append(raw_w as WaveResource)
 		else:
 			# Clone wave/spawner/enemy definitions when callers inject custom scene overrides,
 			# keeping static .tres definitions in ContentRegistry immutable.
 			var w_copy: WaveResource = (raw_w as WaveResource).duplicate(false) as WaveResource
+			w_copy.start_delay = float(patch.get("start_delay", w_copy.start_delay))
+			w_copy.next_wave_delay = float(patch.get("next_wave_delay", w_copy.next_wave_delay))
 			var sp_copies: Array[EnemySpawnerResource] = []
 			for sp in (raw_w as WaveResource).enemy_spawner_resource:
 				if sp == null:
 					continue
 				var sp_copy: EnemySpawnerResource = sp.duplicate(false) as EnemySpawnerResource
+				sp_copy.enemy_amount = maxi(1, roundi(sp_copy.enemy_amount * float(patch.get("count_scale", 1.0))))
 				if sp.enemy_resource != null:
 					var e_copy: EnemyResource = sp.enemy_resource.duplicate(false) as EnemyResource
+					e_copy.max_health *= float(patch.get("health_scale", 1.0))
 					if e_copy.is_boss and boss_model_path != null:
 						e_copy.model_path = boss_model_path
 					elif not e_copy.is_boss and enemy_model_path != null:

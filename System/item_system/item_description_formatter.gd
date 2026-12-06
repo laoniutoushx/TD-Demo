@@ -16,11 +16,14 @@ const ATTR_NAMES := {
 	&"crit_multiplier": "暴击伤害",
 	&"spell_crit_chance": "法术暴击率",
 	&"spell_crit_multiplier": "法术暴击伤害",
+	&"hit_chance": "命中率",
 	&"damage_dealt_mult": "伤害加成",
 	&"shell_damage_mult": "破壳倍率",
 	&"splash_radius": "溅射范围",
 	&"boss_dmg": "首领增伤",
 	&"attack_range": "射程",
+	&"cast_range_bonus": "施法范围",
+	&"cast_range_scale": "施法范围倍率",
 	&"bounce_times": "弹跳次数",
 	&"bounce_distance": "弹跳距离",
 	&"armor": "护甲",
@@ -37,6 +40,12 @@ const ATTR_NAMES := {
 	&"health_regen_pct": "百分比回血",
 	&"mana_recove_rate_factor": "法力回复",
 	&"move_speed": "移速",
+	&"strength": "力量",
+	&"agility": "敏捷",
+	&"spirit": "灵性",
+	&"constitution": "根骨",
+	&"element_power": "五行增幅",
+	&"exp_gain_mult": "经验获取倍率",
 	&"str": "力量",
 	&"agi": "敏捷",
 	&"spi": "灵性",
@@ -49,6 +58,7 @@ const PERCENT_KEYS := {
 	&"crit_multiplier": true,
 	&"spell_crit_chance": true,
 	&"spell_crit_multiplier": true,
+	&"hit_chance": true,
 	&"damage_dealt_mult": true,
 	&"shell_damage_mult": true,
 	&"boss_dmg": true,
@@ -60,6 +70,9 @@ const PERCENT_KEYS := {
 	&"crit_damage_reduction": true,
 	&"percent_hp_damage_resist": true,
 	&"max_hit_hp_ratio": true,
+	&"element_power": true,
+	&"exp_gain_mult": true,
+	&"cast_range_scale": true,
 }
 
 
@@ -153,28 +166,45 @@ static func format_item_bbcode(item_obj: Variant) -> String:
 	var lines: Array[String] = []
 	lines.append("[b][color=%s][%s] %s[/color][/b]%s" % [color, r_name, d_name, growth_str])
 
-	# 2. 【基础属性】
+	# 2. 【属性加成】(明确区分白字基础与绿字加成)
 	var stat_parts: Array[String] = []
 	var affixes: Variant = item_obj.get(&"random_affixes")
 	if affixes is Dictionary:
 		for k in affixes.keys():
-			stat_parts.append("%s %s" % [get_attr_name(k), format_attr_value(k, float(affixes[k]))])
+			stat_parts.append("[绿字]%s %s" % [get_attr_name(k), format_attr_value(k, float(affixes[k]))])
 
 	var res := _resolve_item_res(item_obj)
+	var umods: Variant = res.get(&"unique_modifiers") if res != null else item_obj.get(&"unique_modifiers")
+	if umods is Array:
+		for um in umods:
+			if um != null:
+				var um_tag := "[白字]" if um.get(&"affects_base") == true else "[绿字]"
+				stat_parts.append("%s%s %s" % [um_tag, get_attr_name(um.get(&"attribute")), format_attr_value(um.get(&"attribute"), float(um.get(&"value")), int(um.get(&"op")))])
 	var bundle: Variant = res.get(&"modifier_bundle") if res != null else item_obj.get(&"modifier_bundle")
 	if bundle != null:
 		var mods: Variant = bundle.get(&"stat_modifiers")
 		if mods is Array:
 			for m in mods:
 				if m != null:
-					stat_parts.append("%s %s" % [get_attr_name(m.get(&"attribute")), format_attr_value(m.get(&"attribute"), float(m.get(&"value")), int(m.get(&"op")))])
+					var m_tag := "[白字]" if m.get(&"affects_base") == true else "[绿字]"
+					stat_parts.append("%s%s %s" % [m_tag, get_attr_name(m.get(&"attribute")), format_attr_value(m.get(&"attribute"), float(m.get(&"value")), int(m.get(&"op")))])
+	var elem_aff: Variant = res.get(&"element_affinity_bonuses") if res != null else item_obj.get(&"element_affinity_bonuses")
+	if elem_aff is Dictionary and not elem_aff.is_empty():
+		var elem_names := {1: "金", 2: "木", 3: "水", 4: "火", 5: "土"}
+		var ep: Array[String] = []
+		for ek in elem_aff.keys():
+			ep.append("%s+%.0f" % [str(elem_names.get(int(ek), "五行")), float(elem_aff[ek])])
+		stat_parts.append("五行亲和: " + " ".join(ep))
 	if is_growth:
 		var spl: Variant = item_obj.get(&"stat_per_level")
 		if spl is Dictionary and not spl.is_empty():
 			var gp: Array[String] = []
 			for k in spl.keys():
 				gp.append("%s+%.1f/级" % [get_attr_name(k), float(spl[k])])
-			stat_parts.append("成长: " + ", ".join(gp))
+			stat_parts.append("[绿字成长] " + ", ".join(gp))
+	var lvl_up_amt := int(res.get(&"consumable_level_up_amount")) if res != null and res.get(&"consumable_level_up_amount") != null else (int(item_obj.get(&"consumable_level_up_amount")) if item_obj.get(&"consumable_level_up_amount") != null else 0)
+	if lvl_up_amt > 0:
+		stat_parts.append("左键使用：立即提升可升级塔 +%d 级 [白字成长]" % lvl_up_amt)
 
 	var legacy_val: Variant = item_obj.get(&"value")
 	if stat_parts.is_empty() and legacy_val != null and float(legacy_val) != 0.0:

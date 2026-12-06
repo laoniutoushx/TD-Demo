@@ -16,6 +16,7 @@ var level_map: Dictionary = {}
 var _pre_scene: Node
 var _cur_scene: Node
 var _settings: Control
+var game_ui = preload("res://Scripts/controller/GameUiCoordinator.gd").new()
 var _transitioning := false
 var _battle_finished := false
 var result: Dictionary = {}
@@ -29,6 +30,7 @@ var save_service = SaveProfileServiceScript.new()
 var pending_stash_indices: Array[int] = []
 
 func _ready() -> void:
+	add_child(game_ui)
 	SignalBus.next_level.connect(next_level)
 	level_res_load()
 	initialize_level.call_deferred()
@@ -101,9 +103,16 @@ func next_level(code: String, prototype := false, campaign := false) -> Node:
 	if is_instance_valid(_cur_scene) and level_map.get(code) == _cur_scene and (code != "level1" or (prototype_active == prototype and campaign_active == campaign)):
 		return _cur_scene
 	_transitioning = true
+	game_ui.shutdown()
+	_cancel_pointer_gesture("scene_change")
+	if is_instance_valid(_settings):
+		_settings.queue_free()
+		_settings = null
+	battle_active = false
 	if code in ["level1", "test_arena"]:
 		prototype_active = prototype if code == "level1" else false
 		campaign_active = campaign if code == "level1" else false
+		preload("res://System/combat/balance_profile.gd").capture()
 		session_id += 1
 		battle_active = true
 		_battle_finished = false
@@ -130,6 +139,7 @@ func next_level(code: String, prototype := false, campaign := false) -> Node:
 	_pre_scene = _cur_scene
 	var scene = level_tres_map[code].scene.instantiate()
 	_cur_scene = scene
+	game_ui.enter_scene(code)
 	level_map[code] = scene
 	if code in ["level1", "test_arena"]:
 		if code == "level1" and prototype_active:
@@ -148,12 +158,16 @@ func next_level(code: String, prototype := false, campaign := false) -> Node:
 	return scene
 
 func open_settings() -> Control:
+	if _transitioning:
+		return null
 	if not is_instance_valid(_settings):
 		_cancel_pointer_gesture("settings")
 		_settings = load(SETTINGS_PATH).instantiate()
+		_settings.process_mode = Node.PROCESS_MODE_ALWAYS
+		game_ui.suspend()
 		if is_instance_valid(get_parent().cursor_policy): get_parent().cursor_policy.sync_mode()
 		get_parent().add_child(_settings)
-		_settings.tree_exiting.connect(_on_settings_closed, CONNECT_ONE_SHOT)
+		_settings.tree_exiting.connect(_on_settings_closed.bind(_settings), CONNECT_ONE_SHOT)
 		if _cur_scene == level_map.get("index"):
 			_cur_scene.index_ui._hide()
 		elif _cur_scene == level_map.get("game_over"):
@@ -164,6 +178,7 @@ func finish_battle(is_win: bool) -> void:
 	if _battle_finished or not is_instance_valid(level_map.get("level1")):
 		return
 	_battle_finished = true
+	game_ui.shutdown()
 	_cancel_pointer_gesture("battle_finished")
 	battle_active = false
 	if is_instance_valid(get_parent().cursor_policy): get_parent().cursor_policy.sync_mode()
@@ -171,6 +186,7 @@ func finish_battle(is_win: bool) -> void:
 	get_parent().barrage_system.reset_session()
 	get_parent().skill_system.combat_ticker.cancel_all.call_deferred(&"battle_finished")
 	var battle = level_map["level1"]
+	if is_instance_valid(battle.warehouse_tower): battle.warehouse_tower.flush_recovery()
 	var player = get_parent().player_controller
 	result = {
 		"is_win": is_win,
@@ -181,13 +197,14 @@ func finish_battle(is_win: bool) -> void:
 		"wood": player.total_wood,
 		"score": player.player_score,
 	}
-	if campaign_active and is_win and save_service != null:
+	if campaign_active and is_win and save_service != null and ItemSystem.Balance.scenario_override.is_empty():
 		var kills := int(battle.combat_context.total_kills) if battle.combat_context != null else int(player.death_unit_num)
 		var camp_def: Resource = ContentRegistryScript.get_campaign(current_campaign_id)
 		result["stage_rewards"] = save_service.record_stage_clear(current_stage_id, kills, camp_def)
 		result["extractable_items"] = _collect_extractable_items(battle)
 	SignalBus.game_over.emit()
-	battle.ui.layer.visible = false
+	for layer in battle.find_children("*", "CanvasLayer", true, false):
+		(layer as CanvasLayer).hide()
 	battle.action_bar.hidden()
 	battle.process_mode = Node.PROCESS_MODE_DISABLED
 	player.process_mode = Node.PROCESS_MODE_DISABLED
@@ -202,6 +219,7 @@ func restart_current_level() -> void:
 	var saved_stage := current_stage_id
 	var saved_campaign := current_campaign_id
 	_transitioning = true
+	game_ui.shutdown()
 	_cancel_pointer_gesture("scene_change")
 	battle_active = false
 	prototype_active = false
@@ -241,6 +259,7 @@ func return_to_menu(next_code: String = "index") -> void:
 	if _transitioning:
 		return
 	_transitioning = true
+	game_ui.shutdown()
 	_cancel_pointer_gesture("scene_change")
 	battle_active = false
 	prototype_active = false
@@ -274,10 +293,16 @@ func _stop_battle_events() -> void:
 	var battle := level_map.get("level1") as Level
 	if is_instance_valid(battle) and battle.combat_context != null:
 		battle.combat_context.stop_accepting_events()
+		battle.combat_context.draft.offer_queue.clear()
+		battle.combat_context.draft.current_offer.clear()
+		battle.combat_context.draft.active_offer_meta.clear()
 
 
-func _on_settings_closed() -> void:
+func _on_settings_closed(closing: Control) -> void:
+	if _settings != closing:
+		return
 	_settings = null
+	game_ui.resume()
 	if not is_instance_valid(_cur_scene) or _transitioning:
 		return
 	if _cur_scene == level_map.get("index"):

@@ -2,6 +2,7 @@ extends EffectDefinition
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 const BURN_DECAL_SCENE = preload("res://VFX/scorch/vfx_burn_decal.tscn")
+const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 @export var vfx_name: String = "fireball_another"
 @export var audio_launch: String = "消防(Fire)_爱给网_aigei_com"
@@ -24,6 +25,8 @@ const BURN_DECAL_SCENE = preload("res://VFX/scorch/vfx_burn_decal.tscn")
 @export var spin_speed_range: Vector2 = Vector2.ZERO
 @export var impact_buff: BuffDefinition = null
 @export var area_vfx_name: String = ""
+@export var attack_element_override: int = -1
+@export var damage_multiplier: float = 0.0
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -76,7 +79,12 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 		_snap_init_num = maxi(1, int(snap.get("skill_init_num", _skill.init_num)))
 		_snap_range = float(snap.get("skill_range", _skill.range))
 		_snap_damage_range = float(snap.get("skill_damage_range", _skill.damage_range))
-		_snap_value = float(snap.get("skill_value", _skill.value))
+		var dmg_mult := float(_def.get(&"damage_multiplier"))
+		if dmg_mult > 0.0:
+			var base_dmg := maxf(float(snap.get("base_damage", 0.0)), float(snap.get("skill_value", _skill.value)))
+			_snap_value = base_dmg * dmg_mult
+		else:
+			_snap_value = float(snap.get("skill_value", _skill.value))
 		_snap_target_type = int(snap.get("skill_target_type", _skill.target_type))
 		if not _skill.buff_map.is_empty():
 			var bf = _skill.buff_map.values()[0]
@@ -186,16 +194,21 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 			wind_horiz = wind_horiz.normalized()
 		var scale_range: Vector2 = _def.get(&"scale_random_range") as Vector2
 		var spin_range: Vector2 = _def.get(&"spin_speed_range") as Vector2
+		var c_rng := CombatRng.current
 		for idx in range(count):
-			var angle := randf() * TAU
-			var dist := randf() * radius
+			var angle := (c_rng.randf() if c_rng != null else randf()) * TAU
+			var dist := (c_rng.randf() if c_rng != null else randf()) * radius
 			var pt := _target_pos + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
-			var start_y := 30.0 + randf_range(-h_jit, h_jit)
-			var slant_deg := clampf(base_slant + randf_range(-slant_jit, slant_jit), 0.0, 45.0)
+			var start_y := 30.0 + (c_rng.randf_range(-h_jit, h_jit) if c_rng != null else randf_range(-h_jit, h_jit))
+			var slant_deg := clampf(base_slant + (c_rng.randf_range(-slant_jit, slant_jit) if c_rng != null else randf_range(-slant_jit, slant_jit)), 0.0, 45.0)
 			var slant_offset := -wind_horiz * (start_y * tan(deg_to_rad(slant_deg)))
 			var start_pt := Vector3(pt.x, start_y, pt.z) + slant_offset
-			var delay := randf() * max_delay if max_delay > 0.0 else 0.0
-			var spin_deg := randf_range(minf(spin_range.x, spin_range.y), maxf(spin_range.x, spin_range.y)) * (1.0 if randf() > 0.5 else -1.0)
+			var delay := (c_rng.randf() if c_rng != null else randf()) * max_delay if max_delay > 0.0 else 0.0
+			var spin_lo := minf(spin_range.x, spin_range.y)
+			var spin_hi := maxf(spin_range.x, spin_range.y)
+			var spin_mag := c_rng.randf_range(spin_lo, spin_hi) if c_rng != null else randf_range(spin_lo, spin_hi)
+			var spin_sign := 1.0 if ((c_rng.randf() if c_rng != null else randf()) > 0.5) else -1.0
+			var spin_deg := spin_mag * spin_sign
 			var vfx: Node3D = vfx_sys.call(&"create_vfx", str(_def.get(&"vfx_name")), VFXSystem.VFX_TYPE.RUNNING) if is_instance_valid(vfx_sys) else null
 			if is_instance_valid(vfx) and is_instance_valid(parent_node):
 				parent_node.add_child(vfx)
@@ -203,8 +216,10 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 				var ref_fwd := Vector3.FORWARD if absf(up_vec.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT
 				var right_vec := up_vec.cross(ref_fwd).normalized()
 				var fwd_vec := right_vec.cross(up_vec).normalized()
-				var basis_aligned := Basis(right_vec, up_vec, fwd_vec).rotated(up_vec, randf() * TAU)
-				var s := randf_range(minf(scale_range.x, scale_range.y), maxf(scale_range.x, scale_range.y))
+				var basis_aligned := Basis(right_vec, up_vec, fwd_vec).rotated(up_vec, (c_rng.randf() if c_rng != null else randf()) * TAU)
+				var s_lo := minf(scale_range.x, scale_range.y)
+				var s_hi := maxf(scale_range.x, scale_range.y)
+				var s := c_rng.randf_range(s_lo, s_hi) if c_rng != null else randf_range(s_lo, s_hi)
 				vfx.global_transform = Transform3D(basis_aligned.scaled(Vector3.ONE * s), start_pt)
 				if delay > 0.0:
 					vfx.visible = false
@@ -219,7 +234,8 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 
 		RTS_CTRL.add_trauma(float(_def.get(&"trauma")), point)
-		var hit_units: Array = dmg_sys.call(&"skill_range_damage", _skill, _source, point, _snap_damage_range, _snap_value) if is_instance_valid(dmg_sys) else []
+		var elem_ov := int(_def.get(&"attack_element_override"))
+		var hit_units: Array = dmg_sys.call(&"skill_range_damage", _skill, _source, point, _snap_damage_range, _snap_value, elem_ov) if is_instance_valid(dmg_sys) else []
 		if not bool(_def.get(&"impact_only_first_audio")) or idx == 0:
 			CommonUtil.play_audio(_source, str(_def.get(&"audio_impact")), float(_def.get(&"audio_impact_vol")))
 

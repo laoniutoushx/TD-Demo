@@ -154,6 +154,7 @@ func _start_side_batch(index: int, spawn: EnemySpawnerResource, cooldown: float)
 
 
 func register_enemy(enemy: Enemy, index: int) -> void:
+	enemy.set_meta(&"origin_wave", index)
 	var is_boss_unit := enemy.clazz is EnemyResource and (enemy.clazz as EnemyResource).is_boss
 	if index >= 0 and (loop_enemy_path or (boss_loop_path and is_boss_unit)) and is_instance_valid(enemy):
 		enemy.set_meta(&"loop_path", true)
@@ -305,7 +306,15 @@ func _on_boss_jam_requested(boss: Enemy, count: int, duration: float) -> void:
 	for u in allies:
 		if is_instance_valid(u) and u.is_alive():
 			candidates.append(u)
-	candidates.shuffle()
+	candidates.sort_custom(func(a: BaseUnit, b: BaseUnit) -> bool:
+		return int(a.get_meta(&"_sim_order", a.get_instance_id())) < int(b.get_meta(&"_sim_order", b.get_instance_id()))
+	)
+	var jam_rng: RandomNumberGenerator = level.combat_context.combat_rng
+	for idx in range(candidates.size() - 1, 0, -1):
+		var swap_idx := jam_rng.randi_range(0, idx)
+		var tmp = candidates[idx]
+		candidates[idx] = candidates[swap_idx]
+		candidates[swap_idx] = tmp
 	for i in mini(count, candidates.size()):
 		var u: BaseUnit = candidates[i]
 		var resist: float = u.runtime.get_jam_resistance() if u.get(&"runtime") != null else 0.0
@@ -339,6 +348,10 @@ func schedule_auto_wave(delay_sec: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_physics_process(delta)
+
+
+func _physics_process(delta: float) -> void:
 	if is_game_over:
 		return
 	for index in _resource_recharge:
@@ -357,7 +370,7 @@ func _process(delta: float) -> void:
 		if is_opening_gate and lvl != null and is_instance_valid(lvl.draft_overlay) and lvl.draft_overlay.visible:
 			return
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
-			if is_opening_gate and lvl != null and lvl.combat_context != null and lvl.combat_context.draft.card_stacks.is_empty():
+			if is_opening_gate and lvl != null and lvl.combat_context != null and lvl.combat_context.draft.card_stacks.is_empty() and not ItemSystem.Balance.scenario_options.get("no_blessings", false):
 				return
 		auto_wave_countdown = maxf(0.0, auto_wave_countdown - delta)
 		auto_wave_countdown_updated.emit(cur_wave_index + 1, auto_wave_countdown)
@@ -372,14 +385,17 @@ func _check_clear() -> void:
 	for index in generated_waves:
 		if wave_live_counts.get(index, 0) == 0 and not cleared_waves.has(index):
 			cleared_waves[index] = true
-			if (index == 1 or index % 5 == 0) and is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active:
+			var economy := ItemSystem.Balance.section("economy")
+			var override: Dictionary = economy.get("wave_overrides", {}).get(str(index), {})
+			if is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active:
 				var player := SOS.main.player_controller
-				player.set_wood(self, player.wood + 3)
+				var wood_bonus := int(ctx.global_stats.get(&"wave_bonus_wood", 0)) if ctx != null else 0
+				player.set_wood(self, player.wood + int(override.get("wood", (economy.get("wave_wood", 3) if index == 1 or index % maxi(1, int(economy.get("wood_reward_every", 1))) == 0 else 0))) + wood_bonus)
 			if manual_waves:
 				if ctx != null:
 					var base_rw := float(ctx.global_stats.get(&"wave_reward_base", 45.0))
 					var per_w := float(ctx.global_stats.get(&"wave_reward_per_wave", 7.0))
-					var reward := base_rw + float(maxi(0, index - 1)) * per_w + float(ctx.global_stats.get(&"wave_bonus_gold", 0.0))
+					var reward := float(override.get("gold", base_rw + float(maxi(0, index - 1)) * per_w)) + float(ctx.global_stats.get(&"wave_bonus_gold", 0.0))
 					ctx.grant_feathers(maxi(0, roundi(reward)))
 				else:
 					var player := SOS.main.player_controller
@@ -427,6 +443,7 @@ class WaveSpawner:
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
+	set_process(false)
 	current_state = WaveState.WAITING
 	population_service.configure(max_population, grace_seconds)
 	
@@ -460,7 +477,7 @@ func start_next_wave() -> bool:
 	if is_opening_gate and current_level != null and is_instance_valid(current_level.draft_overlay) and current_level.draft_overlay.visible:
 		return false
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
-		if is_opening_gate and current_level != null and current_level.combat_context != null and current_level.combat_context.draft.card_stacks.is_empty():
+		if is_opening_gate and current_level != null and current_level.combat_context != null and current_level.combat_context.draft.card_stacks.is_empty() and not ItemSystem.Balance.scenario_options.get("no_blessings", false):
 			return false
 	ready_for_wave = false
 	auto_wave_countdown = -1.0

@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "economy": {
+    "starting_wood": 0,
+    "starting_gold": {},
+    "wave_gold_base": 45,
+    "wave_gold_step": 7,
+    "wave_wood": 3,
+    "wave_overrides": {},
+    "sell_refund": 0.5,
+    "wood_reward_every": 1
+  },
+  "deities": {
+    "affinity_per_rank": 4,
+    "offense_cap": 0.3,
+    "offense_half": 40,
+    "defense_cap": 0.2,
+    "defense_half": 50,
+    "card_overrides": {}
+  },
+  "ordinary": {
+    "bounce_times": {
+      "step": 1,
+      "max_level": 3
+    },
+    "attack_num": {
+      "step": 1,
+      "max_level": 2
+    },
+    "attack_value": {
+      "step": 0.08,
+      "max_level": 5
+    },
+    "attack_rate": {
+      "step": 0.08,
+      "max_level": 5
+    },
+    "attack_range": {
+      "step": 1,
+      "max_level": 4
+    },
+    "crit_chance": {
+      "step": 0.05,
+      "max_level": 4
+    },
+    "armor_amount": {
+      "step": 4,
+      "max_level": 5
+    },
+    "cleave": {
+      "step": 0.1,
+      "max_level": 3
+    },
+    "constitution": {
+      "step": 3,
+      "max_level": 5
+    },
+    "spirit": {
+      "step": 3,
+      "max_level": 5
+    },
+    "agility": {
+      "step": 3,
+      "max_level": 5
+    },
+    "element_power": {
+      "step": 0.1,
+      "max_level": 4
+    },
+    "cast_range_bonus": {
+      "step": 2,
+      "max_level": 4
+    },
+    "exp_gain_mult": {
+      "step": 0.35,
+      "max_level": 4
+    },
+    "instant_level": {
+      "step": 2,
+      "max_level": 5
+    }
+  },
+  "drops": {
+    "normal_rate": 0.035,
+    "pity_after": 22,
+    "pity_bonus": 0.06,
+    "elite_rates": [
+      0.55,
+      0.65,
+      0.75
+    ],
+    "normal_weights": {},
+    "elite_weights": {},
+    "boss_tiers": [
+      3,
+      4,
+      5
+    ]
+  },
+  "recovery": {
+    "costs": [
+      120,
+      180,
+      240
+    ],
+    "ranges": [
+      18,
+      36,
+      -1
+    ],
+    "grace": 0.45,
+    "flight_seconds": 0.65
+  },
+  "equipment": {
+    "affix_scale_by_tier": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "affix_counts": {},
+    "affix_bounds": {},
+    "salvage_dust": [
+      5,
+      12,
+      24,
+      48,
+      95,
+      180
+    ],
+    "merge_jump_chance": 0.15,
+    "affix_caps": {
+      "attack_value": 0.35,
+      "attack_rate": 0.35,
+      "bounce_times": 2,
+      "attack_num": 1,
+      "pierce_count": 2
+    },
+    "exclusive_affixes": [
+      [
+        "bounce_times",
+        "attack_num",
+        "pierce_count"
+      ]
+    ]
+  },
+  "towers": {},
+  "waves": {},
+  "simulation": {
+    "strategy_overrides": {},
+    "recovery_wave": 9,
+    "max_seconds": 1800,
+    "max_towers": 32
+  }
+}

@@ -26,3 +26,7 @@ class_name EnemyResource extends BaseUnitResource
 @export var jam_duration: float = 4.0
 @export var half_hp_buff: BuffDefinition = null
 @export var half_hp_shield_ratio: float = 0.0
+
+
+func _init() -> void:
+	can_level_up = false

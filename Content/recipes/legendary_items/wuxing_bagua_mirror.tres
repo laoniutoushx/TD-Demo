@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_rec"]
+
+[resource]
+script = ExtResource("1_rec")
+recipe_id = &"wuxing_bagua_mirror"
+title = "五行八卦镜"
+desc = "神品法宝：全五行亲和 +12，显著强化五行增幅与施法范围，随装备等级提升灵性/根骨/敏捷。"
+dust_cost = 95
+equip_max_level = 15
+affixes = {
+&"element_power": 0.25,
+&"cast_range_bonus": 3.5,
+&"spell_crit_chance": 0.12
+}
+stat_per_level = {
+"spi": 2.0,
+"con": 1.5,
+"agi": 1.2
+}
+element_affinity_bonuses = {
+1: 12.0,
+2: 12.0,
+3: 12.0,
+4: 12.0,
+5: 12.0
+}

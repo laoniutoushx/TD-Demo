@@ -145,6 +145,7 @@ func run() -> void:
 		var upgraded = instance_from_id(manager.occupied.get(cell, 0))
 		check(is_instance_valid(upgraded) and upgraded != cannon and upgraded.unit_uid == uid, "upgrade keeps identity and occupied cell")
 		check(player.death_unit_num == kills and player.money == gold, "upgrade emits no death income")
+		check(player.PlayerSelect.units() == [upgraded], "upgrade transfers selection to the replacement")
 		check(upgraded.item_map.size() == 1 and upgraded.item_map.values()[0].id == item_id, "upgrade preserves item instance")
 		var base_damage: float = upgraded.attack_value
 		var attr_svc: AttributeService = main_scene.buff_system.attribute_service

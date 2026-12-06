@@ -11,6 +11,7 @@ const KNOWN_EVENTS: Array[StringName] = [
 	&"on_wave_start",
 	&"on_wave_clear",
 	&"on_enemy_leaked",
+	&"on_bounce_chain_end",
 	&"on_hit",
 	&"on_skill_cast",
 ]
@@ -527,8 +528,8 @@ static func validate_card(
 				if card.grant_skill_meta == null:
 					diag.add_error(path, "COMMAND_SKILL card requires grant_skill_meta")
 			TacticalCardDefinition.CardScope.TARGET_UNIT:
-				if card.bundle == null:
-					diag.add_error(path, "TARGET_UNIT card requires bundle")
+				if card.bundle == null and card.immediate_level_ups <= 0 and card.element_affinity_deltas.is_empty():
+					diag.add_error(path, "TARGET_UNIT card requires bundle, immediate_level_ups, or element_affinity_deltas")
 			TacticalCardDefinition.CardScope.EQUIPMENT:
 				if card.grant_item_resource == null and card.bundle == null:
 					diag.add_error(path, "EQUIPMENT card requires grant_item_resource or bundle")
@@ -536,8 +537,8 @@ static func validate_card(
 				if card.affected_tower_type == &"" or card.bundle == null:
 					diag.add_error(path, "TOWER_TYPE card requires affected_tower_type and bundle")
 			TacticalCardDefinition.CardScope.GLOBAL_RULE:
-				if card.bundle == null and card.global_stat_deltas.is_empty() and card.reroll_bonus <= 0:
-					diag.add_error(path, "GLOBAL_RULE card requires bundle, global_stat_deltas, or reroll_bonus")
+				if card.bundle == null and card.global_stat_deltas.is_empty() and card.element_affinity_deltas.is_empty() and card.reroll_bonus <= 0:
+					diag.add_error(path, "GLOBAL_RULE card requires bundle, global_stat_deltas, element_affinity_deltas, or reroll_bonus")
 			TacticalCardDefinition.CardScope.SYNERGY_BOOST:
 				if card.synergy_id == &"" and card.bundle == null:
 					diag.add_error(path, "SYNERGY_BOOST card requires synergy_id or bundle")

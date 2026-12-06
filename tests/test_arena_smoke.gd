@@ -22,6 +22,14 @@ func _run() -> void:
 	if arena._ally_towers.is_empty():
 		failures.append("default_ally_tower_not_spawned")
 
+	var expected := {"jingwei_blade": "cleave_attack", "jingwei_arcane": "orb_mana_break", "jingwei_heal": "unholy_aura", "jingwei_lightning": "forked_lightning"}
+	for entry in expected:
+		arena._ally_opt.select(arena._find_entry_index(arena._turret_entries, entry))
+		arena._on_spawn_ally_tower()
+		var tower = arena._ally_towers.back()
+		if tower.clz_name != entry or not tower.skill_map.has(expected[entry]):
+			failures.append("missing_roster_skill: " + entry)
+
 	arena._on_spawn_enemy_tower()
 	if arena._enemy_towers.is_empty():
 		failures.append("enemy_tower_not_spawned")

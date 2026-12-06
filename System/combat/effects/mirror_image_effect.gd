@@ -96,6 +96,7 @@ class _MirrorImageZone extends RefCounted:
 		illu_res.set(&"title", "%s·幻象" % str(owner.get(&"title")))
 		illu_res.set(&"max_mana", 0.0)
 		illu_res.set(&"mana_recove_rate_factor", 0.0)
+		illu_res.set(&"can_level_up", false)
 		if illu_res.get(&"item_metas") is Array:
 			illu_res.set(&"item_metas", [])
 		var passive_skills: Array[SkillMetaResource] = []
@@ -120,6 +121,7 @@ class _MirrorImageZone extends RefCounted:
 		var snap_crit_m := float(owner.get(&"crit_multiplier")) if owner.get(&"crit_multiplier") != null else 1.5
 		var snap_sc_c := float(owner.get(&"spell_crit_chance")) if owner.get(&"spell_crit_chance") != null else 0.0
 		var snap_sc_m := float(owner.get(&"spell_crit_multiplier")) if owner.get(&"spell_crit_multiplier") != null else 1.5
+		var snap_hit := float(owner.get(&"hit_chance")) if owner.get(&"hit_chance") != null else 1.0
 		var snap_apen := float(owner.get(&"armor_pen")) if owner.get(&"armor_pen") != null else 0.0
 		var snap_mpen := float(owner.get(&"magic_pen")) if owner.get(&"magic_pen") != null else 0.0
 		var snap_bounce := int(owner.get(&"bounce_times")) if owner.get(&"bounce_times") != null else 0
@@ -135,8 +137,19 @@ class _MirrorImageZone extends RefCounted:
 			if not is_instance_valid(clone):
 				continue
 			clone.is_illusion = true
+			clone.can_level_up = false
 			clone.illusion_owner_id = owner.get_instance_id()
 			clone.illusion_owner_ref = weakref(owner)
+			clone.element_power = float(owner.get(&"element_power")) if owner.get(&"element_power") != null else 0.0
+			clone.base_element_power = clone.element_power
+			clone.exp_gain_mult = 0.0
+			clone.base_exp_gain_mult = 0.0
+			clone.cast_range_bonus = float(owner.get(&"cast_range_bonus")) if owner.get(&"cast_range_bonus") != null else 0.0
+			clone.base_cast_range_bonus = clone.cast_range_bonus
+			clone.cast_range_scale = float(owner.get(&"cast_range_scale")) if owner.get(&"cast_range_scale") != null else 1.0
+			clone.base_cast_range_scale = clone.cast_range_scale
+			if owner.get(&"projectile_arc") != null:
+				clone.projectile_arc = float(owner.get(&"projectile_arc"))
 			clone.clazz = illu_res
 			parent_node.add_child(clone)
 
@@ -171,6 +184,8 @@ class _MirrorImageZone extends RefCounted:
 			clone.spell_crit_chance = snap_sc_c
 			clone.base_spell_crit_multiplier = snap_sc_m
 			clone.spell_crit_multiplier = snap_sc_m
+			clone.base_hit_chance = snap_hit
+			clone.hit_chance = snap_hit
 			clone.base_armor_pen = snap_apen
 			clone.armor_pen = snap_apen
 			clone.base_magic_pen = snap_mpen

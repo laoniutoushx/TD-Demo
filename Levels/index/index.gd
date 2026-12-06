@@ -139,6 +139,12 @@ func _build_save_and_stage_panel() -> void:
 	_stash_overlay.z_index = 200
 	stash_layer.add_child(_stash_overlay)
 	_stash_overlay.stash_changed.connect(_refresh_save_panel)
+	var balance_lab = preload("res://Components/hud/balance_lab.gd").new()
+	stash_layer.add_child(balance_lab)
+	var lab_button := Button.new()
+	lab_button.text = "平衡实验室"
+	slot_row.add_child(lab_button)
+	lab_button.pressed.connect(balance_lab.open)
 	refresh_campaign_entries()
 
 

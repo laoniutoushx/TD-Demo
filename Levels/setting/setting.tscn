@@ -58,7 +58,7 @@ theme = ExtResource("2_theme")
 script = ExtResource("1_script")
 
 [node name="CanvasLayer" type="CanvasLayer" parent="."]
-layer = 130
+layer = 250
 
 [node name="DimScrim" type="ColorRect" parent="CanvasLayer"]
 anchors_preset = 15

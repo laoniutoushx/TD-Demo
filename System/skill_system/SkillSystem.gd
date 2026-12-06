@@ -18,6 +18,7 @@ var _compiled_abilities: Dictionary = {}
 
 
 func _physics_process(delta: float) -> void:
+	_advance_automatic_skills()
 	if is_instance_valid(SOS.main) and SOS.main.level_controller.level_map.get("level1") is Level:
 		return
 	combat_ticker.advance(delta)
@@ -90,8 +91,8 @@ func _apply_skill_bundle(skill: Skill, source_unit: BaseUnit) -> void:
 		skill.set_meta(&"_bundle_scope", scope)
 		if not skill.tree_exiting.is_connected(_on_skill_bundle_exiting.bind(skill)):
 			skill.tree_exiting.connect(_on_skill_bundle_exiting.bind(skill), CONNECT_ONE_SHOT)
-		if not skill.skill_level_up.is_connected(_on_skill_bundle_level_up.bind(skill, source_unit)):
-			skill.skill_level_up.connect(_on_skill_bundle_level_up.bind(skill, source_unit))
+		if not skill.skill_level_up.is_connected(_on_skill_bundle_level_up.bind(source_unit)):
+			skill.skill_level_up.connect(_on_skill_bundle_level_up.bind(source_unit))
 
 
 func _register_skill_orb(skill: Skill, source_unit: BaseUnit) -> void:
@@ -119,7 +120,7 @@ func _on_skill_bundle_exiting(skill: Skill) -> void:
 		skill.remove_meta(&"_bundle_scope")
 
 
-func _on_skill_bundle_level_up(_sk: Variant, skill: Skill, source_unit: BaseUnit) -> void:
+func _on_skill_bundle_level_up(skill: Skill, _level: int, source_unit: BaseUnit) -> void:
 	_apply_skill_bundle(skill, source_unit)
 
 	
@@ -234,7 +235,15 @@ func upgrade_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource, target_
 	if base_meta.wave > 0:
 		scaled_meta.wave = base_meta.wave + extra
 	if scaled_meta.ability_definition != null:
-		_scale_ability_definition(scaled_meta.ability_definition, extra, mult)
+		if base_meta.has_meta(&"five_deity_amounts"):
+			var ranks: Array = base_meta.get_meta(&"five_deity_amounts")
+			scaled_meta.cooldown = base_meta.cooldown
+			var phase0: PhaseDefinition = scaled_meta.ability_definition.phases[0]
+			var target_eff: EffectDefinition = phase0.on_enter[0] if not phase0.on_enter.is_empty() else (phase0.sustained[0] if not phase0.sustained.is_empty() else null)
+			if target_eff != null:
+				target_eff.set(base_meta.get_meta(&"five_deity_rank_property", &"amount"), ranks[mini(new_level - 1, ranks.size() - 1)])
+		else:
+			_scale_ability_definition(scaled_meta.ability_definition, extra, mult)
 		if not can_compile_ability(scaled_meta.ability_definition):
 			return null
 	skill.max_level = max_level
@@ -309,6 +318,12 @@ func _scale_skill_property(effect: EffectDefinition, property: StringName, mult:
 func grant_build_tower(builder_unit: BaseUnit, turret_res: BaseUnitResource) -> Skill:
 	if not is_instance_valid(builder_unit) or turret_res == null:
 		return null
+	var overrides: Dictionary = ItemSystem.Balance.section("towers").get(turret_res.clz_name, {})
+	if not overrides.is_empty():
+		turret_res = turret_res.duplicate() as BaseUnitResource
+		for field in ["money_cost", "wood_cost", "attack_value", "attack_speed", "attack_range", "max_health", "max_mana"]:
+			if overrides.has(field):
+				turret_res.set(field, float(overrides[field]))
 	var template := load("res://System/skill_system/resources/building/building_base_turret.tres") as SkillMetaResource
 	if template == null:
 		return null
@@ -390,125 +405,141 @@ func _session_valid(generation: int, source) -> bool:
 
 # 自动施法入口（激活/取消技能自动释放）
 # auto release
-func _on_skill_auto_release(is_auto_release: bool, skill_context: SkillContext):
-	if not skill_context:
-		return 
+const QUERY_CELL_SIZE := 8.0
+const AUTO_QUERY_INTERVAL := 6
 
-	var skill: Skill = skill_context.skill
-	var source_unit: BaseUnit = skill_context.source
-	var target_unit: BaseUnit = skill_context.target
-	if is_instance_valid(skill) and skill.skill_meta_res != null and skill.skill_meta_res.get(&"attack_orb") != null:
-		if is_instance_valid(source_unit) and source_unit.get(&"runtime") != null:
-			source_unit.runtime.set_attack_orb_enabled("skill:%s" % skill.id, is_auto_release)
-		return
-
-	# await skill.ready
-	# await skill.unit.ready
-
-	if is_auto_release:
-		# 判断技能类型（不是建筑类型）
-		if not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
-
-
-			# 技能需要范围判断（自释放除外）
-			if not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.SELF_CAST, skill.release_type):
-				# load area_tscn
-				var area_tscn: PackedScene = load("res://Components/area/area.tscn")
-				var area_inst: Area = area_tscn.instantiate()
-
-				area_inst.init(skill.release_distance)
-				source_unit.add_child(area_inst)
-
-				skill._area_ai = area_inst
-				area_inst.area_entered.connect(_on_area_3d_area_entered.bind(skill_context))
-				area_inst.area_exited.connect(_on_area_3d_area_exited.bind(skill_context))
-
-				# add_child() has already completed _ready synchronously.
-			
-			# 技能冷却
-			skill.skill_cool_down.connect(_on_skill_cool_down)
-
-			
-
-			# 等待 area_ai 完成后，立即执行
-			skill_release_right_now(skill_context)
- 
-	else:
-		if skill.skill_cool_down.is_connected(_on_skill_cool_down):
-			skill.skill_cool_down.disconnect(_on_skill_cool_down)
-		if skill._area_ai:
-			skill._area_ai.area_entered.disconnect(_on_area_3d_area_entered)
-			skill._area_ai.area_exited.disconnect(_on_area_3d_area_exited)
-			skill._area_ai.queue_free()
-		skill._area_ai = null
-
-
-
-
-## Skill AI Hanlder（事件驱动 - 技能冷却、进入释放范围） + Command Queue
+var _query_frame := -1
+var _query_grids: Dictionary = {}
 var auto_release_skill_command_container: Dictionary = {}
+var _auto_skill_tick := 0
+var _auto_skill_seq := 0
+var _auto_skill_order: Dictionary = {}
+var _auto_skill_ids: Array[int] = []
 
 
-
-# 技能冷却完成
-func _on_skill_cool_down(skill_context: SkillContext) -> void:
-	await CommonUtil.await_timer(0.3)
-	skill_release_right_now(skill_context)
+func _query_cell(point: Vector3) -> Vector2i:
+	return Vector2i(floori(point.x / QUERY_CELL_SIZE), floori(point.z / QUERY_CELL_SIZE))
 
 
-# 单位进入技能释放范围
-func _on_area_3d_area_entered(area: Area3D, skill_context: SkillContext):
-	skill_release_right_now(skill_context)
+func query_combat_units(group: StringName, center: Vector3, radius: float, planar := false) -> Array:
+	if radius < 0.0:
+		return []
+	var frame := Engine.get_physics_frames()
+	if frame != _query_frame:
+		_query_frame = frame
+		_query_grids.clear()
+	if not _query_grids.has(group):
+		var index: Dictionary = {}
+		var order := 0
+		for node in get_tree().get_nodes_in_group(group):
+			if node is BaseUnit and node.is_inside_tree() and not node.is_queued_for_deletion():
+				var cell := _query_cell(node.global_position)
+				index.get_or_add(cell, []).append([order, node])
+				order += 1
+		_query_grids[group] = index
+	var grid: Dictionary = _query_grids[group]
+	var extent := Vector3(radius, 0.0, radius)
+	var first := _query_cell(center - extent)
+	var last := _query_cell(center + extent)
+	var cells: Array = []
+	var covered_cells := (last.x - first.x + 1) * (last.y - first.y + 1)
+	if covered_cells > grid.size():
+		for cell in grid:
+			if cell.x >= first.x and cell.x <= last.x and cell.y >= first.y and cell.y <= last.y:
+				cells.append(cell)
+	else:
+		for x in range(first.x, last.x + 1):
+			for z in range(first.y, last.y + 1):
+				cells.append(Vector2i(x, z))
+	var matches: Array = []
+	var radius_squared := radius * radius
+	for cell in cells:
+		for entry in grid.get(cell, []):
+			var unit = entry[1]
+			if not is_instance_valid(unit) or unit.is_queued_for_deletion():
+				continue
+			var offset: Vector3 = unit.global_position - center
+			if planar:
+				offset.y = 0.0
+			if offset.length_squared() <= radius_squared:
+				matches.append(entry)
+	matches.sort_custom(func(a: Array, b: Array): return a[0] < b[0])
+	var units: Array = []
+	for entry in matches:
+		units.append(entry[1])
+	return units
 
 
-# 单位离开技能释放范围
-func _on_area_3d_area_exited(area: Area3D, skill_context: SkillContext):
-	pass	# do nothing
-
-
-# 立即执行一次技能释放
-func skill_release_right_now(skill_context: SkillContext) -> void:
-	var skill: Skill = skill_context.skill
-	if not is_instance_valid(skill) or not is_instance_valid(skill_context.source) or not skill_context.source.is_alive() or not SOS.main.level_controller.battle_active:
+func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
+	if context == null or not is_instance_valid(context.skill) or not is_instance_valid(context.source):
 		return
-
-	# 1. 技能状态判断（技能未在释放或冷却中 或 技能禁用）
-	if (skill.current_state == Skill.SKILL_STATE.Cool_Down or skill.current_state == Skill.SKILL_STATE.Release 
-			or skill._is_disabled):
+	var skill := context.skill
+	if skill.skill_meta_res != null and skill.skill_meta_res.attack_orb != null:
+		context.source.runtime.set_attack_orb_enabled("skill:%s" % skill.id, enabled)
 		return
+	var id := skill.get_instance_id()
+	if enabled and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
+		auto_release_skill_command_container[id] = weakref(skill)
+		if not _auto_skill_order.has(id):
+			_auto_skill_seq += 1
+			_auto_skill_order[id] = _auto_skill_seq
+			_auto_skill_ids.append(id)
+		skill_release_right_now(context)
+	else:
+		auto_release_skill_command_container.erase(id)
+		_auto_skill_order.erase(id)
+		_auto_skill_ids.erase(id)
 
-	# 2. 技能释放条件是否满足
-	if skill._area_ai and skill._area_ai.has_overlapping_areas() and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type):
-		var areas:Array[Area3D] =  skill._area_ai.get_overlapping_areas()
-		for area in areas:
-			var matched_unit = area.owner
-			if matched_unit is Enemy and matched_unit.is_targetable_by_skill(skill) and matched_unit.player_group != SOS.main.player_controller.player_group_idx:
-				skill_context.source = skill.unit
-				skill_context.target = matched_unit
-				skill_context.target_position = matched_unit.global_position
-				skill.change_state(Skill.SKILL_STATE.Release)
+
+func _advance_automatic_skills() -> void:
+	if auto_release_skill_command_container.is_empty() or not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active:
+		return
+	_auto_skill_tick += 1
+	var phase := _auto_skill_tick % AUTO_QUERY_INTERVAL
+	for id in _auto_skill_ids.duplicate():
+		if not auto_release_skill_command_container.has(id):
+			_auto_skill_ids.erase(id)
+			_auto_skill_order.erase(id)
+			continue
+		if int(_auto_skill_order.get(id, 0)) % AUTO_QUERY_INTERVAL != phase:
+			continue
+		var skill: Skill = auto_release_skill_command_container[id].get_ref()
+		if not is_instance_valid(skill) or not skill.auto_release:
+			auto_release_skill_command_container.erase(id)
+			_auto_skill_order.erase(id)
+			_auto_skill_ids.erase(id)
+			continue
+		skill_release_right_now(skill.skill_context)
+
+
+func skill_release_right_now(context: SkillContext) -> void:
+	var skill := context.skill
+	var source := context.source
+	if not is_instance_valid(skill) or not is_instance_valid(source) or not source.is_alive() or not source.is_inside_tree() or not SOS.main.level_controller.battle_active:
+		return
+	if skill.current_state != Skill.SKILL_STATE.Idle or skill._is_disabled:
+		return
+	if skill.charge_capacity > 0 and skill.charges_remaining == 0:
+		return
+	var target: BaseUnit
+	var enemy := CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)
+	var friend := CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.FRIEND, skill.target_type)
+	if enemy or friend:
+		var eff_dist: float = skill.get_effective_release_distance() if skill.has_method(&"get_effective_release_distance") else skill.release_distance
+		for candidate in query_combat_units(&"enemy" if enemy else &"friend", source.global_position, eff_dist):
+			if enemy and candidate is Enemy and candidate.player_group != source.player_group and candidate.is_targetable_by_skill(skill):
+				target = candidate
 				break
-		return
-
-	if skill._area_ai and skill._area_ai.has_overlapping_areas() and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.FRIEND, skill.target_type):
-		var areas:Array[Area3D] =  skill._area_ai.get_overlapping_areas()
-		for area in areas:
-			var matched_unit = area.owner
-			if matched_unit is Turret and matched_unit.player_group == SOS.main.player_controller.player_group_idx:
-				skill_context.source = skill.unit
-				skill_context.target = matched_unit
-				skill_context.target_position = matched_unit.global_position
-				skill.change_state(Skill.SKILL_STATE.Release)
+			if friend and not enemy and candidate is Turret and candidate.player_group == source.player_group and candidate.is_alive():
+				target = candidate
 				break
-		return
-
-	if (CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.SELF, skill.target_type)
-			or CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.NO_TARGET, skill.target_type)):
-		skill_context.source = skill.unit
-		skill_context.target = skill.unit
-		skill_context.target_position = skill.unit.global_position
+	elif CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.SELF, skill.target_type) or CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.NO_TARGET, skill.target_type):
+		target = source
+	if is_instance_valid(target):
+		context.target = target
+		context.target_position = target.global_position
 		skill.change_state(Skill.SKILL_STATE.Release)
-		return
+
 
 func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, session_id: int) -> void:
 	var snap := {}
@@ -522,8 +553,10 @@ func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, s
 		if is_instance_valid(sk):
 			snap["skill_code"] = sk.code
 			snap["skill_value"] = sk.value
-			snap["skill_range"] = sk.range
-			snap["skill_damage_range"] = sk.damage_range
+			var area_multiplier := skill_context.source.elemental_area_multiplier() if is_instance_valid(skill_context.source) else 1.0
+			snap["element_area_multiplier"] = area_multiplier
+			snap["skill_range"] = sk.range * area_multiplier
+			snap["skill_damage_range"] = sk.damage_range * area_multiplier
 			snap["skill_match_range"] = sk.match_range
 			snap["skill_init_num"] = sk.init_num
 			snap["skill_target_type"] = sk.target_type
@@ -628,6 +661,12 @@ func release_ability(
 
 func reset_session() -> void:
 	auto_release_skill_command_container.clear()
+	_auto_skill_order.clear()
+	_auto_skill_ids.clear()
+	_auto_skill_tick = 0
+	_auto_skill_seq = 0
+	_query_grids.clear()
+	_query_frame = -1
 	combat_ticker.cancel_all(&"session_reset")
 	_compiled_abilities.clear()
 	AreaEffectEmitter.clear_pool()

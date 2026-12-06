@@ -39,6 +39,7 @@ func _run() -> void:
 	var bs = bctx.resolve_buff_service()
 	var attr_svc = bctx._get_attribute_service()
 
+	lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	for opening_card in bctx.draft.current_offer:
 		assert(opening_card.required_pantheons.is_empty(), "Opening draft offered a card with unmet pantheon prerequisites")
 

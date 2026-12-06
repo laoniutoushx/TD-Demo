@@ -18,6 +18,7 @@
 [ext_resource type="PackedScene" uid="uid://bl0ey0g0r6gjt" path="res://Components/slot_indicator/unit_slot_indicator.tscn" id="13_1oenx"]
 [ext_resource type="Script" uid="uid://cwihjhfgi6aw4" path="res://Scripts/utils/GameProbability.gd" id="13_kjvhd"]
 [ext_resource type="PackedScene" uid="uid://b63cojw5551fs" path="res://Components/slot_indicator/item_slot_indicator.tscn" id="14_56wfn"]
+[ext_resource type="PackedScene" path="res://Components/slot_indicator/buff_slot_indicator.tscn" id="15_buff_ind"]
 
 [node name="Main" type="Node3D" unique_id=2056815273]
 script = ExtResource("1_7e1y6")
@@ -82,4 +83,7 @@ unique_name_in_owner = true
 unique_name_in_owner = true
 
 [node name="ItemSlotIndicator" parent="UI/CanvasLayer" unique_id=1199334077 instance=ExtResource("14_56wfn")]
+unique_name_in_owner = true
+
+[node name="BuffSlotIndicator" parent="UI/CanvasLayer" instance=ExtResource("15_buff_ind")]
 unique_name_in_owner = true

@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_1wsqh"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_ej657"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="skill_meta"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunder_chain.tres" id="skill_0"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/forked_lightning.tres" id="skill_1"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/zeus_lightning_bolt.tres" id="skill_2"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thundergods_wrath.tres" id="skill_3"]
+
+[resource]
+script = ExtResource("3_ej657")
+stage_names = Array[String](["凡器·引雷石", "灵宝·九霄雷塔", "仙器·天劫雷宫", "神器·紫霄神雷塔"])
+can_branch_element_at_star2 = true
+growth_rate_ranges = {
+"agi": Vector2(1.4, 2),
+"con": Vector2(1, 1.4),
+"spi": Vector2(2.2, 3),
+"str": Vector2(1, 1.5)
+}
+clz_name = "jingwei_lightning"
+model_path = ExtResource("2_1wsqh")
+title = "精卫·雷法"
+icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
+attack_element_type = 6
+money_cost = 90.0
+max_health = 300.0
+max_mana = 150.0
+turn_speed = 10.0
+attack_speed = 0.87
+attack_range = 15.0
+bounce_times = 4
+attack_value = 42.0
+attack_value_min = 34.0
+attack_value_max = 50.0
+spell_crit_chance = 0.14
+spell_crit_multiplier = 1.75
+strength_range = Vector2(6, 10)
+agility_range = Vector2(9, 14)
+spirit_range = Vector2(12, 17)
+constitution_range = Vector2(5, 9)
+mana_recove_rate_factor = 12.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+skill_metas = Array[ExtResource("skill_meta")]([ExtResource("skill_0"), ExtResource("skill_1"), ExtResource("skill_2"), ExtResource("skill_3")])

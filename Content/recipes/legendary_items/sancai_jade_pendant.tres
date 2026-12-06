@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="LegendaryItemRecipe" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/legendary_item_recipe.gd" id="1_rec"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="2_mod"]
+
+[sub_resource type="Resource" id="Resource_con"]
+script = ExtResource("2_mod")
+attribute = &"constitution"
+op = 0
+value = 10.0
+affects_base = true
+
+[sub_resource type="Resource" id="Resource_spi"]
+script = ExtResource("2_mod")
+attribute = &"spirit"
+op = 0
+value = 10.0
+affects_base = true
+
+[sub_resource type="Resource" id="Resource_agi"]
+script = ExtResource("2_mod")
+attribute = &"agility"
+op = 0
+value = 10.0
+affects_base = true
+
+[resource]
+script = ExtResource("1_rec")
+recipe_id = &"sancai_jade_pendant"
+title = "三才培元玉佩"
+desc = "神品玉佩：直接夯实根骨/灵性/敏捷各 +10 [白字]，并提高经验获取倍率 +35% [绿字]。"
+dust_cost = 95
+equip_max_level = 15
+affixes = {
+&"exp_gain_mult": 0.35
+}
+stat_per_level = {
+"con": 1.8,
+"spi": 1.8,
+"agi": 1.8
+}
+unique_modifiers = Array[ExtResource("2_mod")]([SubResource("Resource_con"), SubResource("Resource_spi"), SubResource("Resource_agi")])

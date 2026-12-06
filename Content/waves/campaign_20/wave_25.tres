@@ -11,16 +11,16 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 14000.0
+armor_shell = 68057.0
 clz_name = "orc_wave_25"
 model_path = ExtResource("3_mdl")
 title = "英灵殿炽翼军"
 defense_element_type = 4
 unit_move_type = 1
-armor_amount = 56.0
-magic_resistance = 0.46
+armor_amount = 60.0
+magic_resistance = 0.52
 money_reward = 20
-max_health = 52000.0
+max_health = 241293.0
 move_speed = 4.8
 turn_speed = 8.0
 anim_attack = ""
@@ -34,8 +34,8 @@ anim_release = ""
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_25"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.28
-enemy_amount = 58
+spawn_interval = 0.23
+enemy_amount = 48
 
 [sub_resource type="Resource" id="Resource_spawner_boss"]
 script = ExtResource("1_spw")

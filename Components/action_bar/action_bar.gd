@@ -54,6 +54,7 @@ func _ready() -> void:
 
 	#canvas_layer.visible = false
 	SignalBus.player_selected_units.connect(_on_player_select_units)
+	SignalBus.player_selection_invalidated.connect(_on_player_select_units.bind(Vector3.ZERO, PlayerController.PLAYER_STATUS.DEFAULT))
 	SignalBus.unit_logic_death.connect(_on_unit_logic_death)
 
 	selection_bar_comp = SelectionBarComponent.new(self)
@@ -133,6 +134,8 @@ func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 			active_unit = null
 			_temp_hidden_by_aiming = false
 			# skill bar clear
+			selection_bar_comp.clear()
+			progress_util_bar.close()
 			close_skill_bar()
 			close_item_bar()
 			close_buff_bar()
@@ -141,7 +144,7 @@ func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 			# 默认激活单位
 			active_unit = unit_map.values()[0]
 			# 显示 action_bar
-			display()
+			if not _temp_hidden_by_aiming: display()
 			# selection bar
 			open_selection_bar(unit_map)
 			# skill bar
@@ -160,7 +163,7 @@ func _on_player_select_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 
 func _on_unit_logic_death(id:int, unit :BaseUnit):
 	selection_bar_comp.remove_element(unit)
-	if active_unit and id == active_unit.get_instance_id():
+	if is_instance_valid(active_unit) and id == active_unit.get_instance_id():
 		active_unit = null
 		_temp_hidden_by_aiming = false
 		buff_bar_comp.clear()
@@ -426,6 +429,8 @@ class BuffBarComponent extends BaseBarComponent:
 			var slot_node: BaseSlot = _service_slots[group_key]
 			_service_slots.erase(group_key)
 			if is_instance_valid(slot_node):
+				if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.buff_slot_indicator) and SOS.main.buff_slot_indicator.cur_slot == slot_node:
+					SOS.main.buff_slot_indicator.hide()
 				_action_bar.deregister_active(slot_node.active_callback)
 				_slots.erase(slot_node)
 				_slot_num = maxi(0, _slot_num - 1)
@@ -451,7 +456,7 @@ class BuffBarComponent extends BaseBarComponent:
 		var slot_instance: BaseSlot = super.add_element("svc_" + String(gkey), _buff_bar, add_element_hook, _action_bar.buff_slot)
 		if is_instance_valid(slot_instance):
 			slot_instance.set_meta(&"buff_id", snapshot.get("buff_id", &""))
-			slot_instance.set_buff_snapshot(snapshot, _is_friendly_unit(unit))
+			slot_instance.set_buff_snapshot(snapshot, _is_friendly_unit(unit), unit)
 			_service_slots[gkey] = slot_instance
 			_slot_num += 1
 
@@ -595,6 +600,8 @@ class BuffBarComponent extends BaseBarComponent:
 		_service_slots.clear()
 		_slots = []
 		for child: BaseSlot in _buff_bar.get_children():
+			if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.buff_slot_indicator) and SOS.main.buff_slot_indicator.cur_slot == child:
+				SOS.main.buff_slot_indicator.hide()
 			_action_bar.deregister_active(child.active_callback)
 			_buff_bar.remove_child(child)
 			child.queue_free()

@@ -143,3 +143,26 @@ unique_name_in_owner = true
 position = Vector2(16, 16)
 scale = Vector2(0.43, 0.43)
 sprite_frames = SubResource("SpriteFrames_wmc0m")
+
+[node name="MarginContainer2" type="MarginContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_right = 2
+theme_override_constants/margin_bottom = 1
+
+[node name="LevelKey" type="Label" parent="MarginContainer2"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 8
+size_flags_vertical = 8
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.955, 0.935, 0.87, 1)
+theme_override_colors/font_outline_color = Color(0.03, 0.04, 0.03, 1)
+theme_override_constants/outline_size = 3
+theme_override_font_sizes/font_size = 10
+horizontal_alignment = 2
+vertical_alignment = 2
+
+[connection signal="mouse_entered" from="." to="." method="_on_mouse_entered"]
+[connection signal="mouse_exited" from="." to="." method="_on_mouse_exited"]

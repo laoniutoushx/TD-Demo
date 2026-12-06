@@ -35,6 +35,8 @@ var cimer: CommonUtil.Cimer
 var _buff_snapshot_active: bool = false
 var _buff_remaining: float = 0.0
 var _buff_duration: float = 0.0
+var buff_snapshot: Dictionary = {}
+var buff_target: WeakRef = null
 
 static var action_bar: ActionBar
 
@@ -51,7 +53,7 @@ static var _slot_empty_item_style: StyleBox = preload("res://UI/theme/styles/slo
 
 var slot_material: ShaderMaterial
 var icon_res_container := {}
-var _building_cost_label: Label
+var _building_cost_label: RichTextLabel
 var _charge_label: Label
 
 var is_active: bool = false
@@ -66,14 +68,18 @@ func _ready() -> void:
 	# Decorations must not swallow _gui_input before it reaches this slot.
 	for child in find_children("*", "Control", true, false):
 		child.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_building_cost_label = Label.new()
+	_building_cost_label = RichTextLabel.new()
 	_building_cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_building_cost_label.add_theme_font_size_override("font_size", 11)
-	_building_cost_label.add_theme_constant_override("outline_size", 4)
-	_building_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_building_cost_label.bbcode_enabled = true
+	_building_cost_label.scroll_active = false
+	_building_cost_label.add_theme_font_size_override("normal_font_size", 11)
+	_building_cost_label.add_theme_constant_override("outline_size", 5)
 	add_child(_building_cost_label)
 	_building_cost_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_building_cost_label.offset_top = -17.0
+	_building_cost_label.offset_left = 3.0
+	_building_cost_label.offset_top = -31.0
+	SignalBus.money_changed.connect(func(_source, _amount): _refresh_building_cost())
+	SignalBus.wood_changed.connect(func(_source, _amount): _refresh_building_cost())
 	_building_cost_label.hide()
 	_charge_label = Label.new()
 	_charge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -99,6 +105,10 @@ func _ready() -> void:
 
 	slot_left_clicked.connect(_on_slot_left_clicked)
 	slot_right_clicked.connect(_on_slot_right_clicked)
+	if not mouse_entered.is_connected(_on_mouse_entered):
+		mouse_entered.connect(_on_mouse_entered)
+	if not mouse_exited.is_connected(_on_mouse_exited):
+		mouse_exited.connect(_on_mouse_exited)
 
 
 func _sync_slot_geometry() -> void:
@@ -116,7 +126,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 func _gui_input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not BattleInput.interaction_available(get_viewport()): return
+	if not is_visible_in_tree() or (not BattleInput.interaction_available(get_viewport()) or not BattleInput.world_idle()): return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			slot_left_clicked.emit(self)
@@ -126,7 +136,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not BattleInput.interaction_available(get_viewport()): return
+	if not is_visible_in_tree() or (not BattleInput.interaction_available(get_viewport()) or not BattleInput.world_idle()): return
 	# 监听 slot 键盘输入 
 	if event is InputEventKey and event.pressed:
 		# SKILL
@@ -186,15 +196,6 @@ func _on_slot_right_clicked(slot: BaseSlot) -> void:
 				if is_instance_valid(transfer_ctrl) and reference is Item:
 					if transfer_ctrl.begin_transfer_from_unit(reference.unit, reference):
 						return
-				# Fallback: legacy ground drop preview
-				SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DROPING_ITEM
-
-				# 3D 场景创建 chest 实例
-				_chest = SystemUtil.item_system.generate_chest(reference, Vector3.ZERO)
-
-				# 注册 RayPicker
-				SignalBus.ray_picker_regist.emit(callable_drop_item)
-
 
 
 # item drop handler =================================================
@@ -215,6 +216,10 @@ func cancel_drop_preview() -> void:
 
 func _exit_tree() -> void:
 	cancel_drop_preview()
+	if is_instance_valid(SOS.main):
+		for indicator in [SOS.main.skill_slot_indicator, SOS.main.unit_slot_indicator, SOS.main.item_slot_indicator, SOS.main.buff_slot_indicator]:
+			if is_instance_valid(indicator) and indicator.cur_slot == self:
+				indicator.hide()
 	if is_instance_valid(reference) and reference is Skill:
 		var sk := reference as Skill
 		if sk.skill_disabled.is_connected(_on_skill_disabled):
@@ -287,12 +292,15 @@ func custome_init(ref: Variant, icon_path: String, type: SLOT_TYPE = SLOT_TYPE.D
 			set_process(true)
 			_refresh_charge_label()
 	if is_instance_valid(ref):
-		tooltip_text = str(ref.get("title")) + "\n" + str(ref.get("desc"))
-		if ref is Skill:
-			tooltip_text += "\n冷却 %.1fs · 魔法 %.0f" % [maxf(ref.cooldown, 0.0), maxf(ref.mana_cost, 0.0)]
-			var cost_text := _building_cost_text(ref)
-			if not cost_text.is_empty():
-				tooltip_text += "\n" + cost_text
+		if type == SLOT_TYPE.BUFF:
+			tooltip_text = ""
+		else:
+			tooltip_text = str(ref.get("title")) + "\n" + str(ref.get("desc"))
+			if ref is Skill:
+				tooltip_text += "\n冷却 %.1fs · 魔法 %.0f" % [maxf(ref.cooldown, 0.0), maxf(ref.mana_cost, 0.0)]
+				var cost_text := _building_cost_text(ref)
+				if not cost_text.is_empty():
+					tooltip_text += "\n" + cost_text
 
 	# 填充
 	# is_fill = true	
@@ -384,15 +392,16 @@ func reset_level(level: int) -> void:
 		level_key.text = "LV " + str(level)
 
 
-func set_buff_snapshot(snapshot: Dictionary, is_friendly: bool) -> void:
+func set_buff_snapshot(snapshot: Dictionary, is_friendly: bool, target: Object = null) -> void:
+	buff_target = weakref(target) if is_instance_valid(target) else null
+	buff_snapshot = snapshot.duplicate()
 	custome_init(null, str(snapshot.get("icon_path", "")), SLOT_TYPE.BUFF, is_friendly)
 	update_buff_snapshot(snapshot)
 
 
 func update_buff_snapshot(snapshot: Dictionary) -> void:
-	var title_str := str(snapshot.get("title", ""))
-	var desc_str := str(snapshot.get("desc", ""))
-	tooltip_text = title_str if desc_str == "" else "%s\n%s" % [title_str, desc_str]
+	buff_snapshot = snapshot.duplicate()
+	tooltip_text = ""
 
 	var stacks := int(snapshot.get("stacks", 1))
 	if is_instance_valid(level_key):
@@ -422,6 +431,9 @@ func update_buff_snapshot(snapshot: Dictionary) -> void:
 		progress_bar.visible = false
 		set_process(false)
 	add_theme_stylebox_override("panel", _get_normal_panel_style())
+	if is_mouse_hover and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.buff_slot_indicator):
+		if SOS.main.buff_slot_indicator.visible and SOS.main.buff_slot_indicator.cur_slot == self:
+			SOS.main.buff_slot_indicator.refresh_slot_indicator_info(self)
 
 
 
@@ -436,6 +448,7 @@ func extend_cooldown(cooldown: float) -> void:
 
 
 func _on_mouse_entered() -> void:
+	if not BattleInput.world_idle(): return
 	is_mouse_hover = true
 	var hover_style = preload("res://UI/theme/styles/slot_buff_active.tres") if slot_type == SLOT_TYPE.BUFF else _slot_active_style
 	add_theme_stylebox_override("panel", hover_style)
@@ -453,6 +466,9 @@ func _on_mouse_entered() -> void:
 		SOS.main.unit_slot_indicator.show_for_slot(self)
 	elif is_instance_valid(reference) and reference is Item:
 		SOS.main.item_slot_indicator.show_for_slot(self)
+	elif slot_type == SLOT_TYPE.BUFF and (not buff_snapshot.is_empty() or (is_instance_valid(reference) and reference is Buff)):
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.buff_slot_indicator):
+			SOS.main.buff_slot_indicator.show_for_slot(self)
 	
 
 
@@ -478,6 +494,9 @@ func _on_mouse_exited() -> void:
 		SOS.main.unit_slot_indicator.hide_for_slot(self)
 	elif is_instance_valid(reference) and reference is Item:
 		SOS.main.item_slot_indicator.hide_for_slot(self)
+	elif slot_type == SLOT_TYPE.BUFF:
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.buff_slot_indicator):
+			SOS.main.buff_slot_indicator.hide_for_slot(self)
 
 	# set_process_input(false)
 
@@ -524,20 +543,36 @@ func _building_cost_text(skill: Skill) -> String:
 	var building := skill.skill_meta_res.building_res
 	if building == null:
 		return ""
+	var price := PlayerController.building_price(skill)
+	if price == Vector2i.ZERO:
+		return "免费"
 	var parts := PackedStringArray()
-	if int(building.money_cost) > 0:
-		parts.append("金 %d" % int(building.money_cost))
-	if int(building.wood_cost) > 0:
-		parts.append("木 %d" % int(building.wood_cost))
-	return "  ".join(parts)
+	if price.x > 0:
+		parts.append("金币 %d" % price.x)
+	if price.y > 0:
+		parts.append("木材 %d" % price.y)
+	return "\n".join(parts)
 
 
 func _refresh_building_cost() -> void:
 	if not is_instance_valid(_building_cost_label):
 		return
 	var costs := _building_cost_text(reference) if is_instance_valid(reference) and reference is Skill else ""
-	_building_cost_label.text = costs
 	_building_cost_label.visible = not costs.is_empty()
+	if costs.is_empty():
+		return
+	var price := PlayerController.building_price(reference)
+	var player := SOS.main.player_controller if is_instance_valid(SOS.main) else null
+	var colors := [
+		"#ff8585" if is_instance_valid(player) and player.money < price.x else "#ffde8c",
+		"#ff8585" if is_instance_valid(player) and player.wood < price.y else "#b9e68e",
+	]
+	var lines := PackedStringArray()
+	if price.x > 0:
+		lines.append("[img=10x10]res://UI/theme/textures/icon_coin.png[/img] [color=%s]%d[/color]" % [colors[0], price.x])
+	if price.y > 0:
+		lines.append("[img=10x10]res://UI/theme/textures/icon_wood.png[/img] [color=%s]%d[/color]" % [colors[1], price.y])
+	_building_cost_label.text = "\n".join(lines) if not lines.is_empty() else costs
 
 
 func _on_skill_level_up(sk: Skill, new_level: int) -> void:

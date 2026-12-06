@@ -29,12 +29,21 @@ var current_state: TurretState
 var ap: AnimationPlayer
 var _freeze_anim_handle: Dictionary = {}
 var _attack_cooldown: float = 0.0
+var _uses_spatial_targets := false
 var _dead_candidate_ids: Array[int] = []
+var _sim_tick: int = 0
+var _sim_order: int = 0
 
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	super._ready()
+	_sim_order = int(get_meta(&"_sim_order", 0))
+	var definition := clazz as TurretResource
+	var scope := CommonUtil.get_first_node_by_node_name(self, "AttackingScope") as Area3D
+	_uses_spatial_targets = definition != null and definition.targeting_mode != TurretResource.TargetingMode.LEGACY
+	if _uses_spatial_targets and is_instance_valid(scope):
+		scope.set_deferred(&"monitoring", false)
 
 	# 将 fire_poses 按照 fire_group 分组，放入 fire_poses_map 中
 	for fire_pos in fire_poses:
@@ -65,10 +74,12 @@ func _ready() -> void:
 
 
 func _on_self_logical_death(_unit: BaseUnit) -> void:
+	_clear_enemy_cache()
 	_release_magic_form_leases()
 
 
 func _exit_tree() -> void:
+	_clear_enemy_cache()
 	_release_magic_form_leases()
 
 
@@ -100,7 +111,8 @@ func request_devour(fodder: BaseUnit) -> bool:
 
 func request_fuse(partner: BaseUnit, recipe_id: StringName) -> bool:
 	var attr_svc: AttributeService = SystemUtil.buff_system.attribute_service if is_instance_valid(SystemUtil.buff_system) else null
-	return TowerEvolutionServiceScript.request_fuse_recipe(self, partner, recipe_id, attr_svc)
+	var pc: Variant = SOS.main.player_controller if is_instance_valid(SOS.main) else null
+	return TowerEvolutionServiceScript.request_fuse_recipe(self, partner, recipe_id, attr_svc, true, null, pc)
 
 
 var _magic_form_leases: Array = []
@@ -146,13 +158,16 @@ func switch_magic_form(form_id: StringName) -> bool:
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _physics_process(delta: float) -> void:
+	_sim_tick += 1
+	if is_alive():
+		_tick_regen(delta)
 	if not is_instance_valid(current_enemy) or not can_fire_at(current_enemy):
 		current_enemy = null
-	if not enemies.is_empty():
+	if not enemies.is_empty() and _sim_tick % 12 == _sim_order % 12:
 		_dead_candidate_ids.clear()
 		for id in enemies:
 			var candidate = enemies[id]
-			if not is_instance_valid(candidate) or not candidate.is_alive():
+			if not is_instance_valid(candidate) or not candidate.is_alive() or candidate.is_queued_for_deletion():
 				_dead_candidate_ids.append(id)
 		for dead_id in _dead_candidate_ids:
 			enemies.erase(dead_id)
@@ -162,7 +177,7 @@ func _physics_process(delta: float) -> void:
 
 
 		TurretState.IDLE:
-			if enemies.size() > 0:
+			if _should_search_for_target():
 				if current_enemy == null:
 					current_enemy = _first_target()
 					CommonUtil.debug_log([enemies])
@@ -230,7 +245,7 @@ func _physics_process(delta: float) -> void:
 					if acquire_slerp_progress >= 0.97:
 						acquire_slerp_progress = 0
 				else:
-					if enemies.size() > 0:
+					if _should_search_for_target():
 						current_enemy = _first_target()
 
 		TurretState.FREEZEING:	# 冻结
@@ -240,8 +255,11 @@ func _physics_process(delta: float) -> void:
 
 
 
-func can_fire_at(target: BaseUnit) -> bool:
-	if not is_instance_valid(target) or not target.is_targetable():
+func can_fire_at(candidate: Variant) -> bool:
+	if not is_instance_valid(candidate) or not candidate is BaseUnit:
+		return false
+	var target := candidate as BaseUnit
+	if not target.is_inside_tree() or target.is_queued_for_deletion() or not target.is_targetable():
 		return false
 	var resource := clazz as TurretResource
 	if resource != null and resource.attack_damage_category == 1 and not target.is_targetable_by_magic(false):
@@ -251,20 +269,32 @@ func can_fire_at(target: BaseUnit) -> bool:
 	return target.player_group != player_group and _horizontal_distance_squared(target) <= attack_range * attack_range
 
 
+func _should_search_for_target() -> bool:
+	if _uses_spatial_targets:
+		return _sim_tick % 3 == _sim_order % 3
+	return not enemies.is_empty()
+
+
+func _target_candidates() -> Array:
+	if _uses_spatial_targets:
+		return SystemUtil.skill_system.query_combat_units(&"enemy", self.global_position, attack_range, true)
+	return enemies.values()
+
+
 func _first_target() -> BaseUnit:
 	var resource := clazz as TurretResource
 	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
 	var first := not legacy and resource.targeting_mode == TurretResource.TargetingMode.FIRST
 	var best: BaseUnit
 	var best_score := INF
-	for id in enemies:
-		var candidate = enemies[id]
+	for candidate in _target_candidates():
 		if not can_fire_at(candidate):
 			continue
 		if legacy:
 			return candidate
+		var id := int(candidate.get_meta(&"_sim_order", candidate.get_instance_id()))
 		var score := _target_score(candidate, first)
-		if best == null or score < best_score or (score == best_score and id < best.get_instance_id()):
+		if best == null or score < best_score or (score == best_score and id < int(best.get_meta(&"_sim_order", best.get_instance_id()))):
 			best = candidate
 			best_score = score
 	return best
@@ -273,7 +303,7 @@ func _first_target() -> BaseUnit:
 func _ranked_targets() -> Array[BaseUnit]:
 	var ranked: Array[BaseUnit] = []
 	var resource := clazz as TurretResource
-	for candidate in enemies.values():
+	for candidate in _target_candidates():
 		if can_fire_at(candidate):
 			ranked.append(candidate)
 	if resource != null and resource.targeting_mode != TurretResource.TargetingMode.LEGACY:
@@ -281,7 +311,7 @@ func _ranked_targets() -> Array[BaseUnit]:
 		ranked.sort_custom(func(a: BaseUnit, b: BaseUnit) -> bool:
 			var score_a := _target_score(a, first)
 			var score_b := _target_score(b, first)
-			return a.get_instance_id() < b.get_instance_id() if score_a == score_b else score_a < score_b
+			return int(a.get_meta(&"_sim_order", a.get_instance_id())) < int(b.get_meta(&"_sim_order", b.get_instance_id())) if score_a == score_b else score_a < score_b
 		)
 	return ranked
 
@@ -360,32 +390,48 @@ func attack(turret_top) -> void:
 
 
 
-func _on_attacking_scope_area_entered(area:Area3D) -> void:
-	# TODO 获取当前节点实例化场景的顶级节点
-	var enemy = area.owner
-	if enemy != null && enemy is BaseUnit && enemy.player_owner_idx != self.player_owner_idx && !enemy.is_logic_dead():
-		enemies[enemy.get_instance_id()] = enemy
-		if not (enemy as BaseUnit).logical_death.is_connected(_on_enemy_logic_death):
-			(enemy as BaseUnit).logical_death.connect(_on_enemy_logic_death, CONNECT_ONE_SHOT)	
+func _on_attacking_scope_area_entered(area: Area3D) -> void:
+	if _uses_spatial_targets or not is_alive():
+		return
+	var enemy := area.owner as BaseUnit
+	if not is_instance_valid(enemy) or enemy.player_owner_idx == player_owner_idx or not enemy.is_alive() or enemy.is_queued_for_deletion():
+		return
+	var id := enemy.get_instance_id()
+	if enemies.has(id):
+		return
+	enemies[id] = enemy
+	enemy.logical_death.connect(_on_enemy_logic_death)
+	enemy.tree_exiting.connect(_forget_enemy.bind(id))
 
 
-
-func _on_attacking_scope_area_exited(area:Area3D) -> void:
-	var enemy = area.owner
-	if enemy != null:
-		enemies.erase(enemy.get_instance_id())
-		if enemy == current_enemy:
-			current_enemy = null
-
-				
+func _on_attacking_scope_area_exited(area: Area3D) -> void:
+	if not _uses_spatial_targets and is_instance_valid(area.owner):
+		_forget_enemy(area.owner.get_instance_id())
 
 
-
-# enemy 死亡触发事件， turret 监听该 enemy 死亡事件，删除对应敌人集合
 func _on_enemy_logic_death(enemy: BaseUnit) -> void:
-	enemies.erase(enemy.get_instance_id())
-	if current_enemy == enemy:
+	_forget_enemy(enemy.get_instance_id())
+
+
+func _forget_enemy(id: int) -> void:
+	var enemy: Variant = enemies.get(id)
+	if not enemies.erase(id):
+		return
+	if not is_instance_valid(current_enemy) or current_enemy == enemy:
 		current_enemy = null
+	if not is_instance_valid(enemy):
+		return
+	if enemy.logical_death.is_connected(_on_enemy_logic_death):
+		enemy.logical_death.disconnect(_on_enemy_logic_death)
+	var exiting := _forget_enemy.bind(id)
+	if enemy.tree_exiting.is_connected(exiting):
+		enemy.tree_exiting.disconnect(exiting)
+
+
+func _clear_enemy_cache() -> void:
+	for id in enemies.keys():
+		_forget_enemy(id)
+	current_enemy = null
 
 
 func change_state(new_state: TurretState) -> void:

@@ -152,6 +152,68 @@ var player_status = PLAYER_STATUS.DEFAULT:
 
 # 当前鼠标位置所在单位
 var cur_unit_map: Dictionary = {}
+var _selection_ids: Dictionary = {}
+var _selection_refresh_pending := false
+
+
+static func is_live_selection_unit(unit: Variant) -> bool:
+	return is_instance_valid(unit) and unit is BaseUnit and unit.is_inside_tree() and not unit.is_queued_for_deletion() and unit.is_alive()
+
+
+func _live_selection() -> Dictionary:
+	var result := {}
+	for id in _selection_ids:
+		var unit := instance_from_id(id)
+		if is_live_selection_unit(unit):
+			result[id] = unit
+	return result
+
+
+func _disconnect_selected_unit(id: int) -> void:
+	var unit := instance_from_id(id) as BaseUnit
+	if not is_instance_valid(unit):
+		return
+	var exiting := _forget_selected_unit.bind(id)
+	if unit.tree_exiting.is_connected(exiting):
+		unit.tree_exiting.disconnect(exiting)
+	if unit.logical_death.is_connected(_on_selected_unit_death):
+		unit.logical_death.disconnect(_on_selected_unit_death)
+	unit.hide_selected_circle()
+
+
+func _on_selected_unit_death(unit: BaseUnit) -> void:
+	_forget_selected_unit(unit.get_instance_id())
+
+
+func _forget_selected_unit(id: int) -> void:
+	if not _selection_ids.erase(id):
+		return
+	_disconnect_selected_unit(id)
+	if is_instance_valid(_current_hovered_target) and _current_hovered_target.get_instance_id() == id:
+		CommonUtil.remove_outline_from_unit(_current_hovered_target)
+		_current_hovered_target = null
+		cur_unit_map.erase(id)
+		_last_hover_mouse_pos = Vector2.INF
+	if not _selection_refresh_pending:
+		_selection_refresh_pending = true
+		_publish_selection_invalidation.call_deferred()
+
+
+func _publish_selection_invalidation() -> void:
+	if not _selection_refresh_pending:
+		return
+	_selection_refresh_pending = false
+	if is_queued_for_deletion() or not is_instance_valid(SOS.main) or SOS.main.player_controller != self:
+		return
+	if SOS.main.level_controller.battle_active:
+		SignalBus.player_selection_invalidated.emit(_live_selection())
+
+
+func _exit_tree() -> void:
+	for id in _selection_ids:
+		_disconnect_selected_unit(id)
+	_selection_ids.clear()
+	_selection_refresh_pending = false
 
 
 # 玩家鼠标移动范围限制
@@ -256,27 +318,26 @@ func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 			if is_instance_valid(active_lvl) and active_lvl.get(&"forge_overlay") != null:
 				active_lvl.forge_overlay.open_forge()
 			return
-	for key in unit_map.keys().duplicate():
-		var u: Variant = unit_map[key]
-		if is_instance_valid(u) and u is Node and ((u as Node).is_in_group("warehouse_towers") or (u as Node).is_in_group("challenge_gates")):
-			unit_map.erase(key)
+	var selection := {}
+	for unit in unit_map.values():
+		if is_live_selection_unit(unit) and not unit.is_in_group("warehouse_towers") and not unit.is_in_group("challenge_gates"):
+			selection[unit.get_instance_id()] = unit
 
-	# remove last selected units
-	for unit in PlayerSelect.units():
-		if is_instance_valid(unit) and !unit_map.keys().has(unit.get_instance_id()) and unit.has_method('hide_selected_circle'):
-			(unit as BaseUnit).hide_selected_circle()
-	
-	# 清空
-	PlayerSelect.set_unit_map(unit_map)
-	
-	# append new selected units
-	for key in unit_map.keys():
-		var unit = unit_map[key]
-		if is_instance_valid(unit) and unit is BaseUnit and unit.has_method('show_selected_circle'):
-			(unit as BaseUnit).show_selected_circle()
-	
-	# emit signal player_selected_units
-	SignalBus.player_selected_units.emit(unit_map, mouse_pos, on_selected_player_status)
+	for id in _selection_ids:
+		if not selection.has(id):
+			_disconnect_selected_unit(id)
+	var next_ids := {}
+	for id in selection:
+		var unit: BaseUnit = selection[id]
+		if not _selection_ids.has(id):
+			unit.logical_death.connect(_on_selected_unit_death)
+			unit.tree_exiting.connect(_forget_selected_unit.bind(id))
+		next_ids[id] = true
+		unit.show_selected_circle()
+	_selection_ids = next_ids
+	if on_selected_player_status == PLAYER_STATUS.DEFAULT:
+		_selection_refresh_pending = false
+	SignalBus.player_selected_units.emit(selection, mouse_pos, on_selected_player_status)
 
 
 
@@ -452,7 +513,7 @@ func _on_selection_box_selecting_finished(unit_map: Dictionary, mouse_pos: Vecto
 
 
 	for v in unit_map.values():
-		if v is TreasureChest:
+		if is_instance_valid(v) and v is TreasureChest:
 			item_map[v.get_instance_id()] = v
 			unit_map.erase(v.get_instance_id())
 
@@ -461,6 +522,13 @@ func _on_selection_box_selecting_finished(unit_map: Dictionary, mouse_pos: Vecto
 	refresh_selection_items(item_map, mouse_pos, on_selected_player_status)
 	
 	
+static func building_price(skill: Skill) -> Vector2i:
+	if skill.skill_meta_res == null or not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
+		return Vector2i.ZERO
+	var resource := skill.skill_meta_res.building_res
+	return Vector2i(maxi(0, int(resource.money_cost)), maxi(0, int(resource.wood_cost))) if resource != null else Vector2i.ZERO
+
+
 func validate_skill_cost(context: SkillContext) -> String:
 	var skill: Skill = context.skill
 	if not is_instance_valid(context.source) or not context.source.is_alive(): return "施法单位已失效"
@@ -469,14 +537,14 @@ func validate_skill_cost(context: SkillContext) -> String:
 		var resource: BaseUnitResource = skill.skill_meta_res.building_res
 		if resource == null: return "建筑配置缺失"
 		if wood < _skill_wood_cost(skill): return "木材不足"
-		if money < maxi(0, int(resource.money_cost)): return "金币不足"
+		if money < building_price(skill).x: return "金币不足"
 	elif wood < _skill_wood_cost(skill):
 		return "木材不足"
 	return ""
 
 func _skill_wood_cost(skill: Skill) -> int:
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
-		return maxi(0, int(skill.skill_meta_res.building_res.wood_cost))
+		return building_price(skill).y
 	if SOS.main.level_controller.campaign_active and skill.skill_meta_res.max_charges > 0:
 		return 2
 	return 0
@@ -491,7 +559,7 @@ func commit_skill_cost(context: SkillContext) -> bool:
 	var wood_cost := _skill_wood_cost(skill)
 	var money_cost := 0
 	if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
-		money_cost = maxi(0, int(skill.skill_meta_res.building_res.money_cost))
+		money_cost = building_price(skill).x
 	var mana_cost := maxf(0.0, skill.mana_cost)
 	context.cost_paid = true
 	context.paid_wood = wood_cost
@@ -536,39 +604,27 @@ func _on_skill_released(_context: SkillContext) -> void:
 class PlayerSelect:
 	static var _selecting := false
 	static var _candidate_selected_unit: Dictionary = {}
-	static var _selected_unit: Dictionary = {}
-	
-	static func is_selecting():
+	static func is_selecting() -> bool:
 		return _selecting
-	
-	# Selected Untis
-	static func clear_unit():
-		_selected_unit.clear()
-	
+
+
+	static func _active_controller() -> PlayerController:
+		return SOS.main.player_controller if is_instance_valid(SOS.main) else null
+
+
 	static func contains_unit(unit: Object) -> bool:
-		if unit != null:
-			return _selected_unit.keys().has(unit.get_instance_id())
-		return false
-		
+		var controller := _active_controller()
+		return is_instance_valid(controller) and PlayerController.is_live_selection_unit(unit) and controller._selection_ids.has(unit.get_instance_id())
+
+
 	static func units() -> Array:
-		return _selected_unit.values()
+		return unit_map().values()
+
 
 	static func unit_map() -> Dictionary:
-		return _selected_unit.duplicate()
-		
-	static func add_selected_unit(unit) -> Object:
-		if unit != null:
-			_selected_unit[unit.get_instance_id()] = unit
-		return null
-		
-	static func set_unit_map(unit_map) -> void:
-		_selected_unit = unit_map
-	
-	static func remove_selected_unit(unit) -> bool:
-		if unit != null:
-			_selected_unit.erase(unit.get_instance_id())
-		return unit == null	
-		
+		var controller := _active_controller()
+		return controller._live_selection() if is_instance_valid(controller) else {}
+
 	# Candidate Units
 	static func clear_candidate():
 		_candidate_selected_unit.clear()

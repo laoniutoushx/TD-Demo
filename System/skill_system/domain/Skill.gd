@@ -53,6 +53,14 @@ var code: String
 @export var range: float = 5.0
 # 释放距离
 @export var release_distance: float = 10.0
+
+
+func get_effective_release_distance() -> float:
+    if release_distance <= 0.0:
+        return release_distance
+    if is_instance_valid(unit) and unit.has_method(&"get_effective_cast_range"):
+        return unit.get_effective_cast_range(release_distance)
+    return release_distance
 # 技能点数（使用次数）
 @export var stock: int  = -1
 # 技能伤害值
@@ -161,7 +169,7 @@ var mouse_click_check = false
 var skill_context: SkillContext
 
 # AI 相关（技能范围判断 AREA)
-var _area_ai: Area3D
+
 
 ## 独立概率器是否初始化
 var _prob_controller: ProbabilityController = null
@@ -179,6 +187,7 @@ func _ready() -> void:
 
     # cool_down_timer 配置
     cool_down_timer = Timer.new()
+    cool_down_timer.process_callback = Timer.TIMER_PROCESS_PHYSICS
     cool_down_timer.one_shot = true
     cool_down_timer.autostart = false
     cool_down_timer.wait_time = maxf(cooldown, 0.001)
@@ -228,6 +237,8 @@ func _on_unit_level_up(unit: BaseUnit, unit_level: int) -> void:
 
 # 监听所属单位攻击事件
 func _on_unit_attack(source: BaseUnit, target: BaseUnit) -> void:
+    if not is_instance_valid(source) or not is_instance_valid(unit) or not is_instance_valid(target) or not target.is_alive() or _prob_controller == null:
+        return
     # 被动技能注册（攻击、受击触发）
     if source.get_instance_id() == unit.get_instance_id() and _prob_controller.next():
         skill_context.source = source
@@ -296,7 +307,7 @@ func skill_disabled_check() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-    if not mouse_click_check: return
+    if not mouse_click_check or not BattleInput.ui().owns(self): return
     if current_state not in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate]:
         return
         
@@ -304,14 +315,17 @@ func _unhandled_input(event: InputEvent) -> void:
     if (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE) or \
        (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
         change_state(SKILL_STATE.Idle)
-        get_viewport().set_input_as_handled()
+        if event is InputEventMouseButton:
+            BattleInput.ui().consume_press(event)
+        else:
+            get_viewport().set_input_as_handled()
         return
 
     # 鼠标左键点击确认释放
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        if not BattleInput.pointer_available(get_viewport(), event.position): return
+        if not BattleInput.pointer_available(get_viewport(), event.position, self): return
         _handle_skill_click_cast(event.position)
-        get_viewport().set_input_as_handled()
+        BattleInput.ui().consume_press(event)
 
 func _handle_skill_click_cast(screen_pos: Vector2) -> void:
     var camera = get_viewport().get_camera_3d()
@@ -329,15 +343,13 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
                     SOS.main.message_bar.set_message("目标处于魔法免疫状态，无法选中")
                     return
             # 严格施法距离校验（超出距离拒绝施法并提示）
-            if release_distance > 0.0 and is_instance_valid(unit):
+            var eff_release_dist := get_effective_release_distance()
+            if eff_release_dist > 0.0 and is_instance_valid(unit):
                 var dist: float = unit.global_position.distance_to(picked_unit.global_position)
-                if dist > release_distance:
+                if dist > eff_release_dist:
                     SOS.main.message_bar.set_message("目标超出施法距离")
                     return
-            mouse_click_check = false
-            skill_context.target = picked_unit
-            skill_context.target_position = picked_unit.global_position
-            change_state(SKILL_STATE.Release)
+            _confirm_aim(picked_unit, picked_unit.global_position)
             return
 
     # 2. 地面 / 范围释放检查（包括石头台阶等复杂地貌）
@@ -352,12 +364,13 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
         if ground_pos != null:
             var target_pos: Vector3 = ground_pos
             # 施法距离收敛截断（防止超出技能射程，高程以截断处地表为准）
-            if release_distance > 0.0 and is_instance_valid(unit):
+            var eff_release_dist := get_effective_release_distance()
+            if eff_release_dist > 0.0 and is_instance_valid(unit):
                 var caster_pos: Vector3 = unit.global_position
                 var offset := target_pos - caster_pos
                 offset.y = 0.0
-                if offset.length() > release_distance:
-                    offset = offset.normalized() * release_distance
+                if offset.length() > eff_release_dist:
+                    offset = offset.normalized() * eff_release_dist
                     var clamped_x = caster_pos.x + offset.x
                     var clamped_z = caster_pos.z + offset.z
                     var clamped_y = caster_pos.y
@@ -373,10 +386,7 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
                             clamped_y = hit.position.y
                     target_pos = Vector3(clamped_x, clamped_y, clamped_z)
             
-            mouse_click_check = false
-            skill_context.target = null
-            skill_context.target_position = target_pos
-            change_state(SKILL_STATE.Release)
+            _confirm_aim(null, target_pos)
             return
 
     # 3. 若仅限目标单位但未点中任何有效单位
@@ -384,6 +394,18 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
         SOS.main.message_bar.set_message("没有选中任何有效单位")
 
 
+
+
+func _confirm_aim(target: BaseUnit, position: Vector3) -> void:
+    var prior_release := skill_context.release_id
+    var prior_target := skill_context.target
+    var prior_position := skill_context.target_position
+    skill_context.target = target
+    skill_context.target_position = position
+    change_state(SKILL_STATE.Release)
+    if prior_release == skill_context.release_id:
+        skill_context.target = prior_target
+        skill_context.target_position = prior_position
 
 
 # 废弃 Decrease Decription 这个方法暂时标记为不使用
@@ -515,6 +537,30 @@ func _release_skill_context() -> void:
     skill_released.emit(released_context)
     SystemUtil.skill_system.release(released_context)
 
+func ui_operation_valid() -> bool:
+    return PlayerController.is_live_selection_unit(unit)
+
+
+func set_ui_suspended(suspended: bool) -> void:
+    _update_range_indicator(not suspended and current_state != SKILL_STATE.Building_Indicate)
+    if current_state in [SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate]:
+        var player = SOS.main.player_controller
+        if suspended:
+            player.hide_skill_scope()
+        else:
+            player.show_skill_scope(damage_range if damage_range > 0.0 else range, unit, get_effective_release_distance())
+    elif current_state == SKILL_STATE.Building_Indicate:
+        SOS.main.building_key_indicator.set_active(not suspended)
+        var manager = SOS.main.turret_manager
+        if is_instance_valid(manager):
+            manager.set_preview_suspended(suspended)
+
+
+func cancel_ui_aim() -> void:
+    if current_state in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate, SKILL_STATE.Building_Indicate]:
+        change_state(SKILL_STATE.Idle)
+
+
 func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -> void:
     var triggered_by_user := manual_user_trigger
     manual_user_trigger = false
@@ -526,9 +572,17 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
     ]:
         return
 
+    var ui = BattleInput.ui()
+    var aiming := new_state in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate, SKILL_STATE.Building_Indicate]
+    if aiming and (ui == null or not ui.acquire(self, &"build" if new_state == SKILL_STATE.Building_Indicate else &"aim", cancel_ui_aim)):
+        return
+    var aim_revision: int = ui.revision if aiming else -1
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
-        if not _can_release_by_control(): return
+        if not _can_release_by_control():
+            if ui != null and ui.owns(self, &"aim"):
+                SOS.main.message_bar.set_message("当前无法施法")
+            return
         var ab_def: AbilityDefinition = skill_meta_res.ability_definition if skill_meta_res != null else null
         if ab_def != null and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
             if not SystemUtil.skill_system.can_compile_ability(ab_def):
@@ -573,6 +627,8 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
         or current_state == SKILL_STATE.Building_Indicate 
         or current_state == SKILL_STATE.Circle_Range_Indicate
         or current_state == SKILL_STATE.Direction_Indicate):
+        if not aiming and ui != null:
+            ui.release(self)
         _set_action_bar_aiming_hidden(false)
         # 单位全局技能共享状态值 -1
         unit.current_global_skill_state = 0
@@ -629,7 +685,7 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
             # 开启范围技能地面指示框（Decal）
             var aoe_radius = damage_range if damage_range > 0.0 else range
             if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-                SOS.main.player_controller.show_skill_scope(aoe_radius, unit, release_distance)
+                SOS.main.player_controller.show_skill_scope(aoe_radius, unit, get_effective_release_distance())
 
             # 单位全局技能状态处理
             unit.current_global_skill_state = 1
@@ -693,7 +749,9 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
             # 针对无目标点击地面技能，停顿 0.1 s（修复点击建筑单位图标，立即再对应位置建造单位的 BUG）
             await CommonUtil.await_timer(0.1)  # 等待一帧，确保状态切换
-            if not is_inside_tree() or current_state != SKILL_STATE.Building_Indicate: return
+            while is_inside_tree() and ui.suspended and ui.revision == aim_revision:
+                await get_tree().process_frame
+            if not is_inside_tree() or current_state != SKILL_STATE.Building_Indicate or ui.revision != aim_revision or not ui.owns(self, &"build"): return
 
             # building floor indicator show by signal
             SignalBus.building_floor_indicator_show.emit(skill_context)
@@ -767,14 +825,14 @@ func _update_range_indicator(active: bool) -> void:
     if not range_comp:
         return
     if active:
-        range_comp.set_skill_range(release_distance)
+        range_comp.set_skill_range(get_effective_release_distance())
     else:
         range_comp.clear_skill_range()
 
 
 func _exit_tree() -> void:
-    _set_action_bar_aiming_hidden(false)
-    if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-        SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
-        SOS.main.player_controller.hide_skill_scope()
+    var ui = BattleInput.ui()
+    if ui != null and ui.active_owner == self:
+        cancel_ui_aim()
+        ui.release(self)
     CommonUtil.release_detached_nodes(buff_map)

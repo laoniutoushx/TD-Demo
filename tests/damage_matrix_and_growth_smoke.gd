@@ -76,5 +76,62 @@ func _run() -> void:
 	tower.runtime._stat_leases.clear()
 	wood_target.free()
 	tower.free()
+
+	# 4. Regression: Legacy SignalBus.unit_level_up / LevelComp must NOT exponentially multiply attack_value
+	var jw_res = load("res://Unit/turret/resources/jingwei_volley.tres")
+	assert(jw_res != null)
+	var jw = load("res://Scripts/base/BaseUnit.gd").new()
+	jw.clazz = jw_res
+	jw.attack_value = 30.0
+	jw.base_attack_value = 30.0
+	jw.attack_rate = 1.0
+	jw.base_attack_rate = 1.0
+	var jw_rng := RandomNumberGenerator.new()
+	jw_rng.seed = 2026
+	jw.runtime.roll_initial_attributes(jw_res, jw_rng)
+	jw.runtime.sync_attribute_leases(jw, attr_svc)
+	var lc_cls = load("res://Components/level/level_comp.gd")
+	var jw_lc = lc_cls.new()
+	jw_lc.reference = jw
+	jw.level_component = jw_lc
+	assert(not jw_lc.has_method(&"_on_unit_logic_death"))
+	var lv_gained: int = jw.runtime.force_level_up(9)
+	assert(lv_gained == 9)
+	jw.runtime.sync_attribute_leases(jw, attr_svc)
+	if root.has_node("SignalBus"):
+		root.get_node("SignalBus").unit_level_up.emit(jw.get_instance_id(), jw, jw.runtime.unit_level)
+	assert(is_equal_approx(jw.base_attack_value, 30.0), "base_attack_value must stay 30.0, got %s" % jw.base_attack_value)
+	var expected_jw_atk: float = 30.0 + jw.runtime.strength * 1.8
+	assert(is_equal_approx(jw.attack_value, expected_jw_atk) and jw.attack_value < 999999.0, "Expected linear four-stat atk %s, got %s" % [expected_jw_atk, jw.attack_value])
+	assert(jw.get_unit_level() == 10 and jw_lc.level == 10)
+	for l in jw.runtime._stat_leases:
+		attr_svc.release(l)
+	jw.runtime._stat_leases.clear()
+	jw_lc.free()
+	jw.free()
+
+	# 5. Regression: Normal non-levelable tower ignores LevelComp.level_up()
+	var normal_res = load("res://Scripts/base/BaseUnitResource.gd").new()
+	normal_res.can_level_up = false
+	normal_res.max_unit_level = 1
+	normal_res.attack_value = 40.0
+	var normal_u = load("res://Scripts/base/BaseUnit.gd").new()
+	normal_u.attack_value = 40.0
+	normal_u.base_attack_value = 40.0
+	normal_u.runtime.roll_initial_attributes(normal_res, jw_rng)
+	normal_u.runtime.sync_attribute_leases(normal_u, attr_svc)
+	var pre_normal_atk: float = normal_u.attack_value
+	var normal_lc = lc_cls.new()
+	normal_lc.reference = normal_u
+	normal_u.level_component = normal_lc
+	normal_lc.level_up()
+	assert(normal_u.get_unit_level() == 1 and normal_lc.level == 1)
+	assert(is_equal_approx(normal_u.attack_value, pre_normal_atk))
+	for l in normal_u.runtime._stat_leases:
+		attr_svc.release(l)
+	normal_u.runtime._stat_leases.clear()
+	normal_lc.free()
+	normal_u.free()
+
 	print("DAMAGE_MATRIX_AND_GROWTH_OK")
 	quit(0)

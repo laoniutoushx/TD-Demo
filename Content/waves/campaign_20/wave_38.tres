@@ -15,17 +15,17 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 128000.0
+armor_shell = 486749.4
 affixes = Array[StringName]([&"armored", &"splitter"])
 clz_name = "orc_wave_38"
 model_path = ExtResource("3_mdl")
 title = "世界树终焉侵蚀军"
 defense_element_type = 5
 unit_move_type = 1
-armor_amount = 98.0
-magic_resistance = 0.58
+armor_amount = 94.0
+magic_resistance = 0.59
 money_reward = 40
-max_health = 445000.0
+max_health = 1725747.9
 move_speed = 5.0
 turn_speed = 8.0
 anim_attack = ""
@@ -39,13 +39,13 @@ anim_release = ""
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_38"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.2
-enemy_amount = 90
+spawn_interval = 0.22
+enemy_amount = 82
 
 [sub_resource type="Resource" id="Resource_enemy_elite"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 342000.0
+armor_shell = 1362898.3
 population_weight = 3
 tree_damage = 3
 affixes = Array[StringName]([&"armored", &"splitter"])
@@ -54,10 +54,10 @@ model_path = ExtResource("3_mdl")
 title = "世界树终焉侵蚀军精锐"
 defense_element_type = 5
 unit_move_type = 1
-armor_amount = 112.0
-magic_resistance = 0.64
+armor_amount = 98.0
+magic_resistance = 0.63
 money_reward = 172
-max_health = 1220000.0
+max_health = 4832094.1
 move_speed = 4.7
 turn_speed = 8.0
 max_mana = 130000.0
@@ -76,8 +76,8 @@ script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_elite_38"
 enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 0.58
-enemy_amount = 12
+spawn_interval = 1.5
+enemy_amount = 11
 
 [resource]
 script = ExtResource("6_wav")

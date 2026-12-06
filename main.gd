@@ -20,6 +20,7 @@ var cursor_policy: Node
 @onready var skill_slot_indicator: Control = %SkillSlotIndicator
 @onready var unit_slot_indicator: Control = %UnitSlotIndicator
 @onready var item_slot_indicator: Control = %ItemSlotIndicator
+@onready var buff_slot_indicator: Control = %BuffSlotIndicator
 
 
 
@@ -50,6 +51,12 @@ var cursor_policy: Node
 # var input_event_callable_list: Array[Callable] = []
 
 func _ready() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--balance-scenario="):
+			var simulation := preload("res://System/combat/balance_simulation.gd").new()
+			add_child(simulation)
+			simulation.start(self, argument.trim_prefix("--balance-scenario="))
+			break
 	SOS.main = self
 	cursor_policy = preload("res://Scripts/controller/BattleCursor.gd").new()
 	cursor_policy.name = "BattleCursor"
@@ -151,7 +158,6 @@ func register_session_module(module: Node) -> void:
 func reset_session_modules() -> void:
 	Constants.SELECTION_START = false
 	PlayerController.PlayerSelect._selecting = false
-	PlayerController.PlayerSelect.clear_unit()
 	PlayerController.PlayerSelect.clear_candidate()
 	SelectionBox.DoubleCacheSelection.reset()
 	for module in session_modules.duplicate():
@@ -159,7 +165,7 @@ func reset_session_modules() -> void:
 			module.reset_session()
 		else:
 			session_modules.erase(module)
-	for indicator in [building_key_indicator, skill_slot_indicator, unit_slot_indicator, item_slot_indicator]:
+	for indicator in [building_key_indicator, skill_slot_indicator, unit_slot_indicator, item_slot_indicator, buff_slot_indicator]:
 		indicator.hide()
 		indicator.set_process(false)
 	Input.set_custom_mouse_cursor(null)

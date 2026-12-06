@@ -10,12 +10,14 @@ const KILL_BLESSING_THRESHOLDS := [
 ]
 const WAVE_BLESSING_TRIGGERS := [3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]
 const WaveClearGoldEffectScript = preload("res://System/combat/effects/wave_clear_gold_effect.gd")
+const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 var _event_serial := 0
 var session_id: int = 0
 var accepting_events := true
 var session_seed: int = 0
 var rng := RandomNumberGenerator.new()
+var combat_rng := RandomNumberGenerator.new()
 var triggers := preload("res://System/combat/battle_trigger_queue.gd").new()
 var rules := RuleService.new()
 var synergies := SynergyService.new()
@@ -47,6 +49,7 @@ var global_stats: Dictionary[StringName, float] = {
 	&"crisis_slow_boost": 0.0,
 	&"bounce_damage_retention": 1.0,
 	&"shell_broken_gold": 0.0,
+	&"exp_gain_mult": 0.0,
 }
 var free_build_vouchers: Dictionary[StringName, int] = {}
 var kill_streak: int = 0
@@ -55,6 +58,9 @@ var _wave_streak_reached: Dictionary[int, bool] = {}
 var total_kills: int = 0
 var effective_kill_progress: float = 0.0
 var _next_kill_threshold_idx: int = 0
+static var next_session_seed: int = 0
+var damage_monitor: Callable
+var leak_monitor: Callable
 var current_wave_index: int = 1
 
 var _attribute_service: AttributeService = null
@@ -65,8 +71,13 @@ var _local_ticker: CombatTicker = null
 
 func _init(id: int, seed_value: int = 0, attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -> void:
 	session_id = id
+	if seed_value == 0 and next_session_seed != 0:
+		seed_value = next_session_seed
+		next_session_seed = 0
 	session_seed = seed_value if seed_value != 0 else (id * 2654435761)
 	rng.seed = session_seed
+	combat_rng.seed = session_seed ^ 0x517CC1B7
+	CombatRng.current = combat_rng
 	_attribute_service = attr_svc
 	_control_service = ctrl_svc
 	rules.set_battle_context(self)
@@ -282,6 +293,30 @@ func apply_unit_bundle(bundle: ModifierBundle, target: Object, key: String = "")
 	return scope
 
 
+func unit_card_level(unit: BaseUnit, key: String) -> int:
+	for entry in _unit_bundles.get(unit.get_instance_id(), []):
+		if entry.get("key") == key:
+			return int(entry.get("level", 1))
+	return 0
+
+
+func set_unit_card_level(unit: BaseUnit, key: String, level: int, bundle: ModifierBundle) -> void:
+	var entries: Array = _unit_bundles.get(unit.get_instance_id(), [])
+	for entry in entries.duplicate():
+		if entry.get("key") == key:
+			entry.scope.release_all()
+			entries.erase(entry)
+	apply_unit_bundle(bundle, unit, key)
+	_unit_bundles[unit.get_instance_id()].back()["level"] = level
+
+
+func has_unit_bundle(unit: BaseUnit, key: String) -> bool:
+	for entry in _unit_bundles.get(unit.get_instance_id(), []):
+		if entry.get("key") == key:
+			return true
+	return false
+
+
 func transfer_unit_state(old_unit: BaseUnit, new_unit: BaseUnit) -> void:
 	if not is_instance_valid(old_unit) or not is_instance_valid(new_unit):
 		return
@@ -294,7 +329,10 @@ func transfer_unit_state(old_unit: BaseUnit, new_unit: BaseUnit) -> void:
 			var b: ModifierBundle = entry.get("bundle") as ModifierBundle
 			var k: String = str(entry.get("key", ""))
 			if b != null:
-				apply_unit_bundle(b, new_unit, k)
+				if entry.has("level"):
+					set_unit_card_level(new_unit, k, int(entry.level), b)
+				else:
+					apply_unit_bundle(b, new_unit, k)
 
 
 func get_active_allies() -> Array:
@@ -341,7 +379,7 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 		for mod in bundle.stat_modifiers:
 			if mod == null:
 				continue
-			var a_lease := attr_svc.acquire_modifier(target, mod.attribute, mod.op, mod.value, bundle.bundle_id)
+			var a_lease := attr_svc.acquire_modifier(target, mod.attribute, mod.op, mod.value, bundle.bundle_id, CombatTypes.StackingPolicy.INDEPENDENT, mod.affects_base)
 			if a_lease.is_valid():
 				scope.track(a_lease, Callable(attr_svc, &"release"))
 
@@ -415,15 +453,15 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 	return scope
 
 
-func install_scoped_bundle(bundle: ModifierBundle, key: String, tower_type: StringName = &"") -> bool:
+func install_scoped_bundle(bundle: ModifierBundle, key: String, tower_type: StringName = &"", element: int = 0) -> bool:
 	if bundle == null or _scoped_bundles.has(key):
 		return false
 	if bundle.stat_modifiers.is_empty() and bundle.control_locks.is_empty() and bundle.trigger_rules.is_empty() and bundle.item_slot_unlock_bonus == 0 and not bundle.unlock_all_item_slots:
 		return true
-	var subscription := {"bundle": bundle, "tower_type": tower_type, "key": key, "mounts": {}, "rule_scope": null}
+	var subscription := {"bundle": bundle, "tower_type": tower_type, "element": element, "key": key, "mounts": {}, "rule_scope": null}
 	_scoped_bundles[key] = subscription
 	var scope := CombatTypes.LeaseScope.new()
-	for index in bundle.trigger_rules.size():
+	for index in (bundle.trigger_rules.size() if element == 0 else 0):
 		var rule := bundle.trigger_rules[index]
 		if rule == null:
 			continue
@@ -456,14 +494,31 @@ func uninstall_scoped_bundle(key: String) -> bool:
 	return true
 
 
+func refresh_element_bundles(unit: BaseUnit) -> void:
+	for subscription in _scoped_bundles.values():
+		if int(subscription.get("element", 0)) == 0:
+			continue
+		var mounts: Dictionary = subscription.mounts
+		var id := unit.get_instance_id()
+		if mounts.has(id):
+			mounts[id].release_all()
+			mounts.erase(id)
+		_mount_scoped_bundle(subscription, unit)
+
+
 func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 	var tower_type: StringName = subscription.tower_type
 	if tower_type != &"" and (unit.clazz == null or StringName(unit.clazz.clz_name) != tower_type):
+		return
+	var element: int = subscription.get("element", 0)
+	if element > 0 and unit.attack_element_type != element:
 		return
 	var bundle: ModifierBundle = subscription.bundle
 	var unit_bundle := ModifierBundle.new()
 	unit_bundle.bundle_id = bundle.bundle_id
 	unit_bundle.stat_modifiers = bundle.stat_modifiers
+	if element > 0:
+		unit_bundle.trigger_rules = bundle.trigger_rules
 	unit_bundle.control_locks = bundle.control_locks
 	unit_bundle.item_slot_unlock_bonus = bundle.item_slot_unlock_bonus
 	unit_bundle.unlock_all_item_slots = bundle.unlock_all_item_slots
@@ -484,6 +539,9 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 	payload.session_id = session_id
 	if payload.root_id.is_empty():
 		payload.root_id = "%d:event:%d" % [session_id, _event_serial]
+	if event_name == &"on_enemy_leaked" and leak_monitor.is_valid():
+		var tree_dmg := int(payload.meta.get("tree_damage", 1))
+		leak_monitor.call(payload.source, tree_dmg)
 	return rules.dispatch(payload, triggers)
 
 
@@ -503,25 +561,23 @@ func record_kill(payload: CombatEventPayload) -> void:
 		if t_clz_boss.get(&"is_boss") == true:
 			blessing_draft_requested.emit(&"boss_killed", 4, 2 if current_wave_index >= 10 else 1)
 
-	# Grant unit EXP to killing source if available
-	if is_instance_valid(payload.source) and payload.source.get(&"runtime") != null:
-		var wave_step := float(maxi(0, current_wave_index - 1))
-		var exp_amt := 10.0 + wave_step * 0.6
-		if is_instance_valid(payload.target) and payload.target.get(&"clazz") != null:
-			var t_clz: Variant = payload.target.get(&"clazz")
-			if t_clz.get(&"is_boss") == true:
-				exp_amt = 150.0 + wave_step * 12.0
-			elif int(t_clz.get(&"population_weight")) >= 2:
-				exp_amt = 40.0 + wave_step * 2.5
-		var gained: int = payload.source.runtime.grant_exp(exp_amt)
-		if gained > 0:
-			var attr_svc := _get_attribute_service()
-			if attr_svc != null:
-				payload.source.runtime.sync_attribute_leases(payload.source, attr_svc)
+	# Grant unit EXP to killing source (100%) and other levelable allied towers (75%)
+	var wave_step := float(maxi(0, current_wave_index - 1))
+	var exp_amt := 10.0 + wave_step * 0.6
+	if is_instance_valid(payload.target) and payload.target.get(&"clazz") != null:
+		var t_clz: Variant = payload.target.get(&"clazz")
+		if t_clz.get(&"is_boss") == true:
+			exp_amt = 150.0 + wave_step * 12.0
+		elif int(t_clz.get(&"population_weight")) >= 2:
+			exp_amt = 40.0 + wave_step * 2.5
+
+	var attr_svc := _get_attribute_service()
+	var global_exp_bonus := float(global_stats.get(&"exp_gain_mult", 0.0))
+	if is_instance_valid(payload.source):
+		_grant_unit_kill_exp(payload.source, exp_amt, 1.0, global_exp_bonus, attr_svc)
 		# Grant EXP to equipped growth equipment
 		var item_map_val: Variant = payload.source.get(&"item_map")
 		if item_map_val is Dictionary:
-			var attr_svc2 := _get_attribute_service()
 			for eq in item_map_val.values():
 				if is_instance_valid(eq) and eq.has_method(&"grant_equip_exp"):
 					var milestone := false
@@ -531,8 +587,15 @@ func record_kill(payload: CombatEventPayload) -> void:
 						if eq.item_res != null:
 							eq.item_res.equip_kills = eq.equip_kills
 					var eq_gained: int = eq.call(&"grant_equip_exp", exp_amt)
-					if (eq_gained > 0 or milestone) and attr_svc2 != null and is_instance_valid(SystemUtil.item_system):
-						SystemUtil.item_system.sync_item_affix_leases(eq, payload.source, attr_svc2)
+					if (eq_gained > 0 or milestone) and attr_svc != null and is_instance_valid(SystemUtil.item_system):
+						SystemUtil.item_system.sync_item_affix_leases(eq, payload.source, attr_svc)
+
+	for ally in get_active_allies():
+		if ally == payload.source:
+			continue
+		if ally.get(&"is_illusion") == true:
+			continue
+		_grant_unit_kill_exp(ally, exp_amt, 0.75, global_exp_bonus, attr_svc)
 
 	kill_streak += 1
 	streak_timer = STREAK_WINDOW
@@ -552,6 +615,36 @@ func record_kill(payload: CombatEventPayload) -> void:
 
 
 var _tree_block_spent := 0
+
+
+func _grant_unit_kill_exp(u: Object, base_exp: float, share_ratio: float, global_exp_bonus: float, attr_svc: AttributeService) -> int:
+	if not is_instance_valid(u) or u.get(&"runtime") == null:
+		return 0
+	if u.get(&"is_illusion") == true or u.get(&"can_level_up") == false or not u.runtime.can_level_up:
+		return 0
+	if u.has_method(&"is_alive") and not u.call(&"is_alive"):
+		return 0
+	var unit_mult := float(u.get(&"exp_gain_mult")) if u.get(&"exp_gain_mult") != null else 1.0
+	var final_exp := base_exp * share_ratio * maxf(0.0, unit_mult + global_exp_bonus)
+	if final_exp <= 0.0:
+		return 0
+	var gained: int = u.runtime.grant_exp(final_exp)
+	if gained > 0:
+		if attr_svc != null:
+			u.runtime.sync_attribute_leases(u, attr_svc)
+		else:
+			u.runtime.sync_base_four_stats_to_unit(u)
+		if u.has_signal(&"level_up"):
+			u.level_up.emit(u, u.runtime.unit_level)
+		if is_instance_valid(SignalBus):
+			SignalBus.unit_level_up.emit(u.get_instance_id(), u, u.runtime.unit_level)
+		if u.has_signal(&"level_changed"):
+			u.level_changed.emit(u, u.runtime.unit_level)
+		if u.has_signal(&"hud_state_changed"):
+			u.hud_state_changed.emit(u)
+	elif u.has_signal(&"hud_state_changed"):
+		u.hud_state_changed.emit(u)
+	return gained
 
 
 func adjust_leak_damage(amount: int) -> int:
@@ -582,18 +675,32 @@ func on_wave_cleared_check(wave_index: int) -> void:
 		blessing_draft_requested.emit(&"wave_clear", 4, min_rar)
 
 
+var performance_sampling := false
+var performance_ticks := 0
+var performance_total_usec := Vector3i.ZERO
+var performance_peak_usec := Vector3i.ZERO
+
+
 func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
 	if not accepting_events:
 		return
 	if statuses != null:
 		buff_service = statuses
+	var start := Time.get_ticks_usec() if performance_sampling else 0
 	if ticker != null:
 		ticker.advance(delta)
+	var after_skills := Time.get_ticks_usec() if performance_sampling else 0
 	if statuses != null:
 		statuses.advance(delta)
+	var after_buffs := Time.get_ticks_usec() if performance_sampling else 0
 	_advancing_with_statuses = statuses != null
 	advance_rules_only(delta)
 	_advancing_with_statuses = false
+	if performance_sampling:
+		var elapsed := Vector3i(after_skills - start, after_buffs - after_skills, Time.get_ticks_usec() - after_buffs)
+		performance_ticks += 1
+		performance_total_usec += elapsed
+		performance_peak_usec = performance_peak_usec.max(elapsed)
 
 
 func advance_rules_only(delta: float) -> void:
@@ -655,6 +762,8 @@ func clear() -> void:
 	free_build_vouchers.clear()
 	kill_streak = 0
 	streak_timer = 0.0
+	if CombatRng.current == combat_rng:
+		CombatRng.current = null
 
 
 class _AuraZoneAdapter extends RefCounted:

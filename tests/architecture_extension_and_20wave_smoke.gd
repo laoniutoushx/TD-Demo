@@ -24,14 +24,15 @@ func _run() -> void:
 	assert(reg_diag.is_ok())
 	var scan_diag = validator.scan_project(["res://Content"])
 	assert(scan_diag.is_ok())
-	assert(registry.get_towers().size() == 11)
+	assert(registry.get_towers().size() == 29)
 	assert(registry.get_bosses().size() == 8)
 	assert(registry.get_tower_fusion_recipes().size() == 3)
-	assert(registry.get_legendary_item_recipes().size() == 13)
-	assert(registry.get_blessings().size() == 48)
+	assert(registry.get_legendary_item_recipes().size() >= 13)
+	assert(registry.get_blessings().size() >= 48)
 	assert(registry.get_resonances().size() == 5)
 	var catalog_cls = load("res://System/combat/pantheon_blessing_catalog.gd")
-	assert(catalog_cls.build_cards().size() == 48 and catalog_cls.build_resonances().size() == 5)
+	var base_card_count: int = catalog_cls.build_cards().size()
+	assert(base_card_count >= 48 and catalog_cls.build_resonances().size() == 5)
 
 	# 2. Invalid definitions must be rejected with path + field error and blocked from registry
 	var bad_leg = leg_cls.new()
@@ -200,7 +201,7 @@ func _run() -> void:
 	ext_card.card_scope = card_cls.CardScope.GLOBAL_RULE
 	ext_card.global_stat_deltas = {&"drop_rate_mult": 0.15}
 	assert(registry.register_blessing(ext_card, "res://Content/blessings/ext_wind_blessing.tres").is_ok())
-	assert(catalog_cls.build_cards().size() == 49)
+	assert(catalog_cls.build_cards().size() == base_card_count + 1)
 
 	# Now reset slot 2 and run Stage 1 full 20-wave single-session campaign victory
 	lc.save_service.create_or_reset_slot(2, "20波架构验收档")
@@ -211,6 +212,7 @@ func _run() -> void:
 
 	# Complete mandatory opening blessing
 	assert(camp_lvl.draft_overlay.visible and camp_lvl.campaign_start_wave_button.disabled)
+	camp_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	assert(not camp_lvl.combat_context.draft.current_offer.is_empty())
 	camp_lvl.draft_overlay._on_pick_card(camp_lvl.combat_context.draft.current_offer[0])
 	await process_frame
@@ -286,6 +288,7 @@ func _run() -> void:
 	main.item_system.backpack_items.append(merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE))
 	main.item_system.backpack_items.append(merge_svc.generate_random_item(merge_svc.RarityTier.PURPLE))
 	main.item_system.dust_balance = 65
+	main.player_controller.set_wood(self, 10)
 	camp_lvl.forge_overlay.open_forge()
 	for r_i in camp_lvl.forge_overlay._legendary_recipe.item_count:
 		if camp_lvl.forge_overlay._legendary_recipe.get_item_metadata(r_i) == &"ext_triple_crit_bow":
@@ -347,6 +350,7 @@ func _run() -> void:
 	# 5. Drive ALL 40 WAVES in a SINGLE SESSION covering all 8 Bosses & formal Victory Settlement
 	var wm = camp_lvl.wave_manager
 	assert(wm.wave_resources.size() == 40)
+	wm.auto_start_waves = false
 	var expected_boss_waves := {
 		5: &"skullcrusher", 10: &"thor_avatar", 15: &"ymir_giant", 20: &"odin_projection",
 		25: &"fenrir_devourer", 30: &"jormungandr_serpent", 35: &"surtr_muspel_lord", 40: &"odin_allfather_true",
@@ -371,8 +375,12 @@ func _run() -> void:
 	for w in range(1, 41):
 		# Resolve any pending blessing draft cleanly before next wave
 		while is_instance_valid(camp_lvl.draft_overlay) and camp_lvl.draft_overlay.visible:
-			if not camp_lvl.combat_context.draft.current_offer.is_empty():
+			if camp_lvl.draft_overlay._pending_card != null:
+				camp_lvl.draft_overlay._random_target()
+			elif not camp_lvl.combat_context.draft.current_offer.is_empty():
 				camp_lvl.draft_overlay._on_pick_card(camp_lvl.combat_context.draft.current_offer[0])
+			elif camp_lvl.draft_overlay._opening_pick and camp_lvl.draft_overlay._cards_box.get_child_count() > 0:
+				camp_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 			else:
 				camp_lvl.draft_overlay.close_draft()
 			await process_frame

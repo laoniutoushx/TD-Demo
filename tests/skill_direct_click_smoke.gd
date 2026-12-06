@@ -51,16 +51,28 @@ func key(keycode: Key) -> void:
 
 func run() -> void:
 	print("[SKILL_DIRECT_CLICK_TEST] Starting direct mouse-click skill casting test...")
+	root.size = Vector2i(1080, 768)
 	main_scene = load("res://Main.tscn").instantiate()
 	main_scene.settings_path = "user://demo_skill_direct_click_settings.cfg"
 	root.add_child(main_scene)
 	
 	await create_timer(1.0).timeout
 	main_scene.level_controller._cur_scene.index_ui._on_start_pressed()
-	await create_timer(2.0).timeout
+	for _i in 120:
+		await process_frame
+		var cur: Node = main_scene.level_controller._cur_scene
+		if is_instance_valid(cur) and cur.has_node("RTSController"):
+			break
 	
 	var level = main_scene.level_controller._cur_scene
 	level.get_node("RTSController").edge_scroll_enabled = false
+	main_scene.cursor_policy.pointer_reader = func() -> Vector2: return Vector2(540.0, 384.0)
+	main_scene.cursor_policy.invalidate_pointer_sample()
+	root.focus_entered.emit()
+	if main_scene.cursor_policy.world_input_blocked():
+		key(KEY_F2)
+	for _i in 4:
+		await process_frame
 	var player = main_scene.player_controller
 	var hero = level.gdbot
 	check(hero != null, "Hero gdbot must exist in level1")
@@ -153,11 +165,20 @@ func run() -> void:
 	await process_frame
 	
 	var in_range_pos: Vector2 = camera.unproject_position(enemy.global_position + Vector3(0, 0.5, 0))
+	hammer_skill.mana_cost = 50.0
+	hero.mana = 0.0
+	var previous_release: int = hammer_skill.skill_context.release_id
+	click(in_range_pos, MOUSE_BUTTON_LEFT)
+	await process_frame
+	check(hammer_skill.mouse_click_check and hammer_skill.current_state == hammer_skill.SKILL_STATE.Targeted_Indicate, "A rejected confirmation keeps the input owner and allows retry")
+	check(hammer_skill.skill_context.release_id == previous_release, "A rejected confirmation does not cast")
+	hero.max_mana = maxf(hero.max_mana, 1000.0)
+	hero.mana = hero.max_mana
 	click(in_range_pos, MOUSE_BUTTON_LEFT)
 	await process_frame
 	
 	check(hammer_skill.skill_context.target == enemy, "Targeted skill picked correct unit within range")
-	check(hammer_skill.current_state in [hammer_skill.SKILL_STATE.Release, hammer_skill.SKILL_STATE.Cool_Down, hammer_skill.SKILL_STATE.Casting], "Targeted skill entered release on in-range unit click")
+	check(hammer_skill.skill_context.release_id == previous_release + 1 and not hammer_skill.mouse_click_check, "Targeted skill accepts exactly one release on retry")
 	
 	# 8. 测试 AOE 指示器超距时的吸附截断、不消失与警示色
 	fire_skill.change_state(fire_skill.SKILL_STATE.Circle_Range_Indicate)

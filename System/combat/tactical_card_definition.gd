@@ -21,6 +21,8 @@ enum CardScope {
 @export var required_tower_type: StringName = &""
 @export var shop_cost: int = 55
 @export var immediate_feathers := 0
+@export var immediate_level_ups: int = 0
+@export var element_affinity_deltas: Dictionary = {}
 @export var bundle: ModifierBundle = null
 @export var grant_tower_resource: Resource = null
 @export var grant_skill_meta: Resource = null
@@ -29,6 +31,11 @@ enum CardScope {
 @export var synergy_count_delta: int = 1
 
 @export_group("Pantheon Blessing")
+@export var core_blessing := false
+@export var extra_blessing := false
+@export var min_wave := 0
+@export var target_element := 0
+@export var rank_values: Array[float] = []
 @export var pantheon: StringName = &""
 @export_enum("COMMON", "RARE", "EPIC", "LEGENDARY") var rarity: int = 0
 @export var max_stacks: int = 1

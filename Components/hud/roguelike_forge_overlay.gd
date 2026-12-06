@@ -7,6 +7,7 @@ const HudPanelStyleScript = preload("res://Components/hud/hud_panel_style.gd")
 const ItemFormatterScript = preload("res://System/item_system/item_description_formatter.gd")
 const PANEL_SIZE := Vector2(580.0, 490.0)
 
+var _recovery_button: Button
 var _dust_label: Label
 var _status_label: Label
 var _detail_rtl: RichTextLabel
@@ -25,6 +26,11 @@ var _card_panels: Array[PanelContainer] = []
 
 func _ready() -> void:
 	visible = false
+	if is_instance_valid(SystemUtil.item_system):
+		SystemUtil.item_system.loot_recorded.connect(func(action, _item):
+			if action == &"auto_pickup" and visible:
+				refresh()
+		)
 	theme = HudPanelStyleScript.make_compact_theme(14)
 	custom_minimum_size = PANEL_SIZE
 	size = PANEL_SIZE
@@ -53,6 +59,20 @@ func _ready() -> void:
 	_dust_label.text = "粉尘: 0"
 	_dust_label.add_theme_font_size_override("font_size", 15)
 	header.add_child(_dust_label)
+	_recovery_button = Button.new()
+	header.add_child(_recovery_button)
+	_recovery_button.mouse_entered.connect(func():
+		var warehouse := _warehouse()
+		if warehouse != null:
+			warehouse.preview_recovery_range(true)
+	)
+	_recovery_button.mouse_exited.connect(_hide_recovery_preview)
+	_recovery_button.pressed.connect(func():
+		var warehouse := _warehouse()
+		if warehouse != null and not warehouse.upgrade_recovery():
+			SOS.main.message_bar.set_message("金币不足或回收已满级")
+		_refresh_recovery()
+	)
 	var close_btn := Button.new()
 	close_btn.name = "CloseForgeButton"
 	close_btn.text = "关闭"
@@ -172,14 +192,41 @@ func set_selected_unit(unit: BaseUnit) -> void:
 	refresh()
 
 
+func _warehouse() -> WarehouseTower:
+	var level = SOS.main.level_controller._cur_scene
+	return level.get(&"warehouse_tower") as WarehouseTower if is_instance_valid(level) else null
+
+
+func _refresh_recovery() -> void:
+	var tower := _warehouse()
+	_recovery_button.visible = tower != null
+	if tower == null:
+		return
+	_recovery_button.disabled = tower.recovery_level >= 3
+	var ranges: Array = ItemSystem.Balance.section("recovery").get("ranges", [18, 36, -1])
+	var radius := float(ranges[mini(tower.recovery_level, 2)])
+	_recovery_button.tooltip_text = "升级后覆盖 %.0f 米 · 只回收怪物掉落" % radius if radius >= 0.0 else "全图回收 · 只回收怪物掉落"
+	_recovery_button.text = "自动回收 Lv.3" if _recovery_button.disabled else "回收 Lv.%d · %d 金" % [tower.recovery_level + 1, tower.recovery_cost()]
+
+
 func open_forge() -> void:
+	_refresh_recovery()
+	if not is_instance_valid(self) or not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(self, &"panel", close_forge): return
 	refresh()
 	visible = true
 	_center_in_viewport()
 	call_deferred(&"_center_in_viewport")
 
 
+func _hide_recovery_preview() -> void:
+	var warehouse := _warehouse()
+	if warehouse != null:
+		warehouse.preview_recovery_range(false)
+
+
 func close_forge() -> void:
+	_hide_recovery_preview()
+	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(self)
 	visible = false
 
 

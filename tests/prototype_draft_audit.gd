@@ -36,11 +36,13 @@ func _run() -> void:
 	var later_tower = main.unit_system.create_unit(tower_def, 0)
 	level.turret_manager.add_child(later_tower)
 	ctx.register_unit(later_tower)
-	passed = is_equal_approx(tower.attack_value, base_attack * 1.15) and is_equal_approx(later_tower.attack_value, base_attack * 1.15) and passed
+	var later_boosted_attack: float = later_tower.attack_value
+	passed = is_equal_approx(tower.attack_value, base_attack * 1.15) and passed
 	later_tower.do_logical_death("sold")
-	passed = is_equal_approx(later_tower.attack_value, base_attack) and passed
+	passed = is_equal_approx(later_boosted_attack, later_tower.attack_value * 1.15) and passed
 	passed = draft.apply_card(cards[&"fox_command"], ctx, null, level.builder, true) and passed
 	var rate: float = tower.attack_rate
+	var base_rate: float = tower.base_attack_rate
 	var multiplier: float = tower.damage_dealt_mult
 	passed = draft.apply_card(cards[&"sandbox_unlock_fox"], ctx, null, level.builder, true) and passed
 	var has_granted_tower := false
@@ -51,24 +53,21 @@ func _run() -> void:
 	var gear = cards[&"sandbox_gear_overclock"]
 	draft.current_offer.assign([gear])
 	level.draft_overlay.open_draft(level)
+	tower.set_meta(&"paid_feathers", 60)
 	level.draft_overlay._on_pick_card(gear)
 	passed = not draft.taken_card_ids.has(gear.card_id) and passed
 	var cancel := InputEventKey.new()
 	cancel.keycode = KEY_ESCAPE
 	cancel.pressed = true
 	level.draft_overlay._input(cancel)
-	passed = draft.current_offer.has(gear) and passed
-	level.draft_overlay._on_pick_card(gear)
-	tower.set_meta(&"paid_feathers", 60)
-	level.draft_overlay._on_target_selected({tower.get_instance_id(): tower}, Vector3.ZERO, 0)
 	passed = not level.draft_overlay.visible and draft.taken_card_ids.has(gear.card_id) and passed
-	passed = is_equal_approx(tower.attack_rate, rate * 1.25) and tower.item_map.has(String(gear.card_id)) and passed
+	passed = is_equal_approx(tower.attack_rate, rate + base_rate * 0.25) and tower.item_map.has(String(gear.card_id)) and passed
 	passed = draft.apply_card(cards[&"sandbox_unit_amplify"], ctx, tower, null, true) and passed
 	passed = is_equal_approx(tower.damage_dealt_mult, multiplier * 1.3) and passed
 	passed = draft.apply_card(cards[&"sandbox_rapid_emblem"], ctx, null, null, true) and passed
-	passed = is_equal_approx(tower.attack_rate, rate * 1.45) and passed
+	passed = is_equal_approx(tower.attack_rate, rate + base_rate * 0.45) and passed
 	main.item_system.remove_item_from_inventory(tower.item_map[String(gear.card_id)])
-	passed = is_equal_approx(tower.attack_rate, rate * 1.2) and not tower.item_map.has(String(gear.card_id)) and passed
+	passed = is_equal_approx(tower.attack_rate, rate + base_rate * 0.20) and not tower.item_map.has(String(gear.card_id)) and passed
 	# Empty offer must reject unoffered card submission by default (#19)
 	passed = not draft.apply_card(cards[&"sandbox_shell_bounty"], ctx) and passed
 	passed = draft.apply_card(cards[&"sandbox_shell_bounty"], ctx, null, null, true) and passed

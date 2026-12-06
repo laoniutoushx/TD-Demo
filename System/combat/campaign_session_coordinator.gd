@@ -46,8 +46,15 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 			pop_hud.call(&"set_loop_mode", wm.loop_enemy_path)
 	var combat_context = level_node.get(&"combat_context")
 	if combat_context != null:
+		combat_context.draft.target_context = weakref(combat_context)
+		combat_context.draft.register_cards(CardDraftService.OrdinaryCards.build())
 		combat_context.global_stats[&"bounce_damage_retention"] = float(camp.get(&"bounce_damage_retention"))
-	var start_gold := int(camp.get(&"starting_gold")) if camp.get(&"starting_gold") != null else 0
+	var economy := ItemSystem.Balance.section("economy")
+	var start_gold := int(economy.get("starting_gold", {}).get(String(campaign_id), camp.starting_gold))
+	SOS.main.player_controller.set_wood(self, int(economy.get("starting_wood", 0)))
+	combat_context.global_stats[&"wave_reward_base"] = float(economy.get("wave_gold_base", 45))
+	combat_context.global_stats[&"wave_reward_per_wave"] = float(economy.get("wave_gold_step", 7))
+	combat_context.global_stats[&"sell_refund_ratio"] = float(economy.get("sell_refund", 0.5))
 	if start_gold > 0 and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 		SOS.main.player_controller.set_money(SOS.main.player_controller, start_gold)
 	var base_hp := int(camp.get(&"base_life")) if camp.get(&"base_life") != null else 0
@@ -58,7 +65,7 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 	register_campaign_towers_on_builder(level_node.get(&"builder"), campaign_id)
 	_opening_withdrawn_count = 0
 	var lc: Variant = SOS.main.level_controller if is_instance_valid(SOS.main) else null
-	if is_instance_valid(lc) and lc.save_service != null and not lc.pending_stash_indices.is_empty() and is_instance_valid(SystemUtil.item_system):
+	if ItemSystem.Balance.scenario_override.is_empty() and is_instance_valid(lc) and lc.save_service != null and not lc.pending_stash_indices.is_empty() and is_instance_valid(SystemUtil.item_system):
 		var indices: Array = lc.pending_stash_indices.duplicate()
 		lc.pending_stash_indices.clear()
 		var withdrawn: Array = lc.save_service.withdraw_stash_indices_and_save(indices)
@@ -66,8 +73,8 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 			SystemUtil.item_system.backpack_items.append(item_res)
 		_opening_withdrawn_count = withdrawn.size()
 	if not is_instance_valid(draft_overlay):
-		draft_overlay = DraftOverlayScript.new()
-		modal_layer.add_child(draft_overlay)
+		draft_overlay = DraftOverlayScript.mount(level_node)
+	SOS.main.level_controller.game_ui.idle.connect(open_next_queued_draft)
 	_setup_opening_blessing_and_wave_btn(modal_layer, wm)
 	return true
 
@@ -77,7 +84,14 @@ func on_blessing_draft_requested(kind: StringName, pick_count: int, min_rarity: 
 	var bctx: Variant = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
 	if bctx == null or not is_instance_valid(draft_overlay):
 		return
+	if ItemSystem.Balance.scenario_options.get("no_blessings", false):
+		if kind == &"boss_killed":
+			return
+		if kind == &"kill_milestone":
+			kind = &"wave_clear"
 	bctx.draft.enqueue_offer(kind, pick_count, min_rarity, bctx.current_wave_index)
+	if not draft_overlay.draft_closed.is_connected(open_next_queued_draft):
+		draft_overlay.draft_closed.connect(open_next_queued_draft, CONNECT_DEFERRED)
 	if not draft_overlay.visible:
 		open_next_queued_draft()
 
@@ -85,13 +99,15 @@ func on_blessing_draft_requested(kind: StringName, pick_count: int, min_rarity: 
 func open_next_queued_draft() -> void:
 	var lvl := _get_level()
 	var bctx: Variant = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
-	if bctx == null or not is_instance_valid(draft_overlay) or draft_overlay.visible:
+	if bctx == null or not is_instance_valid(draft_overlay) or draft_overlay.visible or not SOS.main.level_controller.game_ui.available():
 		return
 	var types: Dictionary = bctx.draft._collect_deployed_tower_types(bctx)
-	var cards: Array = bctx.draft.pop_next_offer(types)
+	var cards: Array = []
+	while cards.is_empty() and not bctx.draft.offer_queue.is_empty():
+		cards = bctx.draft.pop_next_offer(types)
+		if cards.is_empty() and is_instance_valid(SOS.main.message_bar):
+			SOS.main.message_bar.set_message("当前没有可领取普通卡的防御塔")
 	if not cards.is_empty() and draft_overlay.has_method(&"open_draft"):
-		if not draft_overlay.draft_closed.is_connected(open_next_queued_draft):
-			draft_overlay.draft_closed.connect(open_next_queued_draft)
 		draft_overlay.call(&"open_draft", lvl, cards.size())
 
 
@@ -132,6 +148,7 @@ func _setup_opening_blessing_and_wave_btn(layer: CanvasLayer, wave_manager: Vari
 	start_wave_button.offset_top = 148.0
 	start_wave_button.offset_bottom = 184.0
 	start_wave_button.pressed.connect(func() -> void:
+		if not SOS.main.level_controller.game_ui.available(): return
 		start_wave_button.disabled = true
 		wave_manager.start_next_wave()
 	)
@@ -173,7 +190,7 @@ func _open_opening_deity_blessing() -> void:
 		return
 	if draft_overlay.has_method(&"set_allow_skip"):
 		draft_overlay.call(&"set_allow_skip", false)
-	on_blessing_draft_requested(&"opening_blessing", 3, 0)
+	draft_overlay.open_deity_selection(lvl)
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
 		var msg := "开局神谕：先选一项神明祝福，再建塔迎敌。"
 		if _opening_withdrawn_count > 0:
@@ -186,8 +203,8 @@ func _on_campaign_draft_closed() -> void:
 	var bctx: Variant = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
 	var wm: Variant = lvl.get(&"wave_manager") if is_instance_valid(lvl) else null
 	var has_opening_pick: bool = bctx != null and not bctx.draft.card_stacks.is_empty()
-	if not has_opening_pick and is_instance_valid(draft_overlay):
-		on_blessing_draft_requested(&"opening_blessing", 3, 0)
+	if not has_opening_pick and is_instance_valid(draft_overlay) and not ItemSystem.Balance.scenario_options.get("no_blessings", false):
+		draft_overlay.open_deity_selection(lvl)
 		return
 	if is_instance_valid(draft_overlay) and draft_overlay.has_method(&"set_allow_skip"):
 		draft_overlay.call(&"set_allow_skip", true)

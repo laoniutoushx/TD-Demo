@@ -6,6 +6,7 @@ signal rule_triggered(rule_id: StringName, payload: CombatEventPayload)
 var _next_lease_id: int = 1
 var _generations: Dictionary = {}      # lease_id -> generation
 var _entries: Dictionary = {}          # lease_id -> Dictionary
+var _by_unit_event: Dictionary = {}
 var _by_event: Dictionary = {}         # event_name -> Array[int]
 var _wave_counts: Dictionary = {}      # counter_key -> int (persists across equipment re-mount)
 var _hit_counts: Dictionary = {}       # counter_key -> int
@@ -48,9 +49,12 @@ func register_rule(
 	}
 	if custom_action.is_valid():
 		_custom_actions[lid] = custom_action
-	if not _by_event.has(definition.event_name):
-		_by_event[definition.event_name] = []
-	_by_event[definition.event_name].append(lid)
+	var bucket := _by_event
+	var key: Variant = definition.event_name
+	if definition.scope == TriggerRuleDefinition.RuleScope.UNIT:
+		bucket = _by_unit_event.get_or_add(definition.event_name, {})
+		key = owner_id
+	bucket.get_or_add(key, []).append(lid)
 	return CombatTypes.Lease.create(lid, gen, &"rule")
 
 
@@ -67,10 +71,15 @@ func release(lease: CombatTypes.Lease) -> void:
 	var def: TriggerRuleDefinition = entry["definition"]
 	_entries.erase(lease.id)
 	_custom_actions.erase(lease.id)
-	if _by_event.has(def.event_name):
-		_by_event[def.event_name].erase(lease.id)
-		if (_by_event[def.event_name] as Array).is_empty():
-			_by_event.erase(def.event_name)
+	var bucket := _by_event
+	var key: Variant = def.event_name
+	if def.scope == TriggerRuleDefinition.RuleScope.UNIT:
+		bucket = _by_unit_event.get(def.event_name, {})
+		key = entry["owner_id"]
+	if bucket.has(key):
+		bucket[key].erase(lease.id)
+		if bucket[key].is_empty():
+			bucket.erase(key)
 	lease.invalidate()
 
 
@@ -108,14 +117,24 @@ func reset_wave_counters() -> void:
 
 
 func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
-	if payload == null or not _by_event.has(payload.event_name):
+	if payload == null:
 		return 0
 	var is_secondary: bool = bool(payload.meta.get("is_secondary", false))
 	if payload.damage_ctx != null and payload.damage_ctx.is_secondary:
 		is_secondary = true
 
 	var enqueued: int = 0
-	var lids: Array = (_by_event[payload.event_name] as Array).duplicate()
+	var lids: Array = (_by_event.get(payload.event_name, []) as Array).duplicate()
+	var by_owner: Dictionary = _by_unit_event.get(payload.event_name, {})
+	var source := payload.source
+	var target := payload.target
+	if is_instance_valid(source):
+		lids.append_array(by_owner.get(source.get_instance_id(), []))
+	if is_instance_valid(target) and target != source:
+		lids.append_array(by_owner.get(target.get_instance_id(), []))
+	if lids.is_empty():
+		return 0
+	lids.sort()
 	var dead_lids: Array[int] = []
 	for raw_lid in lids:
 		var lid: int = int(raw_lid)
@@ -139,6 +158,8 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 			continue
 
 		var ckey: String = String(entry["counter_key"])
+		if def.cooldown_per_target and is_instance_valid(payload.target):
+			ckey += ":%d" % payload.target.get_instance_id()
 		if def.cooldown > 0.0 and float(_cooldowns.get(ckey, 0.0)) > 0.0:
 			continue
 		if def.max_triggers_per_wave > 0 and int(_wave_counts.get(ckey, 0)) >= def.max_triggers_per_wave:
@@ -273,6 +294,7 @@ func clear() -> void:
 	_active_sustained.clear()
 	_entries.clear()
 	_by_event.clear()
+	_by_unit_event.clear()
 	_wave_counts.clear()
 	_hit_counts.clear()
 	_cooldowns.clear()

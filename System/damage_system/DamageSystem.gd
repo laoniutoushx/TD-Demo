@@ -5,6 +5,8 @@ const DamageResolverScript = preload("res://System/damage_system/damage_resolver
 
 var _tick := 0.0
 var attack_serial := 0
+var _attack_clock := 0.0
+var _scheduled_attacks: Array[Dictionary] = []
 
 func attack_delay(source: BaseUnit) -> float:
 	var speed_scale := 1.0
@@ -27,11 +29,34 @@ func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 	var generation = SOS.main.level_controller.session_id
 	attack_serial += 1
 	var attack_uid := "%d:%d" % [generation, attack_serial]
-	# 等待动画回复点
-	await CommonUtil.await_timer(attack_delay(source))
-	if not is_instance_valid(source) or not is_instance_valid(target) or not SystemUtil.skill_system._session_valid(generation, source):
-		return
+	_scheduled_attacks.append({
+		"at": _attack_clock + attack_delay(source), "session": generation,
+		"uid": attack_uid, "source": weakref(source), "target": weakref(target),
+		"extra": additional_targets.map(func(unit): return weakref(unit)),
+	})
 
+
+func _physics_process(delta: float) -> void:
+	_tick += delta
+	if _scheduled_attacks.is_empty():
+		return
+	_attack_clock += delta
+	var pending := _scheduled_attacks
+	_scheduled_attacks = []
+	for attack in pending:
+		if attack["session"] != SOS.main.level_controller.session_id or not SOS.main.level_controller.battle_active:
+			continue
+		if attack["at"] > _attack_clock:
+			_scheduled_attacks.append(attack)
+			continue
+		var source: BaseUnit = attack["source"].get_ref()
+		var target: BaseUnit = attack["target"].get_ref()
+		if not is_instance_valid(source) or not is_instance_valid(target) or not SystemUtil.skill_system._session_valid(attack["session"], source):
+			continue
+		_fire_scheduled_attack(source, target, attack["extra"], attack["uid"])
+
+
+func _fire_scheduled_attack(source: BaseUnit, target: BaseUnit, additional_targets: Array, attack_uid: String) -> void:
 	if not source.is_alive() or (source is Turret and not (source as Turret).can_fire_at(target)):
 		return
 
@@ -49,7 +74,8 @@ func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 			level.combat_context.emit_combat_event(&"on_attack_fired", CombatEventPayload.create(&"on_attack_fired", attack_uid, source, target))
 	process_all_fire_positions_concurrent(source, target, fire_pos_marks, attack_uid)
 	if not fire_pos_marks.is_empty():
-		for extra_target in additional_targets:
+		for reference in additional_targets:
+			var extra_target: BaseUnit = reference.get_ref()
 			if is_instance_valid(source) and is_instance_valid(extra_target) and source is Turret and source.can_fire_at(extra_target):
 				process_single_fire_position_async(source, extra_target, fire_pos_marks[0], attack_uid, &"split")
 
@@ -114,6 +140,7 @@ func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: Str
 		&"armor_pen": source.armor_pen,
 		&"magic_pen": source.magic_pen,
 		&"boss_dmg": source.get(&"boss_dmg"),
+		&"hit_chance": source.hit_chance,
 	}
 	snapshot.fired_by_illusion = source.is_illusion
 	snapshot.credit_ref = weakref(source.resolve_credit_unit())
@@ -177,8 +204,12 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 	var level := SOS.main.level_controller._cur_scene as Level
 	var retention := _derived_ratio(source, 0.60)
 	if is_instance_valid(level) and level.combat_context != null:
-		retention *= clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)), 0.0, 1.0)
+		var extra_retention := 0.0
+		if source.attack_element_type == 1 and int(level.combat_context.draft.affinity.get(1, 0)) > 0:
+			extra_retention = maxf(0.0, level.combat_context.draft.ranked_value(&"leizhenzi_chain", [0.0, 0.05, 0.10]))
+		retention *= clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)) + extra_retention, 0.0, 1.0)
 	var visited := {target_unit_id: true}
+	var landed := false
 
 	# 弹跳处理
 	for bounce_count in range(source.bounce_times):
@@ -210,6 +241,11 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 
 		current_dest_pos = bounce_result[0]
 		current_target_unit_id = bounce_result[1]
+		landed = true
+	if landed and is_instance_valid(level) and level.combat_context != null and is_instance_valid(source):
+		var payload := CombatEventPayload.create(&"on_bounce_chain_end", attack_uid, source)
+		payload.position = current_dest_pos
+		level.combat_context.emit_combat_event(&"on_bounce_chain_end", payload)
 
 
 func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
@@ -232,7 +268,7 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 		source_active = is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
 	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
 		var origin: Vector3 = target.global_position
-		for enemy in get_tree().get_nodes_in_group("enemy"):
+		for enemy in SystemUtil.skill_system.query_combat_units(&"enemy", origin, source.splash_radius):
 			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
 				var splash_ctx := DamageCtx.new(source, enemy, context.damage * _derived_ratio(source, 0.35, 0.05), context.damage_type, context.damage_source_type)
 				splash_ctx.attack_uid = context.attack_uid
@@ -352,15 +388,11 @@ func _vfx_projectile_destory(target: BaseUnit):
 
 # 范围内单位查找
 func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1, visited: Dictionary = {}) -> BaseUnit:
-	for unit in SOS.main.get_tree().get_nodes_in_group("enemy"):
+	for unit in SystemUtil.skill_system.query_combat_units(&"enemy", center_position, range_distance):
 		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and not visited.has(unit.get_instance_id()) and unit.player_group != excluded_team:
 			if unit.global_position.distance_to(center_position) <= range_distance:
 				return unit
 	return null
-
-
-func _process(delta: float) -> void:
-	_tick += delta
 
 
 # 技能伤害
@@ -391,7 +423,7 @@ func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 
 
 # 技能范围伤害（仅返回实际命中且存活的目标，支持不可变伤害快照覆盖）
-func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5, damage_override: float = -1.0) -> Array:
+func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5, damage_override: float = -1.0, element_override: int = -1) -> Array:
 	var affected: Array = []
 	if not is_instance_valid(skill) or not is_instance_valid(source):
 		return affected
@@ -421,6 +453,8 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 			ctx.attack_element_type = source.attack_element_type
 			if skill is Object and skill.get(&"attack_element_type") != null and int(skill.get(&"attack_element_type")) > 0:
 				ctx.attack_element_type = int(skill.get(&"attack_element_type"))
+			if element_override >= 0:
+				ctx.attack_element_type = element_override
 			if skill.skill_meta_res:
 				ctx.can_crit = skill.skill_meta_res.can_crit
 				ctx.can_spell_crit = skill.skill_meta_res.can_spell_crit
@@ -431,3 +465,10 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 			if unit.take_skill_damage(ctx):
 				affected.append(unit)
 	return affected
+
+
+func reset_session() -> void:
+	_scheduled_attacks.clear()
+	_attack_clock = 0.0
+	attack_serial = 0
+	_tick = 0.0

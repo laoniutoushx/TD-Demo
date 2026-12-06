@@ -106,6 +106,7 @@ func setup(level_node: Node, layer: CanvasLayer) -> void:
 
 	if not SignalBus.player_selected_units.is_connected(_on_units_selected):
 		SignalBus.player_selected_units.connect(_on_units_selected)
+		SignalBus.player_selection_invalidated.connect(_on_units_selected)
 	if not SignalBus.unit_item_added.is_connected(_on_turret_items_or_slots_changed):
 		SignalBus.unit_item_added.connect(_on_turret_items_or_slots_changed)
 	if not SignalBus.unit_item_removed.is_connected(_on_turret_items_or_slots_changed):
@@ -117,6 +118,7 @@ func setup(level_node: Node, layer: CanvasLayer) -> void:
 func _exit_tree() -> void:
 	if SignalBus.player_selected_units.is_connected(_on_units_selected):
 		SignalBus.player_selected_units.disconnect(_on_units_selected)
+		SignalBus.player_selection_invalidated.disconnect(_on_units_selected)
 	if SignalBus.unit_item_added.is_connected(_on_turret_items_or_slots_changed):
 		SignalBus.unit_item_added.disconnect(_on_turret_items_or_slots_changed)
 	if SignalBus.unit_item_removed.is_connected(_on_turret_items_or_slots_changed):
@@ -209,9 +211,23 @@ func refresh_info_label() -> void:
 		spell_part = " 法暴:%.0f%%(×%.1f)" % [sc_c, sc_m]
 		if m_pen > 0.0:
 			spell_part += " 法穿:%.0f%%" % m_pen
-	info_label.text = "%s (%d★) | 攻:%s 速:%.2f/s 射程:%.0f 暴:%.0f%%(×%.1f)%s | 槽位:%d/%d(上限%d)\n力:%.0f 敏:%.0f 灵:%.0f 骨:%.0f | 升星:%d金" % [
-		t_name, star, atk_str, aspd, rng, crit_c, crit_m, spell_part, _selected_turret.item_map.size(), unlocked, max_slots,
-		rt.strength, rt.agility, rt.spirit, rt.constitution, up_cost
+	var is_hero_tower: bool = _selected_turret.get(&"can_level_up") != false and (rt == null or rt.can_level_up) and (_selected_turret.clazz == null or _selected_turret.clazz.get(&"can_level_up") != false)
+	var wood_cost: int = TowerEvolutionServiceScript.get_star_up_wood_cost(_selected_turret)
+	var cost_txt := "普通塔·不可升级"
+	if is_hero_tower:
+		if up_cost <= 0:
+			cost_txt = "升星:已满星"
+		elif wood_cost > 0:
+			cost_txt = "升星:%d金+%d木" % [up_cost, wood_cost]
+		else:
+			cost_txt = "升星:%d金" % up_cost
+	if is_instance_valid(evolution_bar) and evolution_bar.get_child_count() > 0:
+		var star_btn := evolution_bar.get_child(0) as Button
+		if is_instance_valid(star_btn):
+			star_btn.disabled = (not is_hero_tower) or up_cost <= 0
+	info_label.text = "%s (%d★ Lv.%d) | 攻:%s 速:%.2f/s 射程:%.0f 暴:%.0f%%(×%.1f)%s | 槽位:%d/%d(上限%d)\n力:%.0f 敏:%.0f 灵:%.0f 骨:%.0f | %s" % [
+		t_name, star, (int(rt.unit_level) if rt != null else 1), atk_str, aspd, rng, crit_c, crit_m, spell_part, _selected_turret.item_map.size(), unlocked, max_slots,
+		rt.strength, rt.agility, rt.spirit, rt.constitution, cost_txt
 	]
 
 
@@ -226,12 +242,21 @@ func has_valid_selection() -> bool:
 
 
 func trigger_star_up() -> bool:
-	var ok := has_valid_selection() and _selected_turret.request_star_up()
+	if not preload("res://Scripts/utils/BattleInput.gd").world_idle(): return false
+	if not has_valid_selection():
+		return false
+	if not TowerEvolutionServiceScript.can_evolve_star(_selected_turret):
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
+			SOS.main.message_bar.set_message("普通塔不可升级，或该英雄塔已满星")
+		refresh_info_label()
+		return false
+	var ok := _selected_turret.request_star_up()
 	refresh_info_label()
 	return ok
 
 
 func trigger_branch() -> bool:
+	if not preload("res://Scripts/utils/BattleInput.gd").world_idle(): return false
 	if not has_valid_selection():
 		return false
 	var next_elem := (_selected_turret.attack_element_type % 6) + 1
@@ -241,6 +266,7 @@ func trigger_branch() -> bool:
 
 
 func trigger_switch_form() -> bool:
+	if not preload("res://Scripts/utils/BattleInput.gd").world_idle(): return false
 	if not has_valid_selection():
 		return false
 	var form_keys: Array[StringName] = []
@@ -262,6 +288,7 @@ func trigger_switch_form() -> bool:
 
 
 func trigger_sell() -> bool:
+	if not preload("res://Scripts/utils/BattleInput.gd").world_idle(): return false
 	if not has_valid_selection():
 		return false
 	var lvl := _get_level()
@@ -375,7 +402,7 @@ func _ensure_material_picker() -> void:
 	var cancel_btn := Button.new()
 	cancel_btn.text = "取消"
 	cancel_btn.add_theme_font_size_override("font_size", 14)
-	cancel_btn.pressed.connect(func() -> void: material_picker.visible = false)
+	cancel_btn.pressed.connect(_close_material_picker)
 	btns.add_child(cancel_btn)
 
 
@@ -412,7 +439,9 @@ func _refresh_picker_candidates() -> void:
 		if _picker_mode == &"fuse":
 			if not recipe_compatible_with_self:
 				continue
-			if not (c_type in req_types) or c_type == self_type or c_star < min_star:
+			var is_normal_fodder: bool = cand.get(&"can_level_up") == false or (cand.runtime != null and not cand.runtime.can_level_up) or (cand.clazz != null and cand.clazz.get(&"can_level_up") == false)
+			var req_c_star := 1 if is_normal_fodder else min_star
+			if not (c_type in req_types) or c_type == self_type or c_star < req_c_star:
 				continue
 		elif _picker_mode == &"devour":
 			if cand.clazz.get(&"tower_tier") != null and int(cand.clazz.get(&"tower_tier")) != 1:
@@ -434,12 +463,19 @@ func _refresh_picker_candidates() -> void:
 			_picker_ok_btn.disabled = true
 
 
+func _close_material_picker() -> void:
+	if is_instance_valid(material_picker):
+		material_picker.hide()
+		preload("res://Scripts/utils/BattleInput.gd").ui().release(material_picker)
+
+
 func _open_material_picker(mode: StringName) -> bool:
 	var lvl := _get_level()
 	var bctx: Variant = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
 	if not has_valid_selection() or bctx == null:
 		return false
 	_ensure_material_picker()
+	if not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(material_picker, &"panel", _close_material_picker): return false
 	_picker_mode = mode
 	_picker_recipe.visible = mode == &"fuse"
 	if mode == &"fuse" and _selected_turret.clazz != null and _picker_recipe.item_count > 0:
@@ -460,7 +496,10 @@ func _open_material_picker(mode: StringName) -> bool:
 
 
 func confirm_material_picker(candidate_idx: int = -1, recipe_id: StringName = &"") -> bool:
+	if not preload("res://Scripts/utils/BattleInput.gd").ui().owns(material_picker, &"panel"):
+		return false
 	if not has_valid_selection():
+		_close_material_picker()
 		return false
 	var r_id := recipe_id
 	if _picker_mode == &"fuse" and r_id != &"" and is_instance_valid(_picker_recipe):
@@ -478,6 +517,10 @@ func confirm_material_picker(candidate_idx: int = -1, recipe_id: StringName = &"
 	if idx < 0 or idx >= _picker_candidates.size():
 		return false
 	var mat_turret := _picker_candidates[idx]
+	if not PlayerController.is_live_selection_unit(mat_turret):
+		_refresh_picker_candidates()
+		SOS.main.message_bar.set_message("该素材单位已离场，请重新选择")
+		return false
 	var ok := false
 	if _picker_mode == &"devour":
 		ok = _selected_turret.request_devour(mat_turret)
@@ -485,8 +528,7 @@ func confirm_material_picker(candidate_idx: int = -1, recipe_id: StringName = &"
 		if r_id == &"" and is_instance_valid(_picker_recipe):
 			r_id = _picker_recipe.get_item_metadata(_picker_recipe.selected)
 		ok = _selected_turret.request_fuse(mat_turret, r_id)
-	if is_instance_valid(material_picker):
-		material_picker.visible = false
+	_close_material_picker()
 	refresh_info_label()
 	return ok
 
@@ -515,7 +557,13 @@ func _setup_challenge_menu(level: Level, layer: CanvasLayer, forge_button: Butto
 		else:
 			level.wave_manager.start_trial(id == 3)
 	)
+	menu.popup_hide.connect(func():
+		var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+		if not ui.suspended:
+			ui.release(menu)
+	)
 	entrance.pressed.connect(func():
+		if not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(menu, &"panel", menu.hide): return
 		menu.clear()
 		for id in 2:
 			var is_wood := id == 1

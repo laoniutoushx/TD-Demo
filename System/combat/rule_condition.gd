@@ -16,6 +16,7 @@ enum Kind {
 	TARGET_HAS_BUFF_GROUP,
 	TARGET_CURSE_COUNT_AT_LEAST,
 	IS_SPELL_CRITICAL,
+	TARGET_IS_SLOWED,
 }
 
 @export var kind: Kind = Kind.TARGET_HAS_TAG
@@ -29,6 +30,8 @@ func evaluate(payload: CombatEventPayload, _owner: Object = null) -> bool:
 	if payload == null:
 		return false
 	match kind:
+		Kind.TARGET_IS_SLOWED:
+			return is_instance_valid(payload.target) and float(payload.target.move_speed) < float(payload.target.base_move_speed)
 		Kind.TARGET_HAS_TAG:
 			if not is_instance_valid(payload.target):
 				return false

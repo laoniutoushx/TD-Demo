@@ -9,6 +9,7 @@ enum Mode {
 @export var mode: Mode = Mode.PULL_TO_CENTER
 @export var distance_m: float = 2.0
 @export var boss_immune: bool = true
+@export var boss_distance_scale := 1.0
 @export var aoe_radius: float = 0.0
 
 
@@ -56,7 +57,9 @@ class _PathPullRuntime extends EffectRuntime:
 		var current_dist: float = float(mover.progress)
 		var new_dist: float = current_dist
 		if _def.mode == Mode.PUSH_BACK:
-			new_dist = maxf(0.0, current_dist - _def.distance_m)
+			var clazz: Variant = target.get(&"clazz")
+			var scale := _def.boss_distance_scale if clazz != null and clazz.get(&"is_boss") == true else 1.0
+			new_dist = maxf(0.0, current_dist - _def.distance_m * scale)
 		else:
 			var center_dist: float = current_dist
 			if ctx.source_snapshot.has("pull_center_progress"):

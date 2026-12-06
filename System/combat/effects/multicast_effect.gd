@@ -1,6 +1,8 @@
 class_name MulticastEffect
 extends EffectDefinition
 
+const CombatRng = preload("res://System/combat/combat_rng.gd")
+
 @export var threshold_4x: float = 0.15
 @export var threshold_3x: float = 0.30
 @export var threshold_2x: float = 0.75
@@ -45,7 +47,7 @@ class _MulticastRuntime extends EffectRuntime:
 	func _roll_total_casts(source: Object) -> int:
 		if source.has_meta(&"_multicast_force_count"):
 			return clampi(int(source.get_meta(&"_multicast_force_count")), 1, 4)
-		var r := randf()
+		var r := CombatRng.next_float()
 		if r < _def.threshold_4x:
 			return 4
 		if r < _def.threshold_3x:

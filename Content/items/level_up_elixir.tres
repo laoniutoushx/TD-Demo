@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+code = "level_up_elixir"
+title = "破境经验丹"
+desc = "消耗品：左键使用后，立即提升可升级防御塔 +2 级（按成长率增加白字四维），不可升级塔无法使用。"
+icon_path = "res://Asserts/Images/icon/skill/starfall.png"
+nature = 1
+release_type = 2
+rarity_tier = 2
+consumable_level_up_amount = 2

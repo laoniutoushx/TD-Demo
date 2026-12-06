@@ -1,51 +1,65 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_1wsqh"]
-[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_1wsqh"]
-[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_ej657"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_jtruj"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/chain_frost.tres" id="4_1wsqh"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_mana_break_def.tres" id="50_num"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_mana_break.tres" id="51_num"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/distant_strike.tres" id="52_num"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_itm"]
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_cls"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skl"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thunder_chain.tres" id="10_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/forked_lightning.tres" id="11_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/thundergods_wrath.tres" id="12_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_mana_break.tres" id="13_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_mana_break_def.tres" id="14_orb"]
 
 [resource]
-script = ExtResource("3_ej657")
+script = ExtResource("3_cls")
+tower_tier = 0
+max_instance_count = 0
+unlocked_by_default = true
 stage_names = Array[String](["凡器·引雷石", "灵宝·九霄雷塔", "仙器·天劫雷宫", "神器·紫霄神雷塔"])
-can_branch_element_at_star2 = true
-growth_rate_ranges = {
-"agi": Vector2(1.4, 2),
-"con": Vector2(1, 1.4),
-"spi": Vector2(2.2, 3),
-"str": Vector2(1, 1.5)
-}
-attack_orb = ExtResource("50_num")
+initial_item_slots = 1
+max_item_slots = 3
+slot_unlock_stars = Array[int]([2, 3])
+attack_damage_category = 1
+shell_damage_multiplier = 1.0
+attack_orb = ExtResource("14_orb")
 clz_name = "jiu_xiao_thunder"
-model_path = ExtResource("2_1wsqh")
-title = "九霄引雷塔"
+can_level_up = true
+max_unit_level = 25
+model_path = ExtResource("2_mdl")
+title = "九霄引雷尊"
 icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
 attack_element_type = 6
-money_cost = 90.0
+money_cost = 100.0
 max_health = 300.0
-max_mana = 150.0
+max_mana = 180.0
 turn_speed = 10.0
-attack_speed = 0.87
+attack_speed = 0.85
 attack_range = 15.0
+attack_num = 1
 bounce_times = 4
-attack_value = 42.0
-attack_value_min = 34.0
-attack_value_max = 50.0
-spell_crit_chance = 0.14
+splash_radius = 0.0
+attack_value = 44.0
+attack_value_min = 37.4
+attack_value_max = 50.6
+crit_chance = 0.14
+crit_multiplier = 1.75
+spell_crit_chance = 0.12
 spell_crit_multiplier = 1.75
 strength_range = Vector2(6, 10)
-agility_range = Vector2(9, 14)
-spirit_range = Vector2(12, 17)
+agility_range = Vector2(10, 14)
+spirit_range = Vector2(13, 17)
 constitution_range = Vector2(5, 9)
-mana_recove_rate_factor = 12.0
+growth_rate_ranges = {
+"agi": Vector2(1.5, 2.1),
+"con": Vector2(1.0, 1.4),
+"spi": Vector2(2.2, 3.0),
+"str": Vector2(1.2, 1.6)
+}
+mana_recove_rate_factor = 14.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("3_jtruj")]([ExtResource("4_1wsqh"), ExtResource("51_num"), ExtResource("52_num")])
+skill_metas = Array[ExtResource("4_skl")]([ExtResource("10_sk"), ExtResource("11_sk"), ExtResource("12_sk"), ExtResource("13_sk")])

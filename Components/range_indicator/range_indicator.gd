@@ -29,6 +29,7 @@ func _ready() -> void:
 	_ensure_shared_resources()
 	hide()
 	SignalBus.player_selected_units.connect(_on_player_selected_units)
+	SignalBus.player_selection_invalidated.connect(_on_player_selected_units.bind(Vector3.ZERO, PlayerController.PLAYER_STATUS.DEFAULT))
 
 
 func _ensure_shared_resources() -> void:

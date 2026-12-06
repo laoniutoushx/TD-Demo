@@ -1,52 +1,63 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_iqn7o"]
-[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Cannon_1.tscn" id="2_iqn7o"]
-[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_xycmx"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_vrqjh"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/war_stomp.tres" id="5_qq4db"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/blade_storm.tres" id="6_4t6ha"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/rage_power.tres" id="6_wx8uf"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/omnislash.tres" id="7_omni"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_itm"]
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Cannon_1.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_cls"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skl"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/blade_storm.tres" id="10_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/omnislash.tres" id="11_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/cleave_attack.tres" id="12_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/war_stomp.tres" id="13_sk"]
 
 [resource]
-script = ExtResource("3_xycmx")
-shell_damage_multiplier = 2.2
+script = ExtResource("3_cls")
+tower_tier = 0
+max_instance_count = 0
 unlocked_by_default = false
-stage_names = Array[String](["步卒·先锋营", "铁骑·破阵将", "破城·神机营", "神将·天兵点将台"])
-can_branch_element_at_star2 = true
-splash_radius = 2.2
-crit_chance = 0.18
-crit_multiplier = 2.0
-growth_rate_ranges = {
-"agi": Vector2(1.8, 2.6),
-"con": Vector2(1.8, 2.4),
-"spi": Vector2(1, 1.4),
-"str": Vector2(2.4, 3.2)
-}
+stage_names = Array[String](["凡器·步卒营", "灵宝·铁骑营", "仙器·破城神将台", "神器·天威无双将"])
+initial_item_slots = 1
+max_item_slots = 3
+slot_unlock_stars = Array[int]([2, 3])
+attack_damage_category = 0
+shell_damage_multiplier = 2.2
 clz_name = "shen_jiang_general"
-model_path = ExtResource("2_iqn7o")
-title = "神将点兵台"
+can_level_up = true
+max_unit_level = 25
+model_path = ExtResource("2_mdl")
+title = "神将点兵圣"
 icon_path = "res://Asserts/Images/icon/turret/bomber_cr.png"
 attack_element_type = 5
-money_cost = 120.0
+money_cost = 125.0
 max_health = 300.0
-max_mana = 150.0
+max_mana = 180.0
 turn_speed = 10.0
-attack_speed = 0.8
+attack_speed = 0.76
 attack_range = 16.0
-attack_value = 62.0
-attack_value_min = 52.0
-attack_value_max = 72.0
-strength_range = Vector2(14, 20)
-agility_range = Vector2(10, 15)
+attack_num = 1
+bounce_times = 0
+splash_radius = 2.4
+attack_value = 82.0
+attack_value_min = 69.7
+attack_value_max = 94.3
+crit_chance = 0.2
+crit_multiplier = 2.15
+spell_crit_chance = 0.12
+spell_crit_multiplier = 1.75
+strength_range = Vector2(15, 21)
+agility_range = Vector2(10, 14)
 spirit_range = Vector2(5, 9)
-constitution_range = Vector2(11, 16)
-mana_recove_rate_factor = 12.0
+constitution_range = Vector2(12, 18)
+growth_rate_ranges = {
+"agi": Vector2(1.7, 2.3),
+"con": Vector2(2.0, 2.8),
+"spi": Vector2(0.9, 1.3),
+"str": Vector2(2.9, 3.9)
+}
+mana_recove_rate_factor = 14.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("4_vrqjh")]([ExtResource("5_qq4db"), ExtResource("6_wx8uf"), ExtResource("6_4t6ha"), ExtResource("7_omni")])
+skill_metas = Array[ExtResource("4_skl")]([ExtResource("10_sk"), ExtResource("11_sk"), ExtResource("12_sk"), ExtResource("13_sk")])

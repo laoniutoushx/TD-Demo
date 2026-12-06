@@ -85,6 +85,7 @@ func _run() -> void:
 	_enemy_res = _lvl.wave_manager.wave_resources[0].enemy_spawner_resource[0].enemy_resource
 
 	# Close opening draft and freeze preplaced units so arena stays clean
+	_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	if not _bctx.draft.current_offer.is_empty():
 		_bctx.draft.apply_card(_bctx.draft.current_offer[0], _bctx, _lvl.builder, _lvl.builder)
 	_lvl.draft_overlay.close_draft()
@@ -597,7 +598,7 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 			target_unit.refresh_selection_bounds()
 		await physics_frame
 		var tgt_pt: Vector2 = _cam.unproject_position(_rts_picker_cls.get_unit_world_aabb(target_unit).get_center())
-		assert(_battle_input_cls.pointer_available(root, tgt_pt))
+		assert(_battle_input_cls.pointer_available(root, tgt_pt, sk))
 		_click_screen(tgt_pt)
 		await process_frame
 	elif (int(sk.release_type) & 16) != 0:
@@ -605,7 +606,7 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 		_frame_camera_on(target_pos)
 		await process_frame
 		var gnd_pt: Vector2 = _cam.unproject_position(target_pos)
-		assert(_battle_input_cls.pointer_available(root, gnd_pt))
+		assert(_battle_input_cls.pointer_available(root, gnd_pt, sk))
 		_click_screen(gnd_pt)
 		await process_frame
 

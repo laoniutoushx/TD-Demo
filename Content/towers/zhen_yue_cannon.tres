@@ -1,50 +1,63 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_sdxun"]
-[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Cannon_1.tscn" id="2_sdxun"]
-[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_0i5f4"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_h12j2"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/flame_strike.tres" id="4_sdxun"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/cleave_attack.tres" id="50_num"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/damage/ghost_ship.tres" id="51_num"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_itm"]
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Cannon_1.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_cls"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skl"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/cleave_attack.tres" id="10_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/ghost_ship.tres" id="11_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/damage/flame_strike.tres" id="12_sk"]
 
 [resource]
-script = ExtResource("3_0i5f4")
-shell_damage_multiplier = 1.8
+script = ExtResource("3_cls")
+tower_tier = 0
+max_instance_count = 0
+unlocked_by_default = true
 stage_names = Array[String](["凡器·震山炮", "灵宝·破军重炮", "仙器·镇岳重炮", "神器·盘古开天炮"])
-can_branch_element_at_star2 = true
-splash_radius = 4.5
-crit_chance = 0.1
-crit_multiplier = 1.7
-growth_rate_ranges = {
-"agi": Vector2(0.8, 1.2),
-"con": Vector2(1.8, 2.5),
-"spi": Vector2(0.8, 1.2),
-"str": Vector2(2.4, 3.2)
-}
+initial_item_slots = 1
+max_item_slots = 3
+slot_unlock_stars = Array[int]([2, 3])
+attack_damage_category = 0
+shell_damage_multiplier = 2.4
 clz_name = "zhen_yue_cannon"
-model_path = ExtResource("2_sdxun")
+projectile_arc = 7.5
+can_level_up = true
+max_unit_level = 25
+model_path = ExtResource("2_mdl")
 title = "镇岳破军炮"
 icon_path = "res://Asserts/Images/icon/turret/cannon.png"
 attack_element_type = 5
-money_cost = 80.0
+money_cost = 105.0
 max_health = 300.0
-max_mana = 100.0
+max_mana = 180.0
 turn_speed = 10.0
-attack_speed = 1.61
+attack_speed = 1.5
 attack_range = 18.0
-attack_value = 72.0
-attack_value_min = 58.0
-attack_value_max = 86.0
-strength_range = Vector2(14, 20)
-agility_range = Vector2(4, 7)
-spirit_range = Vector2(3, 6)
-constitution_range = Vector2(11, 16)
-mana_recove_rate_factor = 8.0
+attack_num = 1
+bounce_times = 0
+splash_radius = 4.5
+attack_value = 98.0
+attack_value_min = 83.3
+attack_value_max = 112.7
+crit_chance = 0.14
+crit_multiplier = 1.85
+spell_crit_chance = 0.12
+spell_crit_multiplier = 1.75
+strength_range = Vector2(17, 23)
+agility_range = Vector2(4, 8)
+spirit_range = Vector2(4, 6)
+constitution_range = Vector2(13, 19)
+growth_rate_ranges = {
+"agi": Vector2(1.0, 1.4),
+"con": Vector2(2.2, 3.0),
+"spi": Vector2(0.8, 1.2),
+"str": Vector2(3.1, 4.1)
+}
+mana_recove_rate_factor = 14.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("3_h12j2")]([ExtResource("4_sdxun"), ExtResource("50_num"), ExtResource("51_num")])
+skill_metas = Array[ExtResource("4_skl")]([ExtResource("10_sk"), ExtResource("11_sk"), ExtResource("12_sk")])

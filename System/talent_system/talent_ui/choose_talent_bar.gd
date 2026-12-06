@@ -96,13 +96,14 @@ func _on_animation_player_animation_finished(anim_name:StringName) -> void:
     print("----------------finished anim: " + anim_name)
     if anim_name == 'selected':
         # 关闭天赋选择界面
+        preload("res://Scripts/utils/BattleInput.gd").ui().release(SOS.main.level_controller._cur_scene.ui.talent_choose)
         SOS.main.level_controller._cur_scene.ui.talent_choose.hide()
 
         # 切换玩家状态
         SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DEFAULT
 
         # 隐藏其他 UI（UI & ActionBar）
-        SOS.main.level_controller._cur_scene.action_bar.ui_toggle()
+        SOS.main.level_controller._cur_scene.action_bar.restore_from_aiming()
         # SOS.main.level_controller._cur_scene.ui.ui_toggle()
 
         # 选择状态重置

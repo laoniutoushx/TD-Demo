@@ -97,7 +97,7 @@ func _run() -> void:
 	_check(tower.attack_range > 0.0, "formal tower has positive attack range")
 	await _shoot(first)
 	_check(first.health < 1000.0 and second.health < 1000.0, "real primary and bounce projectiles resolve damage")
-	_check(is_equal_approx((1000.0 - second.health) / (1000.0 - first.health), 0.65), "campaign bounce retains 65% damage")
+	_check(is_equal_approx((1000.0 - second.health) / (1000.0 - first.health), 0.39), "campaign bounce retains 39% damage (0.60 * 0.65)")
 	print("BLESSING_PROJECTILE_DAMAGE primary=", 1000.0 - first.health, " bounce=", 1000.0 - second.health)
 	_check(far.health == 1000.0, "bounce excludes enemies beyond range")
 
@@ -105,9 +105,9 @@ func _run() -> void:
 	var prior_bounce: float = tower.bounce_distance
 	_pick(&"leizhenzi_arc")
 	var attacking_shape = tower.find_child("AttackingScope").get_child(0).shape
-	_check(is_equal_approx(tower.attack_range, prior_range * 1.15), "attack range rises by 15%")
+	_check(is_equal_approx(tower.attack_range, prior_range * 1.02), "attack range rises by global 2% clamp")
 	_check(is_equal_approx(attacking_shape.radius, tower.attack_range), "effective range also updates the targeting shape")
-	_check(is_equal_approx(tower.bounce_distance, prior_bounce * 1.15), "bounce range rises by 15%")
+	_check(is_equal_approx(tower.bounce_distance, prior_bounce * 1.02), "bounce range rises by global 2% clamp")
 
 	_pick(&"leizhenzi_stun")
 	_hit_event(first, 5)
@@ -133,7 +133,7 @@ func _run() -> void:
 	first.armor_shell_remaining = 1.0
 	_deal_damage(first, 12.0)
 	var stun: Dictionary = buffs.get_group_snapshot(first, &"stun")
-	_check(is_equal_approx(float(stun.get("duration", 0.0)), 1.44), "breaking a slowed target's shell under pressure lengthens control")
+	_check(is_equal_approx(float(stun.get("duration", 0.0)), 1.296), "breaking a slowed target's shell under pressure lengthens control (with 10% hard control resist)")
 	far.armor_shell_remaining = 1.0
 	_deal_damage(far, 12.0)
 	_check(not buffs.has_active_group(far, &"stun"), "shell break alone does not stun an unslowed target")
@@ -182,6 +182,70 @@ func _run() -> void:
 		if tower.runtime.attack_counter > previous_rounds:
 			break
 	_check(tower.runtime.attack_counter > previous_rounds, "tower acquires a live enemy and launches through automatic combat")
+
+	# P0/P1 FiveDeityCatalog regression checks
+	var deity_catalog = load("res://System/combat/five_deity_catalog.gd")
+	var combat_types = load("res://System/combat/combat_types.gd")
+	var meteor_cls = load("res://System/combat/effects/meteor_barrage_effect.gd")
+	var deity_cards: Array = deity_catalog.cards()
+	var card_by_id: Dictionary = {}
+	for dc in deity_cards:
+		card_by_id[dc.card_id] = dc
+
+	# 1. gonggong_chill & chan_gen slow math (positive multiplier, group_id == &"move_slow")
+	var chill_card = card_by_id.get(&"gonggong_chill")
+	var chan_card = card_by_id.get(&"chan_gen")
+	_check(chill_card != null and chan_card != null, "five_deity_catalog provides gonggong_chill and chan_gen")
+	if chill_card != null and chan_card != null:
+		var chill_bundle = battle.draft.build_leveled_bundle(chill_card, 1)
+		var chill_buff = chill_bundle.trigger_rules[0].effects[0].buff_definition
+		_check(chill_buff.group_id == &"move_slow", "gonggong_chill uses move_slow group")
+		_check(chill_buff.modifiers[0].op == combat_types.ModOp.MULTIPLY and is_equal_approx(chill_buff.modifiers[0].value, 0.92), "gonggong_chill Lv.1 multiplier is 0.92")
+		var slow_enemy = _add_enemy(Vector3(12, 0, 0))
+		var base_spd: float = slow_enemy.base_move_speed
+		buffs.acquire(chill_buff, tower, slow_enemy)
+		_check(slow_enemy.move_speed > 0.0 and slow_enemy.move_speed < base_spd, "gonggong_chill slows enemy without zeroing move_speed (got %.3f / %.3f)" % [slow_enemy.move_speed, base_spd])
+		var chan_buff = chan_card.bundle.trigger_rules[0].effects[0].buff_definition
+		_check(chan_buff.group_id == &"move_slow" and chan_buff.modifiers[0].op == combat_types.ModOp.MULTIPLY and is_equal_approx(chan_buff.modifiers[0].value, 0.82), "chan_gen Lv.1 multiplier is 0.82")
+
+	# 2. leizhenzi_crit_arc uses FLAT_ADD
+	var crit_arc = card_by_id.get(&"leizhenzi_crit_arc")
+	_check(crit_arc != null and crit_arc.bundle.stat_modifiers[0].op == combat_types.ModOp.FLAT_ADD, "leizhenzi_crit_arc uses FLAT_ADD")
+	if crit_arc != null:
+		tower.base_crit_chance = 0.0
+		main_scene.buff_system.attribute_service.recalculate(tower, &"crit_chance")
+		var cc_before: float = tower.crit_chance
+		_check(battle.draft.apply_card(crit_arc, battle, null, null, true), "apply leizhenzi_crit_arc")
+		_check(is_equal_approx(tower.crit_chance, cc_before + 0.03), "leizhenzi_crit_arc adds +3% crit_chance even from 0 base")
+
+	# 3. Command skills free cost/desc & sustained 4-wave 天火
+	var cmd_fire = card_by_id.get(&"command_bloodlust_frenzy")
+	var cmd_water = card_by_id.get(&"gonggong_wave_rewind")
+	for cmd_c in [cmd_fire, cmd_water]:
+		_check(cmd_c != null and cmd_c.grant_skill_meta != null, "command card has grant_skill_meta")
+		if cmd_c != null and cmd_c.grant_skill_meta != null:
+			var sm = cmd_c.grant_skill_meta
+			_check(sm.mana_cost < 0.0 and sm.wood_cost < 0.0 and sm.money_cost < 0.0, "%s command skill has no cost" % cmd_c.card_id)
+			_check(sm.desc == cmd_c.desc, "%s command skill copies card desc" % cmd_c.card_id)
+	if cmd_fire != null and cmd_fire.grant_skill_meta != null:
+		var ab = cmd_fire.grant_skill_meta.ability_definition
+		var sustained_arr: Array = ab.phases[0].sustained if (ab != null and not ab.phases.is_empty()) else []
+		var meteor_eff = sustained_arr[0] if not sustained_arr.is_empty() else null
+		_check(is_instance_of(meteor_eff, meteor_cls) and int(cmd_fire.grant_skill_meta.wave) == 4 and int(meteor_eff.get(&"attack_element_override")) == 4, "天火 uses 4-wave sustained MeteorBarrageEffect with fire element")
+
+	# 4. deities.card_overrides runtime wiring
+	var balance_cls = load("res://System/combat/balance_profile.gd")
+	balance_cls.scenario_override = {"deities": {"card_overrides": {"zhurong_inferno": {"rank_values": [0.42, 0.52, 0.62]}}}}
+	balance_cls.capture()
+	var ov_cards: Array = deity_catalog.cards()
+	var ov_found: float = 0.0
+	for oc in ov_cards:
+		if oc.card_id == &"zhurong_inferno" and not oc.rank_values.is_empty():
+			ov_found = float(oc.rank_values[0])
+			break
+	balance_cls.scenario_override = {}
+	balance_cls.capture()
+	_check(is_equal_approx(ov_found, 0.42), "deities.card_overrides updates zhurong_inferno rank_values")
 
 	if failures == 0 and DisplayServer.get_name() != "headless":
 		registry.clear_cache()

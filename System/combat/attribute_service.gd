@@ -17,6 +17,7 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"crit_multiplier": &"base_crit_multiplier",
 	&"spell_crit_chance": &"base_spell_crit_chance",
 	&"spell_crit_multiplier": &"base_spell_crit_multiplier",
+	&"hit_chance": &"base_hit_chance",
 	&"evasion_chance": &"base_evasion_chance",
 	&"splash_radius": &"base_splash_radius",
 	&"attack_num": &"base_attack_num",
@@ -36,6 +37,14 @@ const ATTRIBUTE_BASE_MAP: Dictionary = {
 	&"health_recove_rate_factor": &"base_health_recove_rate_factor",
 	&"health_regen_pct": &"base_health_regen_pct",
 	&"mana_recove_rate_factor": &"base_mana_recove_rate_factor",
+	&"strength": &"base_strength",
+	&"agility": &"base_agility",
+	&"spirit": &"base_spirit",
+	&"constitution": &"base_constitution",
+	&"element_power": &"base_element_power",
+	&"exp_gain_mult": &"base_exp_gain_mult",
+	&"cast_range_bonus": &"base_cast_range_bonus",
+	&"cast_range_scale": &"base_cast_range_scale",
 }
 
 const ATTRIBUTE_CLAMP_MAP: Dictionary = {
@@ -52,6 +61,7 @@ const ATTRIBUTE_CLAMP_MAP: Dictionary = {
 	&"crit_multiplier": Vector2(1.0, 10.0),
 	&"spell_crit_chance": Vector2(0.0, 1.0),
 	&"spell_crit_multiplier": Vector2(1.0, 10.0),
+	&"hit_chance": Vector2(0.0, 2.0),
 	&"evasion_chance": Vector2(0.0, 0.85),
 	&"splash_radius": Vector2(0.0, 12.0),
 	&"attack_num": Vector2(1.0, 8.0),
@@ -70,6 +80,14 @@ const ATTRIBUTE_CLAMP_MAP: Dictionary = {
 	&"health_recove_rate_factor": Vector2(0.0, 100000.0),
 	&"health_regen_pct": Vector2(0.0, 0.25),
 	&"mana_recove_rate_factor": Vector2(0.0, 10000.0),
+	&"strength": Vector2(0.0, 9999.0),
+	&"agility": Vector2(0.0, 9999.0),
+	&"spirit": Vector2(0.0, 9999.0),
+	&"constitution": Vector2(0.0, 9999.0),
+	&"element_power": Vector2(-0.5, 3.0),
+	&"exp_gain_mult": Vector2(0.0, 5.0),
+	&"cast_range_bonus": Vector2(-10.0, 30.0),
+	&"cast_range_scale": Vector2(0.25, 3.0),
 }
 
 const INT_ATTRIBUTES: Dictionary = {
@@ -78,11 +96,28 @@ const INT_ATTRIBUTES: Dictionary = {
 	&"bounce_times": true,
 }
 
+const BASE_GROUP_IDS: Dictionary = {
+	&"unit_four_stats": true,
+	&"unit_star_tier": true,
+	&"star3_evolve": true,
+	&"tower_fusion": true,
+	&"magic_form": true,
+	&"unit_devour_bonus": true,
+}
+
+const FOUR_STAT_ATTRS: Dictionary = {
+	&"strength": true,
+	&"agility": true,
+	&"spirit": true,
+	&"constitution": true,
+}
+
 var _next_id: int = 1
 var _generations: Dictionary = {} # lease_id -> generation
 var _entries: Dictionary = {}     # lease_id -> Dictionary
 var _target_leases: Dictionary = {} # target_id -> Dictionary(lease_id -> true)
 var _targets: Dictionary = {}     # target_id -> WeakRef
+var _syncing_four_stats: Dictionary = {}
 
 
 func acquire_modifier(
@@ -91,7 +126,8 @@ func acquire_modifier(
 	op: CombatTypes.ModOp,
 	value: float,
 	group_id: StringName = &"",
-	stacking: CombatTypes.StackingPolicy = CombatTypes.StackingPolicy.INDEPENDENT
+	stacking: CombatTypes.StackingPolicy = CombatTypes.StackingPolicy.INDEPENDENT,
+	affects_base: bool = false
 ) -> CombatTypes.Lease:
 	if not is_instance_valid(target):
 		return CombatTypes.Lease.invalid(&"attribute")
@@ -111,6 +147,7 @@ func acquire_modifier(
 		"value": value,
 		"group_id": group_id,
 		"stacking": stacking,
+		"affects_base": affects_base or BASE_GROUP_IDS.has(group_id),
 		"generation": gen,
 	}
 	if not _target_leases.has(target_id):
@@ -184,31 +221,145 @@ func recalculate_all(target: Object) -> void:
 			recalculate(target, attr)
 
 
+func _compute_attribute_layers(target: Object, attribute: StringName) -> Dictionary:
+	var target_id: int = target.get_instance_id()
+	var raw_base: float = _read_base_attribute(target, attribute)
+	var active_mods: Array[Dictionary] = _collect_active_modifiers(target_id, attribute)
+
+	var base_flat: float = 0.0
+	var base_percent: float = 0.0
+	var base_mult: float = 1.0
+	var bonus_flat: float = 0.0
+	var bonus_percent: float = 0.0
+	var bonus_mult: float = 1.0
+	var item_cap := float(preload("res://System/combat/balance_profile.gd").section("equipment").get("affix_caps", {}).get(String(attribute), INF))
+	var item_flat := 0.0
+	var item_percent := 0.0
+	for mod in active_mods:
+		var op: int = int(mod["op"])
+		var val: float = float(mod["value"])
+		var is_base: bool = bool(mod.get("affects_base", false))
+		if not is_base and mod["group_id"] == &"item_affix" and is_finite(item_cap):
+			if op == CombatTypes.ModOp.FLAT_ADD:
+				item_flat += val
+				continue
+			if op == CombatTypes.ModOp.PERCENT_ADD:
+				item_percent += val
+				continue
+		if is_base:
+			match op:
+				CombatTypes.ModOp.FLAT_ADD:
+					base_flat += val
+				CombatTypes.ModOp.PERCENT_ADD:
+					base_percent += val
+				CombatTypes.ModOp.MULTIPLY:
+					base_mult *= val
+		else:
+			match op:
+				CombatTypes.ModOp.FLAT_ADD:
+					bonus_flat += val
+				CombatTypes.ModOp.PERCENT_ADD:
+					bonus_percent += val
+				CombatTypes.ModOp.MULTIPLY:
+					bonus_mult *= val
+
+	bonus_flat += minf(item_flat, item_cap)
+	bonus_percent += minf(item_percent, item_cap)
+
+	var white_raw: float = (raw_base + base_flat) * (1.0 + base_percent) * base_mult
+	var percent_bonus: float = white_raw * bonus_percent
+	var effective_raw: float = (white_raw + percent_bonus + bonus_flat) * bonus_mult
+	var bounds: Vector2 = ATTRIBUTE_CLAMP_MAP.get(attribute, Vector2(0.0, INF))
+	var white: float = clampf(white_raw, bounds.x, bounds.y)
+	var effective: float = clampf(effective_raw, bounds.x, bounds.y)
+	if INT_ATTRIBUTES.has(attribute):
+		white = float(int(roundf(white)))
+		effective = float(int(roundf(effective)))
+	var bonus: float = effective - white
+	return {
+		"raw_base": raw_base,
+		"white_raw": white_raw,
+		"white": white,
+		"bonus": bonus,
+		"effective": effective,
+		"base_flat": base_flat,
+		"base_percent": base_percent,
+		"base_mult": base_mult,
+		"bonus_flat": bonus_flat,
+		"bonus_percent": bonus_percent,
+		"bonus_mult": bonus_mult,
+		"bounds": bounds,
+	}
+
+
+func get_attribute_breakdown(target: Object, attribute: StringName) -> Dictionary:
+	if not is_instance_valid(target) or not ATTRIBUTE_BASE_MAP.has(attribute):
+		return {"raw_base": 0.0, "white": 0.0, "bonus": 0.0, "effective": 0.0}
+	if not _has_active_attribute_modifier(target.get_instance_id(), attribute):
+		var cur_v: Variant = target.get(attribute)
+		var cur := float(cur_v) if cur_v != null else 0.0
+		return {"raw_base": cur, "white": cur, "bonus": 0.0, "effective": cur}
+	var layers := _compute_attribute_layers(target, attribute)
+	return {
+		"raw_base": float(layers["raw_base"]),
+		"white": float(layers["white"]),
+		"bonus": float(layers["bonus"]),
+		"effective": float(layers["effective"]),
+	}
+
+
+func get_attack_damage_breakdown(target: Object) -> Dictionary:
+	if not is_instance_valid(target):
+		return {"white_min": 0.0, "white_max": 0.0, "white": 0.0, "eff_min": 0.0, "eff_max": 0.0, "effective": 0.0, "bonus": 0.0}
+	if not _has_active_attribute_modifier(target.get_instance_id(), &"attack_value"):
+		var bounds: Vector2 = target.call(&"get_attack_damage_bounds") if target.has_method(&"get_attack_damage_bounds") else Vector2(float(target.get(&"attack_value")), float(target.get(&"attack_value")))
+		var atk_v := float(target.get(&"attack_value")) if target.get(&"attack_value") != null else 0.0
+		return {"white_min": bounds.x, "white_max": bounds.y, "white": atk_v, "eff_min": bounds.x, "eff_max": bounds.y, "effective": atk_v, "bonus": 0.0}
+	var layers := _compute_attribute_layers(target, &"attack_value")
+	var raw_base := float(layers["raw_base"])
+	var b_min_v: Variant = target.get(&"base_attack_value_min")
+	var b_max_v: Variant = target.get(&"base_attack_value_max")
+	var b_min := float(b_min_v) if b_min_v != null else 0.0
+	var b_max := float(b_max_v) if b_max_v != null else 0.0
+	if b_max <= 0.0 and raw_base > 0.0:
+		var spr_v: Variant = target.get(&"attack_spread_ratio")
+		var spr := clampf(float(spr_v) if spr_v != null else 0.15, 0.0, 0.5)
+		b_min = raw_base * (1.0 - spr)
+		b_max = raw_base * (1.0 + spr)
+	var clamp_b: Vector2 = layers["bounds"]
+	var bf := float(layers["base_flat"])
+	var bp := float(layers["base_percent"])
+	var bm := float(layers["base_mult"])
+	var gf := float(layers["bonus_flat"])
+	var gp := float(layers["bonus_percent"])
+	var gm := float(layers["bonus_mult"])
+	var w_min_raw := (b_min + bf) * (1.0 + bp) * bm
+	var w_max_raw := (b_max + bf) * (1.0 + bp) * bm
+	var w_min := clampf(w_min_raw, clamp_b.x, clamp_b.y)
+	var w_max := maxf(w_min, clampf(w_max_raw, clamp_b.x, clamp_b.y))
+	var e_min := clampf((w_min_raw + w_min_raw * gp + gf) * gm, clamp_b.x, clamp_b.y)
+	var e_max := maxf(e_min, clampf((w_max_raw + w_max_raw * gp + gf) * gm, clamp_b.x, clamp_b.y))
+	var white_v := float(layers["white"])
+	var eff_v := float(layers["effective"])
+	return {
+		"white_min": w_min,
+		"white_max": w_max,
+		"white": white_v,
+		"eff_min": e_min,
+		"eff_max": e_max,
+		"effective": eff_v,
+		"bonus": eff_v - white_v,
+	}
+
+
 func recalculate(target: Object, attribute: StringName = &"move_speed") -> float:
 	if not is_instance_valid(target):
 		return 0.0
 	if not ATTRIBUTE_BASE_MAP.has(attribute):
 		return 0.0
 
-	var target_id: int = target.get_instance_id()
-	var base_val: float = _read_base_attribute(target, attribute)
-	var active_mods: Array[Dictionary] = _collect_active_modifiers(target_id, attribute)
-
-	var flat_sum: float = 0.0
-	var percent_sum: float = 0.0
-	var multiply_prod: float = 1.0
-
-	for mod in active_mods:
-		var op: int = int(mod["op"])
-		var val: float = float(mod["value"])
-		match op:
-			CombatTypes.ModOp.FLAT_ADD:
-				flat_sum += val
-			CombatTypes.ModOp.PERCENT_ADD:
-				percent_sum += val
-			CombatTypes.ModOp.MULTIPLY:
-				multiply_prod *= val
-
+	var layers := _compute_attribute_layers(target, attribute)
+	var base_val: float = float(layers["raw_base"])
 	var prev_max_hp := 0.0
 	var prev_hp := -1.0
 	if attribute == &"max_health":
@@ -218,9 +369,7 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			prev_max_hp = float(pm)
 		if ph != null:
 			prev_hp = float(ph)
-	var effective: float = (base_val + flat_sum) * (1.0 + percent_sum) * multiply_prod
-	var bounds: Vector2 = ATTRIBUTE_CLAMP_MAP.get(attribute, Vector2(0.0, INF))
-	effective = clampf(effective, bounds.x, bounds.y)
+	var effective: float = float(layers["effective"])
 	if INT_ATTRIBUTES.has(attribute):
 		var rounded: int = int(roundf(effective))
 		effective = float(rounded)
@@ -239,13 +388,28 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			var spr := clampf(float(spr_v) if spr_v != null else 0.15, 0.0, 0.5)
 			b_min = base_val * (1.0 - spr)
 			b_max = base_val * (1.0 + spr)
-		var eff_min := clampf((b_min + flat_sum) * (1.0 + percent_sum) * multiply_prod, bounds.x, bounds.y)
-		var eff_max := clampf((b_max + flat_sum) * (1.0 + percent_sum) * multiply_prod, bounds.x, bounds.y)
+		var bounds: Vector2 = layers["bounds"]
+		var bf := float(layers["base_flat"])
+		var bp := float(layers["base_percent"])
+		var bm := float(layers["base_mult"])
+		var gf := float(layers["bonus_flat"])
+		var gp := float(layers["bonus_percent"])
+		var gm := float(layers["bonus_mult"])
+		var w_min := (b_min + bf) * (1.0 + bp) * bm
+		var w_max := (b_max + bf) * (1.0 + bp) * bm
+		var eff_min := clampf((w_min + w_min * gp + gf) * gm, bounds.x, bounds.y)
+		var eff_max := clampf((w_max + w_max * gp + gf) * gm, bounds.x, bounds.y)
 		if eff_max < eff_min:
 			eff_max = eff_min
 		target.set(&"attack_value_min", eff_min)
 		target.set(&"attack_value_max", eff_max)
 		target.set(&"_synced_attack_value", effective)
+	if FOUR_STAT_ATTRS.has(attribute):
+		var tid := target.get_instance_id()
+		if not _syncing_four_stats.has(tid) and target.get(&"runtime") != null:
+			_syncing_four_stats[tid] = true
+			target.runtime.sync_attribute_leases(target, self)
+			_syncing_four_stats.erase(tid)
 	attribute_changed.emit(target, attribute, effective, base_val)
 	return effective
 

@@ -37,4 +37,13 @@ class ModifyUnitPoolRuntime extends EffectRuntime:
 		if mana:
 			target.mana = next
 		else:
+			if delta > 0.0:
+				var source := ctx.get_source()
+				if is_instance_valid(source) and source.has_method(&"wood_support_multiplier"):
+					delta *= float(source.call(&"wood_support_multiplier"))
+				elif target.has_method(&"wood_support_multiplier"):
+					delta *= float(target.call(&"wood_support_multiplier"))
+				if target.has_method(&"_burn_healing_multiplier"):
+					delta *= float(target.call(&"_burn_healing_multiplier"))
+				next = clampf(current + delta, 0.0, maximum)
 			target.health = next

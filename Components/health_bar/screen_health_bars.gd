@@ -112,6 +112,7 @@ func _ready() -> void:
 	add_to_group("screen_health_bars")
 
 	SignalBus.player_selected_units.connect(_on_selection)
+	SignalBus.player_selection_invalidated.connect(_on_selection.bind(Vector3.ZERO, PlayerController.PLAYER_STATUS.DEFAULT))
 	SignalBus.unit_level_up.connect(_on_signalbus_unit_level_up)
 	SignalBus.unit_take_damage.connect(_on_unit_take_damage)
 	get_tree().node_added.connect(_on_tree_node_added)
@@ -204,13 +205,13 @@ func _collect_and_hide_legacy_bars(unit: BaseUnit) -> Array:
 	return refs
 
 
+var _dirty_snapshots: Dictionary = {}
+
+
 func _on_unit_hud_state_changed(unit: BaseUnit, id: int) -> void:
 	if not states.has(id) or not is_instance_valid(unit):
 		return
-	var state: UnitHudState = states[id]
-	state.sync_snapshot(unit)
-	state.reconcile(_ally_group, selected_ids.size())
-	queue_redraw()
+	_dirty_snapshots[id] = true
 
 
 func _on_unit_level_changed(_unit: BaseUnit, new_level: int, id: int) -> void:
@@ -239,6 +240,7 @@ func _on_unit_removed(_arg = null, _arg2 = null, id: int = -1) -> void:
 	var resolved_id: int = id if id >= 0 else (_arg2 if _arg2 is int else -1)
 	if resolved_id >= 0 and states.has(resolved_id):
 		states.erase(resolved_id)
+		_dirty_snapshots.erase(resolved_id)
 		queue_redraw()
 
 
@@ -251,9 +253,7 @@ func _on_unit_take_damage(target_id: int, target: BaseUnit, damage: float) -> vo
 		return
 	var state: UnitHudState = states[target_id]
 	state.has_taken_damage = true
-	state.sync_snapshot(target)
-	state.reconcile(_ally_group, selected_ids.size())
-	queue_redraw()
+	_dirty_snapshots[target_id] = true
 
 
 func _on_selection(selected: Dictionary, _point: Vector3, _player: int) -> void:
@@ -298,7 +298,11 @@ func _process(delta: float) -> void:
 		var unit: BaseUnit = state.unit_ref.get_ref()
 		if not is_instance_valid(unit) or not unit.is_alive() or not unit.is_inside_tree():
 			states.erase(id)
+			_dirty_snapshots.erase(id)
 			continue
+		if _dirty_snapshots.erase(id):
+			state.sync_snapshot(unit)
+			state.reconcile(_ally_group, selected_ids.size())
 		for legacy_ref in state.legacy_nodes:
 			var legacy = legacy_ref.get_ref()
 			if is_instance_valid(legacy) and legacy.visible:

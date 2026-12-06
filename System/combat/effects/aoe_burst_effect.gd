@@ -2,6 +2,7 @@ extends EffectDefinition
 
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 
+@export var exclude_bosses := false
 @export var radius: float = 3.5
 @export var damage_multiplier: float = 0.45
 @export var flat_bonus: float = 0.0
@@ -59,7 +60,7 @@ class _AoeBurstRuntime extends EffectRuntime:
 			return
 		var targets: Array = []
 		var loop := Engine.get_main_loop()
-		var rad := float(_def.get(&"radius"))
+		var rad := float(_def.get(&"radius")) * float(ctx.source_snapshot.get("element_area_multiplier", 1.0))
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else null
 		if loop is SceneTree and origin != Vector3.ZERO:
 			for e in (loop as SceneTree).get_nodes_in_group("enemy"):
@@ -103,6 +104,8 @@ class _AoeBurstRuntime extends EffectRuntime:
 			targets = selector.select(source, targets)
 		for e in targets:
 			if not is_instance_valid(e):
+				continue
+			if _def.get(&"exclude_bosses") and e.clazz != null and e.clazz.get(&"is_boss") == true:
 				continue
 			var per_target_dmg := dmg_val
 			if max_hp_r > 0.0 and e.get(&"max_health") != null:

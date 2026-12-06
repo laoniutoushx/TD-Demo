@@ -62,12 +62,53 @@ func _run() -> void:
 	assert(main_tower.runtime.star_level == 4)
 	assert(main_tower.runtime.strength > pre_fuse_str + 10.0)
 
+	# 5. Verify Hero vs Normal Tower distinction & 1.26 EXP curve
+	var normal_res = load("res://Unit/turret/TurretResource.gd").new()
+	normal_res.clz_name = "tai_ji_stele"
+	normal_res.tower_tier = 1
+	normal_res.can_level_up = false
+	var normal_tower = load("res://Scripts/base/BaseUnit.gd").new()
+	normal_tower.clazz = normal_res
+	normal_tower.can_level_up = false
+	normal_tower.runtime.can_level_up = false
+	assert(not evo_svc.can_evolve_star(normal_tower))
+	assert(not evo_svc.evolve_star(normal_tower, attr_svc))
+	assert(normal_tower.runtime.star_level == 1)
+	assert(normal_tower.runtime.grant_exp(500.0) == 0 and normal_tower.runtime.unit_level == 1)
+
+	# Hero (2*) + Normal (1*) fusion
+	var hero_cannon_res = load("res://Unit/turret/TurretResource.gd").new()
+	hero_cannon_res.clz_name = "zhen_yue_cannon"
+	hero_cannon_res.can_level_up = true
+	var hero_cannon = load("res://Scripts/base/BaseUnit.gd").new()
+	hero_cannon.clazz = hero_cannon_res
+	hero_cannon.can_level_up = true
+	hero_cannon.runtime.can_level_up = true
+	assert(evo_svc.evolve_star(hero_cannon, attr_svc)) # 2 star
+	assert(evo_svc.get_star_up_cost(hero_cannon) == 680 and evo_svc.get_star_up_wood_cost(hero_cannon) == 2)
+	assert(evo_svc.request_fuse_recipe(hero_cannon, normal_tower, &"guangming_dawn", attr_svc, true))
+	assert(hero_cannon.runtime.star_level == 3 and hero_cannon.can_level_up == true)
+
+	# Verify 1.26 EXP curve (Lv.1 -> Lv.25 ~ 58,935)
+	var exp_sum := 0.0
+	var probe_u = load("res://Scripts/base/BaseUnit.gd").new()
+	for lv in range(1, 25):
+		probe_u.runtime.unit_level = lv
+		exp_sum += probe_u.runtime.get_required_exp_for_next_level()
+	assert(exp_sum > 58000.0 and exp_sum < 60000.0, "Expected ~58,935 EXP for Lv25, got %.1f" % exp_sum)
+	probe_u.free()
+
 	for l in main_tower.runtime._stat_leases:
 		attr_svc.release(l)
 	main_tower.runtime._stat_leases.clear()
+	for l in hero_cannon.runtime._stat_leases:
+		attr_svc.release(l)
+	hero_cannon.runtime._stat_leases.clear()
 	existing_tower.free()
 	main_tower.free()
 	fodder.free()
 	partner.free()
+	hero_cannon.free()
+	normal_tower.free()
 	print("TOWER_EVOLUTION_AND_LIMIT_OK")
 	quit(0)

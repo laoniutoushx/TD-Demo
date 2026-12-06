@@ -2,6 +2,7 @@ extends Node
 class_name EnemySpawner
 
 const BakedPathDataScript = preload("res://System/movement/baked_path_data.gd")
+const CombatRng = preload("res://System/combat/combat_rng.gd")
 const DEFAULT_LANE_HALF_WIDTH := 0.8
 const ROAD_EDGE_CLEARANCE := 0.45
 
@@ -111,7 +112,7 @@ func _compute_lane_offset(spawn_idx: int, total_count: int) -> float:
 		return 0.0
 	# Low-discrepancy golden-ratio sequence spreads consecutive enemies evenly across lanes.
 	var frac := fmod(float(spawn_idx) * 0.61803398875, 1.0)
-	var jitter := randf_range(-0.12, 0.12)
+	var jitter := CombatRng.range_float(-0.12, 0.12)
 	var half_width := lane_half_width(_path)
 	return clampf((frac * 2.0 - 1.0) * half_width + jitter, -half_width, half_width)
 

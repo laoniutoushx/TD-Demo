@@ -202,6 +202,8 @@ static func serialize_item_resource(item_res: Resource) -> Dictionary:
 		"equip_kills": int(item_res.get(&"equip_kills")),
 		"equip_max_level": int(item_res.get(&"equip_max_level")) if item_res.get(&"equip_max_level") != null else 10,
 		"stat_per_level": (stat_lv as Dictionary).duplicate(true) if stat_lv is Dictionary else {},
+		"element_affinity_bonuses": (item_res.get(&"element_affinity_bonuses") as Dictionary).duplicate(true) if item_res.get(&"element_affinity_bonuses") is Dictionary else {},
+		"consumable_level_up_amount": int(item_res.get(&"consumable_level_up_amount")) if item_res.get(&"consumable_level_up_amount") != null else 0,
 		"guaranteed_crit_interval": int(item_res.get(&"guaranteed_crit_interval")) if item_res.get(&"guaranteed_crit_interval") != null else 0,
 		"growth_recipe_id": str(item_res.get(&"code")),
 	}
@@ -212,6 +214,10 @@ static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 	var code_str := str(raw.get("code", ""))
 	if code_str == "healing_potion":
 		return preload("res://Content/items/healing_potion.tres").duplicate() as ItemResource
+	if code_str == "level_up_elixir":
+		return preload("res://Content/items/level_up_elixir.tres").duplicate() as ItemResource
+	if code_str == "enlightenment_tome":
+		return preload("res://Content/items/enlightenment_tome.tres").duplicate() as ItemResource
 	if not code_str.is_empty():
 		var reg = load("res://System/combat/content_registry.gd")
 		var rec: Resource = reg.get_legendary_item_recipe(StringName(code_str)) if reg != null else null
@@ -227,6 +233,9 @@ static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 			var rec_spl: Variant = rec.get(&"stat_per_level")
 			if rec_spl is Dictionary:
 				out.stat_per_level = (rec_spl as Dictionary).duplicate()
+			var rec_eab: Variant = rec.get(&"element_affinity_bonuses")
+			if rec_eab is Dictionary:
+				out.element_affinity_bonuses = (rec_eab as Dictionary).duplicate()
 			out.guaranteed_crit_interval = int(rec.get(&"guaranteed_crit_interval"))
 			var src_mods: Variant = rec.get(&"unique_modifiers")
 			if src_mods is Array:
@@ -251,6 +260,10 @@ static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 		out.is_growth_equip = bool(raw["is_growth_equip"])
 	if raw.has("equip_max_level") and int(raw["equip_max_level"]) > 0:
 		out.equip_max_level = int(raw["equip_max_level"])
+	if raw.get("element_affinity_bonuses") is Dictionary and not (raw["element_affinity_bonuses"] as Dictionary).is_empty():
+		out.element_affinity_bonuses = (raw["element_affinity_bonuses"] as Dictionary).duplicate(true)
+	if raw.has("consumable_level_up_amount"):
+		out.consumable_level_up_amount = int(raw["consumable_level_up_amount"])
 	out.equip_level = clampi(int(raw.get("equip_level", 1)), 1, maxi(1, out.equip_max_level))
 	out.equip_exp = maxf(0.0, float(raw.get("equip_exp", 0.0)))
 	out.equip_kills = maxi(0, int(raw.get("equip_kills", 0)))

@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_tv7qv"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_rm541"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="skill_meta"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/hex_curse_wave.tres" id="skill_0"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/silence_seal.tres" id="skill_1"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/faerie_fire_sunder.tres" id="skill_2"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/slow_power.tres" id="skill_3"]
+
+[resource]
+script = ExtResource("3_rm541")
+shell_damage_multiplier = 1.1
+max_instance_count = 1
+stage_names = Array[String](["凡器·魂坛", "灵宝·幽冥巫塔", "仙器·九幽祭坛", "神器·轮回巫妖塔"])
+can_branch_element_at_star2 = true
+splash_radius = 3.2
+constitution_range = Vector2(9, 14)
+growth_rate_ranges = {
+"agi": Vector2(1.2, 1.7),
+"con": Vector2(1.5, 2.1),
+"spi": Vector2(2.6, 3.5),
+"str": Vector2(0.9, 1.3)
+}
+clz_name = "jingwei_curse"
+model_path = ExtResource("2_tv7qv")
+title = "精卫·咒术"
+icon_path = "res://Asserts/Images/icon/turret/queen.png"
+attack_element_type = 3
+money_cost = 115.0
+max_health = 300.0
+max_mana = 180.0
+turn_speed = 10.0
+attack_speed = 0.95
+attack_range = 16.0
+bounce_times = 2
+attack_value = 50.0
+attack_value_min = 42.0
+attack_value_max = 58.0
+spell_crit_chance = 0.18
+spell_crit_multiplier = 1.9
+strength_range = Vector2(5, 8)
+agility_range = Vector2(7, 11)
+spirit_range = Vector2(16, 22)
+mana_recove_rate_factor = 16.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+skill_metas = Array[ExtResource("skill_meta")]([ExtResource("skill_0"), ExtResource("skill_1"), ExtResource("skill_2"), ExtResource("skill_3")])

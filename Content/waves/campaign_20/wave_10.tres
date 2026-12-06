@@ -11,16 +11,16 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 540.0
+armor_shell = 870.5
 clz_name = "orc_wave_10"
 model_path = ExtResource("3_mdl")
 title = "霜火维京军"
 defense_element_type = 4
 unit_move_type = 1
-armor_amount = 20.0
-magic_resistance = 0.26
+armor_amount = 24.0
+magic_resistance = 0.32
 money_reward = 9
-max_health = 2300.0
+max_health = 3086.4
 move_speed = 4.6
 turn_speed = 8.0
 anim_attack = "attack"
@@ -34,8 +34,8 @@ anim_release = "release"
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_10"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.38
-enemy_amount = 36
+spawn_interval = 0.34
+enemy_amount = 31
 
 [sub_resource type="Resource" id="Resource_spawner_boss"]
 script = ExtResource("1_spw")

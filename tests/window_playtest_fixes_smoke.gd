@@ -55,6 +55,7 @@ func _run() -> void:
 		assert(pr.position.y >= 0.0 and pr.end.y <= draft_vp.y + 1.0)
 
 	# Pick opening blessing -> wait 15 more frames WITHOUT pressing Start Wave -> STILL wave 0, zero enemies!
+	camp_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	assert(not camp_lvl.combat_context.draft.current_offer.is_empty())
 	camp_lvl.draft_overlay._on_pick_card(camp_lvl.combat_context.draft.current_offer[0])
 	for _f in 15:
@@ -79,6 +80,14 @@ func _run() -> void:
 	assert(camp_lvl.evolution_bar.visible == false)
 
 	var money_before_click: int = main.player_controller.money
+	var sbc = camp_lvl.action_bar.skill_bar_comp
+	if not is_instance_valid(xm_skill.slot) and is_instance_valid(sbc) and sbc._skills.size() > sbc.PAGE_SIZE:
+		var page_count := ceili(float(sbc._skills.size()) / float(sbc.PAGE_SIZE))
+		for _p in page_count:
+			if is_instance_valid(xm_skill.slot):
+				break
+			sbc._change_page(1)
+			await process_frame
 	assert(is_instance_valid(xm_skill.slot))
 	xm_skill.slot.slot_clicked.emit(xm_skill.slot)
 	await process_frame

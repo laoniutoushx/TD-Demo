@@ -10,5 +10,6 @@ extends Resource
 @export var equip_max_level: int = 10
 @export var affixes: Dictionary = {}
 @export var stat_per_level: Dictionary = {}
+@export var element_affinity_bonuses: Dictionary = {}
 @export var unique_modifiers: Array[AttributeModifierDef] = []
 @export var modifier_bundle: ModifierBundle = null

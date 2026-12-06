@@ -91,8 +91,17 @@ func _slot_info(_slot: BaseSlot) -> void:
 	else:
 		init_num.visible = false
 
+	var range_parts: PackedStringArray = []
 	if skill.range:
-		damage_range.text = "伤害范围： %s m" % str(skill.range)
+		range_parts.append("伤害范围： %s m" % str(skill.range))
+	if skill.release_distance > 0.0:
+		var eff_rd: float = skill.get_effective_release_distance() if skill.has_method(&"get_effective_release_distance") else skill.release_distance
+		if not is_equal_approx(eff_rd, skill.release_distance):
+			range_parts.append("施法范围： %.1f m (基础 %.1f)" % [eff_rd, skill.release_distance])
+		else:
+			range_parts.append("施法范围： %.1f m" % eff_rd)
+	if not range_parts.is_empty():
+		damage_range.text = " · ".join(range_parts)
 		damage_range.visible = true
 	else:
 		damage_range.visible = false

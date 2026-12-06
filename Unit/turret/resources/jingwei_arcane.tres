@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="TurretResource" format=3]
+
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="4_s2lqy"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="5_cm52g"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="skill_meta"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_arcane_bolt.tres" id="skill_0"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_mana_break.tres" id="skill_1"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/psi_blades.tres" id="skill_2"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/mirror_image.tres" id="skill_3"]
+
+[resource]
+script = ExtResource("5_cm52g")
+shell_damage_multiplier = 1.2
+stage_names = Array[String](["凡器·幻法台", "灵宝·三才法坛", "仙器·混元幻法台", "神器·太初万象坛"])
+can_branch_element_at_star2 = true
+splash_radius = 2.5
+strength_range = Vector2(4, 7)
+growth_rate_ranges = {
+"agi": Vector2(1.5, 2.1),
+"con": Vector2(1.2, 1.6),
+"spi": Vector2(2.5, 3.4),
+"str": Vector2(0.9, 1.3)
+}
+clz_name = "jingwei_arcane"
+model_path = ExtResource("4_s2lqy")
+title = "精卫·奥术"
+icon_path = "res://Asserts/Images/icon/turret/fox_mega.png"
+attack_element_type = 6
+money_cost = 100.0
+max_health = 300.0
+max_mana = 180.0
+turn_speed = 10.0
+attack_speed = 0.83
+attack_range = 16.0
+bounce_times = 2
+attack_value = 44.0
+attack_value_min = 36.0
+attack_value_max = 52.0
+spell_crit_chance = 0.14
+spell_crit_multiplier = 1.75
+agility_range = Vector2(10, 15)
+spirit_range = Vector2(14, 20)
+constitution_range = Vector2(6, 10)
+mana_recove_rate_factor = 16.0
+anim_attack = "attack"
+anim_run = "running"
+anim_walk = "walk"
+anim_idle = "idel"
+anim_death = "destory"
+anim_release = "release"
+skill_metas = Array[ExtResource("skill_meta")]([ExtResource("skill_0"), ExtResource("skill_1"), ExtResource("skill_2"), ExtResource("skill_3")])

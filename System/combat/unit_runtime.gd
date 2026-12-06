@@ -141,6 +141,8 @@ func clear_guaranteed_crit_leases() -> void:
 	_guaranteed_crit_uid = ""
 
 # Unit 4-attribute & level growth (力量 / 敏捷 / 灵性 / 根骨)
+var can_level_up: bool = true
+var max_level: int = 25
 var unit_level := 1
 var unit_exp := 0.0
 var star_level := 1
@@ -154,8 +156,65 @@ var strength := 0.0
 var agility := 0.0
 var spirit := 0.0
 var constitution := 0.0
+var effective_spirit := 0.0
+var effective_constitution := 0.0
 var growth_rates: Dictionary = {"str": 1.0, "agi": 1.0, "spi": 1.0, "con": 1.0}
+var element_affinities: Dictionary = {}
+var _item_element_affinities: Dictionary = {}
 var _stat_leases: Array[CombatTypes.Lease] = []
+
+
+func get_element_affinity(elem: int) -> float:
+	var total := float(element_affinities.get(elem, 0.0))
+	for item_map in _item_element_affinities.values():
+		if item_map is Dictionary:
+			total += float(item_map.get(elem, 0.0))
+	return total
+
+
+func add_element_affinity(elem: int, delta: float, target_unit_element: int = 0) -> void:
+	if is_zero_approx(delta):
+		return
+	if elem >= 1 and elem <= 5:
+		element_affinities[elem] = float(element_affinities.get(elem, 0.0)) + delta
+		return
+	if target_unit_element >= 1 and target_unit_element <= 5:
+		element_affinities[target_unit_element] = float(element_affinities.get(target_unit_element, 0.0)) + delta
+	else:
+		for i in range(1, 6):
+			element_affinities[i] = float(element_affinities.get(i, 0.0)) + delta * 0.5
+
+
+func get_total_growth_rate() -> float:
+	if not can_level_up:
+		return 0.0
+	return float(growth_rates.get("str", 0.0)) + float(growth_rates.get("agi", 0.0)) + float(growth_rates.get("spi", 0.0)) + float(growth_rates.get("con", 0.0))
+
+
+func get_required_exp_for_next_level(base_exp: float = 60.0, exp_growth: float = 1.26) -> float:
+	if not can_level_up or unit_level >= max_level:
+		return 0.0
+	return base_exp * pow(exp_growth, unit_level - 1)
+
+
+func sync_base_four_stats_to_unit(unit: Object) -> void:
+	if not is_instance_valid(unit):
+		return
+	unit.set(&"can_level_up", can_level_up)
+	unit.set(&"max_unit_level", max_level)
+	unit.set(&"unit_growth_factor", get_total_growth_rate())
+	unit.set(&"base_strength", strength)
+	unit.set(&"base_agility", agility)
+	unit.set(&"base_spirit", spirit)
+	unit.set(&"base_constitution", constitution)
+	if float(unit.get(&"strength")) <= 0.0 and strength > 0.0:
+		unit.set(&"strength", strength)
+	if float(unit.get(&"agility")) <= 0.0 and agility > 0.0:
+		unit.set(&"agility", agility)
+	if float(unit.get(&"spirit")) <= 0.0 and spirit > 0.0:
+		unit.set(&"spirit", spirit)
+	if float(unit.get(&"constitution")) <= 0.0 and constitution > 0.0:
+		unit.set(&"constitution", constitution)
 
 
 func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null) -> void:
@@ -164,6 +223,10 @@ func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null)
 	var r: RandomNumberGenerator = rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
 		r.randomize()
+	var can_lvl_v: Variant = clazz.get(&"can_level_up")
+	can_level_up = bool(can_lvl_v) if can_lvl_v != null else true
+	var max_lvl_v: Variant = clazz.get(&"max_unit_level")
+	max_level = maxi(1, int(max_lvl_v)) if max_lvl_v != null else 25
 	var sr: Variant = clazz.get(&"strength_range")
 	var ar: Variant = clazz.get(&"agility_range")
 	var spr: Variant = clazz.get(&"spirit_range")
@@ -176,12 +239,18 @@ func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null)
 		spirit = snappedf(r.randf_range(spr.x, spr.y), 0.1)
 	if cr is Vector2:
 		constitution = snappedf(r.randf_range(cr.x, cr.y), 0.1)
-	var grr: Variant = clazz.get(&"growth_rate_ranges")
-	if grr is Dictionary:
-		for k in ["str", "agi", "spi", "con"]:
-			var v: Variant = grr.get(k)
-			if v is Vector2:
-				growth_rates[k] = snappedf(r.randf_range(v.x, v.y), 0.05)
+	effective_spirit = spirit
+	effective_constitution = constitution
+	if can_level_up:
+		var grr: Variant = clazz.get(&"growth_rate_ranges")
+		if grr is Dictionary:
+			for k in ["str", "agi", "spi", "con"]:
+				var v: Variant = grr.get(k)
+				if v is Vector2:
+					growth_rates[k] = snappedf(r.randf_range(v.x, v.y), 0.05)
+	else:
+		growth_rates = {"str": 0.0, "agi": 0.0, "spi": 0.0, "con": 0.0}
+		unit_exp = 0.0
 	if clazz.get(&"initial_item_slots") != null:
 		base_item_slots = clampi(int(clazz.get(&"initial_item_slots")), 0, 3)
 		var max_v: Variant = clazz.get(&"max_item_slots")
@@ -194,13 +263,16 @@ func roll_initial_attributes(clazz: Resource, rng: RandomNumberGenerator = null)
 		recompute_item_slots()
 
 
-func grant_exp(amount: float, max_level: int = 25, base_exp: float = 60.0, exp_growth: float = 1.20) -> int:
-	if amount <= 0.0 or unit_level >= max_level:
+func grant_exp(amount: float, max_level_cap: int = 25, base_exp: float = 60.0, exp_growth: float = 1.26) -> int:
+	if not can_level_up or amount <= 0.0:
+		return 0
+	var cap := mini(max_level_cap, max_level) if max_level > 0 else max_level_cap
+	if unit_level >= cap:
 		return 0
 	unit_exp += amount
 	var levels_gained := 0
 	var req := base_exp * pow(exp_growth, unit_level - 1)
-	while unit_exp >= req and unit_level < max_level:
+	while unit_exp >= req and unit_level < cap:
 		unit_exp -= req
 		unit_level += 1
 		levels_gained += 1
@@ -210,6 +282,21 @@ func grant_exp(amount: float, max_level: int = 25, base_exp: float = 60.0, exp_g
 		constitution += float(growth_rates.get("con", 1.0))
 		req = base_exp * pow(exp_growth, unit_level - 1)
 	return levels_gained
+
+
+func force_level_up(levels: int, max_level_cap: int = -1) -> int:
+	if not can_level_up or levels <= 0:
+		return 0
+	var cap := mini(max_level_cap, max_level) if max_level_cap > 0 else max_level
+	var gained := 0
+	while gained < levels and unit_level < cap:
+		unit_level += 1
+		gained += 1
+		strength += float(growth_rates.get("str", 1.0))
+		agility += float(growth_rates.get("agi", 1.0))
+		spirit += float(growth_rates.get("spi", 1.0))
+		constitution += float(growth_rates.get("con", 1.0))
+	return gained
 
 
 func apply_star_growth(mult: float = 2.5) -> void:
@@ -259,44 +346,85 @@ func get_max_item_slots() -> int:
 
 
 func get_spirit_skill_mult(per_spi: float = 0.025) -> float:
-	return 1.0 + maxf(0.0, spirit) * per_spi
+	return 1.0 + maxf(0.0, maxf(effective_spirit, spirit)) * per_spi
 
 
 func get_jam_resistance(per_con: float = 0.012) -> float:
-	return minf(0.50, maxf(0.0, constitution) * per_con)
+	return minf(0.50, maxf(0.0, maxf(effective_constitution, constitution)) * per_con)
 
 
 func sync_attribute_leases(unit: Object, attr_svc: AttributeService) -> void:
 	if not is_instance_valid(unit) or attr_svc == null:
 		return
+	sync_base_four_stats_to_unit(unit)
+	var tid := unit.get_instance_id()
+	var was_syncing := attr_svc._syncing_four_stats.has(tid)
+	attr_svc._syncing_four_stats[tid] = true
+	for k in [&"strength", &"agility", &"spirit", &"constitution"]:
+		attr_svc.recalculate(unit, k)
+	if not was_syncing:
+		attr_svc._syncing_four_stats.erase(tid)
+
+	var str_bd: Dictionary = attr_svc.get_attribute_breakdown(unit, &"strength")
+	var agi_bd: Dictionary = attr_svc.get_attribute_breakdown(unit, &"agility")
+	var spi_bd: Dictionary = attr_svc.get_attribute_breakdown(unit, &"spirit")
+	var con_bd: Dictionary = attr_svc.get_attribute_breakdown(unit, &"constitution")
+
+	var str_w := float(str_bd["white"])
+	var str_b := float(str_bd["bonus"])
+	var agi_w := float(agi_bd["white"])
+	var agi_b := float(agi_bd["bonus"])
+	var spi_w := float(spi_bd["white"])
+	var spi_b := float(spi_bd["bonus"])
+	var con_w := float(con_bd["white"])
+	var con_b := float(con_bd["bonus"])
+
+	effective_spirit = float(spi_bd["effective"])
+	effective_constitution = float(con_bd["effective"])
+
 	for l in _stat_leases:
 		if l != null and l.is_valid():
 			attr_svc.release(l)
 	_stat_leases.clear()
-	if strength > 0.0:
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.FLAT_ADD, strength * 1.8, &"unit_four_stats"))
-	if agility > 0.0:
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, agility * 0.015, &"unit_four_stats"))
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, agility * 0.0025, &"unit_four_stats"))
-	if spirit > 0.0:
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, spirit * 0.002, &"unit_four_stats"))
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"mana_recove_rate_factor", CombatTypes.ModOp.FLAT_ADD, spirit * 0.15, &"unit_four_stats"))
-	if constitution > 0.0:
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, constitution * 0.02, &"unit_four_stats"))
+
+	if not is_zero_approx(str_w):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.FLAT_ADD, str_w * 1.8, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+	if not is_zero_approx(str_b):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.FLAT_ADD, str_b * 1.8, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+
+	if not is_zero_approx(agi_w):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, agi_w * 0.015, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, agi_w * 0.0025, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+	if not is_zero_approx(agi_b):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.PERCENT_ADD, agi_b * 0.015, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, agi_b * 0.0025, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+
+	if not is_zero_approx(spi_w):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, spi_w * 0.002, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"mana_recove_rate_factor", CombatTypes.ModOp.FLAT_ADD, spi_w * 0.15, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+	if not is_zero_approx(spi_b):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, spi_b * 0.002, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"mana_recove_rate_factor", CombatTypes.ModOp.FLAT_ADD, spi_b * 0.15, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+
+	if not is_zero_approx(con_w):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, con_w * 0.02, &"unit_four_stats", CombatTypes.StackingPolicy.INDEPENDENT, true))
+	if not is_zero_approx(con_b):
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"shell_damage_mult", CombatTypes.ModOp.FLAT_ADD, con_b * 0.02, &"unit_four_stats_bonus", CombatTypes.StackingPolicy.INDEPENDENT, false))
+
 	if star_level >= 2:
 		var atk_m := 1.32 if star_level == 2 else (1.75 if star_level == 3 else 2.35)
 		var rate_m := 1.10 if star_level == 2 else (1.22 if star_level == 3 else 1.38)
 		var dmg_m := 1.08 if star_level == 2 else (1.18 if star_level == 3 else 1.32)
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.MULTIPLY, atk_m, &"unit_star_tier"))
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.MULTIPLY, rate_m, &"unit_star_tier"))
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.MULTIPLY, dmg_m, &"unit_star_tier"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_value", CombatTypes.ModOp.MULTIPLY, atk_m, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"attack_rate", CombatTypes.ModOp.MULTIPLY, rate_m, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.MULTIPLY, dmg_m, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
 		if star_level >= 4:
-			_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier"))
-			_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier"))
-			_stat_leases.append(attr_svc.acquire_modifier(unit, &"armor_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier"))
-			_stat_leases.append(attr_svc.acquire_modifier(unit, &"magic_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier"))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"spell_crit_chance", CombatTypes.ModOp.FLAT_ADD, 0.06, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"armor_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
+			_stat_leases.append(attr_svc.acquire_modifier(unit, &"magic_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
 	if devour_count > 0:
-		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.FLAT_ADD, 0.08 * float(mini(devour_count, 3)), &"unit_devour_bonus"))
+		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.FLAT_ADD, 0.08 * float(mini(devour_count, 3)), &"unit_devour_bonus", CombatTypes.StackingPolicy.INDEPENDENT, true))
 
 
 func reset_wave_flags() -> void:

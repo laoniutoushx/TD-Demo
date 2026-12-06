@@ -85,3 +85,5 @@ enum ITEM_RELEASE_TYPE{
 @export var unique_modifiers: Array[AttributeModifierDef] = []
 @export var is_enemy_gear: bool = false
 @export var attack_orb: Resource = null
+@export var consumable_level_up_amount: int = 0
+@export var element_affinity_bonuses: Dictionary = {}

@@ -125,6 +125,7 @@ func _center_in_viewport() -> void:
 
 
 func open_stash() -> void:
+	if not is_instance_valid(self) or not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(self, &"panel", close_stash): return
 	refresh()
 	visible = true
 	_center_in_viewport()
@@ -132,6 +133,7 @@ func open_stash() -> void:
 
 
 func close_stash() -> void:
+	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(self)
 	visible = false
 
 

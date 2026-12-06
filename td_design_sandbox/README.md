@@ -62,3 +62,28 @@ python td_design_sandbox/run_sim.py --runs 30 --strategy balanced --export-md td
 1. 先跑 `--strategy no_blessing_baseline`，确认不拿祝福时玩家会在第 8~12 波左右因清怪不足而触发全屏上限失败（验证“必须依赖肉鸽成长”的压迫感）。
 2. 再跑 `--strategy balanced` 与各流派，调整 `config/waves.json` 的血量/刷怪间隔，或 `config/game_rules.json` 的 `max_population`（默认 50），使正常流派胜率落在 **55%~75%** 的健康区间。
 3. 最后微调 `config/bosses.json` 的技能周期与狂暴时间，确保 BOSS 波既紧张又不会无解。
+
+
+## 正式战役平衡实验室
+
+主菜单的「平衡实验室」可编辑正式配置、确认保存和运行实战模拟。保存路径为 Godot 的
+`user://balance_profiles/active.json`，下次开局读取。导出的 JSON 也可用于命令行：
+
+```powershell
+python td_design_sandbox/run_sim.py --official --godot <Godot程序路径> --profile <导出的JSON> --stage 1 --strategy balanced --runs 30 --seed 42 --output report.json
+```
+
+正式模拟塔组：`balanced`、`sniper`、`splash`、`elemental`、`control`、`economy`。
+报告包含每波 P10/P50/P90、观测最小和最大样本的种子、到达率和逐局行动记录。终止时尚在进行的波次保留为 partial，与完整窗口分开统计。
+
+配置基线见 `Content/balance_defaults.json`。塔覆盖按 `clz_name` 填写，例如
+`"jingwei_volley": {"money_cost": 90, "attack_range": 18}`。波次覆盖按战役 ID 和波号嵌套，
+例如 `"stage_01_campaign_20": {"6": {"count_scale": 1.1, "health_scale": 1.08}}`。
+资源奖励可在 economy.wave_overrides 中用波号设置 gold 与 wood。掉落品质权重每波为六项数组，
+顺序为白、绿、蓝、红、紫、橙。自动拾取 costs 与 ranges 按三级填写，第三级范围 -1 表示全图。
+
+
+`--strategy all` 以同一组种子跑六种塔组。`--no-blessings`、`--no-equipment`、`--no-recovery` 单独关闭对应系统，
+便于定位增益来源。可用 `--compare-to baseline.json --export-csv comparison.csv` 比较相同塔组和波次的中位 DPS 与到达率，
+用 `--runs 1 --seed <样本种子>` 单独重跑边界样本。自定义策略写在 `simulation.strategy_overrides`，可设置
+`roster`、`subcells`（建造细分格的三个坐标）、`card_preference`、`manual_pickup`、`recovery_wave` 和 `cast_skills`。

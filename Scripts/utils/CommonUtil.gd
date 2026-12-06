@@ -25,7 +25,7 @@ static func await_get_root_node() -> Node:
 ## @param callback 计时器结束后的回调函数
 static func await_timer(second, callback = func(): pass) -> void:
 	if (second is float or second is int) and second > 0:
-		await Engine.get_main_loop().create_timer(float(second)).timeout
+		await Engine.get_main_loop().create_timer(float(second), true, true).timeout
 	if callback.is_valid():
 		callback.call()
 

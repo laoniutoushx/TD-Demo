@@ -44,6 +44,7 @@ func refresh_turret_status():
 
 		status_label.text = turret_status_enum_type_str		
 
-		var level_comp: LevelComp = CommonUtil.get_component_by_name(owner, "LevelComp")
-		level_label.text = "Lv %d EXP %d" % [level_comp.level, int(level_comp.exp)]
+		var u: BaseUnit = owner as BaseUnit
+		var u_exp: int = int(u.runtime.unit_exp) if u.runtime != null else 0
+		level_label.text = "Lv %d EXP %d" % [u.get_unit_level(), u_exp]
 

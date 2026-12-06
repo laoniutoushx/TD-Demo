@@ -96,6 +96,7 @@ func _run() -> void:
 		_baked_path = load("res://System/movement/baked_path_data.gd").for_path3d(path_node)
 
 	# Close opening draft cleanly and snapshot baseline global_stats
+	_lvl.draft_overlay._cards_box.get_child(0).pressed.emit()
 	if not _bctx.draft.current_offer.is_empty():
 		var first_c = _bctx.draft.current_offer[0]
 		_bctx.draft.apply_card(first_c, _bctx, _lvl.builder, _lvl.builder)
@@ -512,6 +513,12 @@ func _audit_all_12_affixes() -> void:
 			await physics_frame; await physics_frame
 			var e_bn2 := _spawn_enemy(Vector3(16.0, 0.165, 2.0), 1000.0, 18.5)
 			await _drive_real_turret_attacks(tower, e_bn1, 1)
+			tower.set_physics_process(false)
+			for _bf in 60:
+				if _sys_util.barrage_system._flights.is_empty():
+					break
+				await physics_frame
+			tower.set_physics_process(true)
 			await process_frame; await process_frame
 			assert(e_bn2.health < 1000.0, "Affix bounce_times must bounce real projectile to nearby enemy")
 			tower.global_position = pos_bn_save
@@ -1087,6 +1094,7 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 	await _drive_real_turret_attacks(tower, e_elite, 1)
 	assert(not e_elite.is_alive() and _sos.main.player_controller.money - m_b == base_kill_gold + 6, "bounty_cdr real boss kill must pay base(%d)+6, got %d" % [base_kill_gold, _sos.main.player_controller.money - m_b])
 	_despawn_unit(e_elite)
+	_bctx.advance(0.6, _sys_util.skill_system.combat_ticker, _bs)
 	var b_sk = tower.skill_map["silence_seal"]
 	b_sk.cool_down_timer.wait_time = 8.0
 	b_sk.cool_down_timer.start(8.0)
@@ -1151,8 +1159,8 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 
 	_reset_installed_cards()
 	_apply_card(&"houtu_soul_hitch", null)
-	e_t = _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1000.0)
-	await _drive_real_turret_attacks(tower, e_t, 1)
+	e_t = _spawn_enemy(Vector3(14.5, 0.165, 2.0), 5000.0)
+	await _drive_real_turret_attacks(tower, e_t, 6)
 	assert(_bs.has_active_group(e_t, &"hitch_link"))
 	_despawn_unit(e_t)
 	_mark_blessing(&"houtu_soul_hitch")
@@ -1547,6 +1555,12 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 	await physics_frame; await physics_frame
 	var e_lc2 := _spawn_enemy(Vector3(16.0, 0.165, 2.0), 1000.0)
 	await _drive_real_turret_attacks(tower, e_t, 1)
+	tower.set_physics_process(false)
+	for _bf in 60:
+		if _sys_util.barrage_system._flights.is_empty():
+			break
+		await physics_frame
+	tower.set_physics_process(true)
 	await process_frame; await process_frame
 	assert(e_lc2.health < 1000.0, "leizhenzi_chain real bounce failed")
 	_despawn_unit(e_t); _despawn_unit(e_lc2)
@@ -1718,6 +1732,12 @@ func _audit_all_48_blessings_and_5_resonances() -> void:
 	await physics_frame; await physics_frame
 	var e_lr2 := _spawn_enemy(Vector3(16.0, 0.165, 2.0), 1000.0)
 	await _drive_real_turret_attacks(tower, e_t, 1)
+	tower.set_physics_process(false)
+	for _bf in 60:
+		if _sys_util.barrage_system._flights.is_empty():
+			break
+		await physics_frame
+	tower.set_physics_process(true)
 	await process_frame; await process_frame
 	assert(e_lr2.health < 1000.0, "leizhenzi_resonance real bounce failed")
 	_despawn_unit(e_t); _despawn_unit(e_lr2)
@@ -1843,6 +1863,14 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 	assert(caster.skill_map.has(skill_code), "Caster %s missing skill %s" % [caster.title, skill_code])
 	await _select_unit_via_click(caster)
 	var sk = caster.skill_map[skill_code]
+	var sbc = _lvl.action_bar.skill_bar_comp
+	if not is_instance_valid(sk.slot) and is_instance_valid(sbc) and sbc._skills.size() > sbc.PAGE_SIZE:
+		var page_count := ceili(float(sbc._skills.size()) / float(sbc.PAGE_SIZE))
+		for _p in page_count:
+			if is_instance_valid(sk.slot):
+				break
+			sbc._change_page(1)
+			await process_frame
 	assert(is_instance_valid(sk.slot) and sk.slot.is_visible_in_tree(), "Skill %s missing visible ActionBar slot" % skill_code)
 
 	if check_mana_gate and sk.mana_cost > 0.0:
@@ -1871,7 +1899,7 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 			target_unit.refresh_selection_bounds()
 		await physics_frame
 		var tgt_pt: Vector2 = _cam.unproject_position(_rts_picker_cls.get_unit_world_aabb(target_unit).get_center())
-		assert(_battle_input_cls.pointer_available(root, tgt_pt), "Target screen pos blocked for %s" % skill_code)
+		assert(_battle_input_cls.pointer_available(root, tgt_pt, sk), "Target screen pos blocked for %s" % skill_code)
 		_click_screen(tgt_pt)
 		await process_frame
 		assert(sk.skill_context.target == target_unit, "Target click did not bind target for %s" % skill_code)
@@ -1880,7 +1908,7 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 		_frame_camera_on(target_pos)
 		await process_frame
 		var gnd_pt: Vector2 = _cam.unproject_position(target_pos)
-		assert(_battle_input_cls.pointer_available(root, gnd_pt), "Ground screen pos blocked for %s" % skill_code)
+		assert(_battle_input_cls.pointer_available(root, gnd_pt, sk), "Ground screen pos blocked for %s" % skill_code)
 		_click_screen(gnd_pt)
 		await process_frame
 		assert(sk.skill_context.target_position.distance_to(target_pos) <= 3.5, "Ground click missed target_pos for %s" % skill_code)

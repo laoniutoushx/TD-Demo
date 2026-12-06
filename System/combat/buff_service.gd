@@ -16,6 +16,11 @@ var _hard_control_windows: Dictionary = {}
 var _next_lease_id: int = 1
 var _generations: Dictionary = {}       # lease_id -> generation
 var _leases: Dictionary = {}            # lease_id -> {target_id, group_key, source_key, generation, attr_leases, ctrl_leases, remaining, period_accum, definition, context}
+const HIT_HITCH := 1
+const HIT_MANA_SHIELD := 2
+const HIT_DETONATE := 4
+var _hit_traits: Dictionary = {}
+var _validated_assets: Dictionary = {}
 var _groups: Dictionary = {}            # target_id -> {group_key -> {lease_ids: Array[int], stacking, definition, source_map: {source_key -> lease_id}}}
 var _targets: Dictionary = {}           # target_id -> WeakRef
 var _hooked_targets: Dictionary = {}    # target_id -> true
@@ -35,13 +40,19 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		return CombatTypes.Lease.invalid(&"buff")
 	if target is Node and target.is_queued_for_deletion():
 		return CombatTypes.Lease.invalid(&"buff")
-	if definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT and typeof(source_token) == TYPE_OBJECT and is_instance_valid(source_token) and source_token is BaseUnit:
+	if definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT and typeof(source_token) == TYPE_OBJECT and is_instance_valid(source_token) and source_token.has_method(&"is_alive"):
 		if not source_token.is_alive() or source_token.is_queued_for_deletion():
 			return CombatTypes.Lease.invalid(&"buff")
-	var diag := CombatCompiler.validate_buff(definition)
-	if not diag.is_ok():
-		push_error("Invalid BuffDefinition '%s': %s" % [String(definition.buff_id), str(diag.errors)])
-		return CombatTypes.Lease.invalid(&"buff")
+	var definition_id := definition.get_instance_id()
+	var disk_asset := definition.resource_path.begins_with("res://")
+	var known: WeakRef = _validated_assets.get(definition_id)
+	if known == null or known.get_ref() != definition:
+		var diag := CombatCompiler.validate_buff(definition)
+		if not diag.is_ok():
+			push_error("Invalid BuffDefinition '%s': %s" % [String(definition.buff_id), str(diag.errors)])
+			return CombatTypes.Lease.invalid(&"buff")
+		if disk_asset:
+			_validated_assets[definition_id] = weakref(definition)
 	if target.has_method(&"is_alive") and not target.call(&"is_alive"):
 		return CombatTypes.Lease.invalid(&"buff")
 	if _is_immune(target, definition):
@@ -52,6 +63,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		definition = _resisted_enemy_buff(definition, target)
 		if definition == null:
 			return CombatTypes.Lease.invalid(&"buff")
+	_hit_traits.erase(target_id)
 	_ensure_target_hooks(target, target_id)
 
 	var group_key: StringName = definition.group_id if definition.group_id != &"" else definition.buff_id
@@ -181,7 +193,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			mod.op,
 			mod.value,
 			group_key,
-			definition.stacking
+			definition.stacking,
+			mod.affects_base
 		)
 		if a_lease.is_valid():
 			attr_leases.append(a_lease)
@@ -446,11 +459,30 @@ func count_distinct_curse_groups(target: Object) -> int:
 	return count
 
 
+func _get_hit_traits(target_id: int) -> int:
+	if _hit_traits.has(target_id):
+		return _hit_traits[target_id]
+	var traits := 0
+	var groups: Dictionary = _groups.get(target_id, {})
+	for group in groups.values():
+		for lid in group["lease_ids"]:
+			var definition: BuffDefinition = _leases[lid]["definition"]
+			if definition.hitch_share_ratio > 0.0:
+				traits |= HIT_HITCH
+			if definition.mana_shield_absorb_ratio > 0.0:
+				traits |= HIT_MANA_SHIELD
+			if definition.damage_threshold_to_detonate > 0.0 and not definition.detonate_effects.is_empty():
+				traits |= HIT_DETONATE
+	if not groups.is_empty():
+		_hit_traits[target_id] = traits
+	return traits
+
+
 func get_hitch_share_ratio(target: Object) -> float:
 	if not is_instance_valid(target):
 		return 0.0
 	var target_id: int = target.get_instance_id()
-	if not _groups.has(target_id):
+	if not (_get_hit_traits(target_id) & HIT_HITCH):
 		return 0.0
 	var max_ratio := 0.0
 	for grp in _groups[target_id].values():
@@ -485,7 +517,7 @@ func get_mana_shield_spec(target: Object) -> Dictionary:
 	if not is_instance_valid(target):
 		return {}
 	var target_id: int = target.get_instance_id()
-	if not _groups.has(target_id):
+	if not (_get_hit_traits(target_id) & HIT_MANA_SHIELD):
 		return {}
 	var best_ratio := 0.0
 	var best_def: BuffDefinition = null
@@ -515,7 +547,7 @@ func notify_damage_taken(target: Object, dmg: float) -> void:
 	if dmg <= 0.0 or not is_instance_valid(target):
 		return
 	var target_id: int = target.get_instance_id()
-	if not _groups.has(target_id):
+	if not (_get_hit_traits(target_id) & HIT_DETONATE):
 		return
 	var to_detonate: Array[Dictionary] = []
 	for gkey in _groups[target_id].keys():
@@ -690,6 +722,8 @@ func _stop_entry_cues(entry: Dictionary, reason: StringName = &"buff_removed") -
 
 
 func clear_all() -> void:
+	_hit_traits.clear()
+	_validated_assets.clear()
 	_hard_control_windows.clear()
 	for entry in _leases.values():
 		_stop_entry_cues(entry, &"buff_clear")
@@ -716,6 +750,7 @@ func _remove_lease_entry(lid: int) -> void:
 	var group_key: StringName = entry["group_key"]
 	var def: BuffDefinition = entry["definition"]
 	_leases.erase(lid)
+	_hit_traits.erase(target_id)
 
 	_stop_entry_cues(entry, &"buff_removed")
 	for a_lease in entry["attr_leases"]:
@@ -739,7 +774,7 @@ func _remove_lease_entry(lid: int) -> void:
 				next_entry["primary_lid"] = next_lid
 				# Re-acquire attribute/control leases on promoted entry so effect stays continuous.
 				for mod in def.modifiers:
-					var al := attribute_service.acquire_modifier(_get_target(target_id), mod.attribute, mod.op, mod.value, group_key, def.stacking)
+					var al := attribute_service.acquire_modifier(_get_target(target_id), mod.attribute, mod.op, mod.value, group_key, def.stacking, mod.affects_base)
 					if al.is_valid():
 						next_entry["attr_leases"].append(al)
 				for cap in def.controls:
@@ -859,13 +894,13 @@ func _register_source_hook(source_token: Variant, lid: int, definition: BuffDefi
 		var exit_cb := Callable(self, &"_on_source_tree_exiting").bind(source_id)
 		if not (source_token as Node).tree_exiting.is_connected(exit_cb):
 			(source_token as Node).tree_exiting.connect(exit_cb, CONNECT_ONE_SHOT)
-		if source_token is BaseUnit:
+		if source_token.has_signal(&"logical_death"):
 			var death_cb := Callable(self, &"_on_source_logical_death").bind(source_id)
-			if not source_token.logical_death.is_connected(death_cb):
-				source_token.logical_death.connect(death_cb, CONNECT_ONE_SHOT)
+			if not source_token.is_connected(&"logical_death", death_cb):
+				source_token.connect(&"logical_death", death_cb, CONNECT_ONE_SHOT)
 
 
-func _on_source_logical_death(_source: BaseUnit, source_id: int) -> void:
+func _on_source_logical_death(_source: Variant, source_id: int) -> void:
 	_on_source_tree_exiting(source_id)
 
 
@@ -894,7 +929,8 @@ func _reapply_entry_effects(entry: Dictionary, target: Object, group_key: String
 			mod.op,
 			mod.value,
 			group_key,
-			definition.stacking
+			definition.stacking,
+			mod.affects_base
 		)
 		if a_lease.is_valid():
 			attr_leases.append(a_lease)

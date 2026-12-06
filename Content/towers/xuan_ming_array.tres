@@ -1,55 +1,64 @@
 [gd_resource type="Resource" script_class="TurretResource" format=3]
 
-[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_grqtj"]
-[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_grqtj"]
-[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="3_n7utp"]
-[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_um6vs"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/chrono_rewind.tres" id="4_grqtj"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/time_lock.tres" id="5_timelock"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_frost_arrows_def.tres" id="50_num"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_frost_arrows.tres" id="51_num"]
-[ext_resource type="Resource" path="res://System/skill_system/resources/effect/tidebringer.tres" id="52_num"]
+[ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_itm"]
+[ext_resource type="PackedScene" path="res://Unit/turret/scenes/Bomber_1.tscn" id="2_mdl"]
+[ext_resource type="Script" path="res://Unit/turret/TurretResource.gd" id="3_cls"]
+[ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_skl"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_frost_arrows.tres" id="10_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/slow_power.tres" id="11_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/effect/chrono_rewind.tres" id="12_sk"]
+[ext_resource type="Resource" path="res://System/skill_system/resources/orb/orb_frost_arrows_def.tres" id="13_orb"]
 
 [resource]
-script = ExtResource("3_um6vs")
+script = ExtResource("3_cls")
 tower_tier = 1
 max_instance_count = 2
-stage_names = Array[String](["凡器·寒泉阵", "灵宝·玄冥冰阵", "仙器·弱水封阵", "神器·太阴冰魄阵"])
-slot_unlock_stars = Array[int]([3])
-splash_radius = 3.5
-spell_crit_chance = 0.12
-spell_crit_multiplier = 1.65
-agility_range = Vector2(7, 11)
-growth_rate_ranges = {
-"agi": Vector2(1.2, 1.7),
-"con": Vector2(1.6, 2.2),
-"spi": Vector2(2, 2.8),
-"str": Vector2(0.9, 1.3)
-}
-attack_orb = ExtResource("50_num")
+unlocked_by_default = true
+stage_names = Array[String](["凡器·玄冥寒冰阵"])
+initial_item_slots = 1
+max_item_slots = 1
+slot_unlock_stars = Array[int]([])
+attack_damage_category = 1
+shell_damage_multiplier = 1.0
+attack_orb = ExtResource("13_orb")
 clz_name = "xuan_ming_array"
-model_path = ExtResource("2_grqtj")
+can_level_up = false
+max_unit_level = 1
+model_path = ExtResource("2_mdl")
 title = "玄冥寒冰阵"
 icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
 attack_element_type = 3
 money_cost = 85.0
 max_health = 300.0
-max_mana = 140.0
+max_mana = 180.0
 turn_speed = 10.0
 attack_speed = 0.95
 attack_range = 15.0
+attack_num = 1
 bounce_times = 1
+splash_radius = 3.5
 attack_value = 36.0
-attack_value_min = 31.0
-attack_value_max = 41.0
-strength_range = Vector2(4, 7)
-spirit_range = Vector2(12, 17)
-constitution_range = Vector2(10, 15)
-mana_recove_rate_factor = 12.0
+attack_value_min = 30.6
+attack_value_max = 41.4
+crit_chance = 0.12
+crit_multiplier = 1.65
+spell_crit_chance = 0.12
+spell_crit_multiplier = 1.75
+strength_range = Vector2(5, 5)
+agility_range = Vector2(9, 9)
+spirit_range = Vector2(15, 15)
+constitution_range = Vector2(13, 13)
+growth_rate_ranges = {
+"agi": Vector2(0.0, 0.0),
+"con": Vector2(0.0, 0.0),
+"spi": Vector2(0.0, 0.0),
+"str": Vector2(0.0, 0.0)
+}
+mana_recove_rate_factor = 14.0
 anim_attack = "attack"
 anim_run = "running"
 anim_walk = "walk"
 anim_idle = "idel"
 anim_death = "destory"
 anim_release = "release"
-skill_metas = Array[ExtResource("3_n7utp")]([ExtResource("4_grqtj"), ExtResource("5_timelock"), ExtResource("51_num"), ExtResource("52_num")])
+skill_metas = Array[ExtResource("4_skl")]([ExtResource("10_sk"), ExtResource("11_sk"), ExtResource("12_sk")])

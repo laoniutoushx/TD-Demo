@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="1_card"]
+
+[resource]
+script = ExtResource("1_card")
+card_id = &"blessing_exp_enlightenment"
+title = "天道悟道"
+desc = "全体可升级防御塔击杀与共享经验获取倍率 +30% [绿字]。"
+card_scope = 4
+unique_per_run = false
+pantheon = &"fate"
+rarity = 1
+max_stacks = 3
+global_stat_deltas = {
+&"exp_gain_mult": 0.3
+}

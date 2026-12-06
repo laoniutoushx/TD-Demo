@@ -84,14 +84,18 @@ func _ready() -> void:
 	_health_bar_create()
 
 
-func _process(delta: float) -> void:
+func _tick_enemy_effects(delta: float) -> void:
 	if not is_alive():
 		return
-	super._process(delta)
+	_tick_regen(delta)
 	process_affix_regen(delta)
 	process_pantheon_debuffs(delta)
 	process_boss_mechanics(delta)
 	_process_wave_ability(delta)
+
+
+func _process(delta: float) -> void:
+	_tick_enemy_effects(delta)
 
 
 var _crisis_slow_lease: CombatTypes.Lease = null
@@ -223,7 +227,7 @@ func process_affix_regen(delta: float) -> void:
 				blocks = float(gstats.get(&"burn_blocks_regen", 0.0)) > 0.0
 		if blocks and _has_active_burn():
 			return
-		health = minf(max_health, health + max_health * 0.025 * delta)
+		health = minf(max_health, health + max_health * 0.025 * delta * _burn_healing_multiplier())
 
 
 func process_boss_mechanics(delta: float) -> void:
@@ -347,6 +351,7 @@ var current_state: EnemyState
 func _physics_process(delta: float) -> void:
 	if not is_alive():
 		return
+	_tick_enemy_effects(delta)
 
 	match current_state:
 		EnemyState.IDLE:
@@ -456,3 +461,16 @@ func _process_wave_ability(delta: float) -> void:
 			stun.duration = 1.0
 			stun.controls.assign([&"CanAttack", &"CanCast"])
 			buffs.acquire(stun, self, closest)
+
+
+func _burn_healing_multiplier() -> float:
+	if not _has_active_burn():
+		return 1.0
+	var context := _get_combat_context()
+	if context == null:
+		return 1.0
+	return 1.0 - clampf(float(context.global_stats.get(&"burn_healing_reduction", 0.0)), 0.0, 0.95)
+
+
+func heal(amount: int) -> void:
+	super.heal(roundi(amount * _burn_healing_multiplier()))

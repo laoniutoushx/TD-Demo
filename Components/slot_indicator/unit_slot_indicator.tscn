@@ -52,9 +52,9 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -168.0
+offset_left = -190.0
 offset_top = -120.0
-offset_right = 168.0
+offset_right = 190.0
 offset_bottom = 120.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -73,7 +73,7 @@ theme_override_constants/margin_bottom = 6
 
 [node name="TooltipScroll" type="ScrollContainer" parent="PanelContainer/MarginContainer"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(316, 0)
+custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -174,7 +174,7 @@ theme_override_styles/panel = SubResource("StyleBoxEmpty_2ar14")
 
 [node name="Desc" type="RichTextLabel" parent="PanelContainer/MarginContainer/TooltipScroll/VBoxContainer/MarginContainer/MsgContainer/PanelContainer"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(296, 0)
+custom_minimum_size = Vector2(340, 0)
 layout_mode = 2
 theme_override_colors/default_color = Color(0.89, 0.88, 0.82, 1)
 theme_override_font_sizes/normal_font_size = 12
@@ -226,5 +226,18 @@ layout_mode = 2
 text = "目标类型：地面、单位"
 label_settings = SubResource("LabelSettings_ao2g8")
 vertical_alignment = 1
+
+[node name="AllStats" type="RichTextLabel" parent="PanelContainer/MarginContainer/TooltipScroll/VBoxContainer/MarginContainer4/ValueContainer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+theme_override_colors/default_color = Color(0.918, 0.902, 0.847, 1)
+theme_override_font_sizes/normal_font_size = 12
+theme_override_font_sizes/bold_font_size = 12
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+deselect_on_focus_loss_enabled = false
+drag_and_drop_selection_enabled = false
 
 [connection signal="resized" from="PanelContainer" to="." method="_on_panel_container_resized"]

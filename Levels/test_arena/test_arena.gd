@@ -8,6 +8,7 @@ const BakedPathDataScript = preload("res://System/movement/baked_path_data.gd")
 @onready var turret_manager: TurretManager = $TurretManager
 @onready var loop_path: Path3D = $Path3D
 
+var item_transfer_controller: Node
 var combat_context: BattleContext
 var _baked_square_path: BakedPathDataScript = null
 
@@ -47,6 +48,12 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	var modal_layer := CanvasLayer.new()
+	modal_layer.layer = 30
+	add_child(modal_layer)
+	item_transfer_controller = preload("res://Components/hud/item_transfer_controller.gd").new()
+	add_child(item_transfer_controller)
+	item_transfer_controller.setup(self, modal_layer)
 	var health_layer := CanvasLayer.new()
 	health_layer.layer = 0
 	add_child(health_layer)
@@ -314,6 +321,7 @@ func _next_enemy_tower_slot_pos() -> Vector3:
 
 
 func _on_spawn_ally_tower() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	if _turret_entries.is_empty():
 		return
 	var idx := _ally_opt.get_selected_id()
@@ -336,6 +344,7 @@ func _on_spawn_ally_tower() -> void:
 
 
 func _on_clear_ally_towers() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	for t in _ally_towers:
 		if is_instance_valid(t):
 			t.queue_free()
@@ -344,6 +353,7 @@ func _on_clear_ally_towers() -> void:
 
 
 func _on_spawn_enemy_tower() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	if _turret_entries.is_empty():
 		return
 	var idx := _enemy_tower_opt.get_selected_id()
@@ -367,6 +377,7 @@ func _on_spawn_enemy_tower() -> void:
 
 
 func _on_clear_enemy_towers() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	for t in _enemy_towers:
 		if is_instance_valid(t):
 			t.queue_free()
@@ -375,6 +386,7 @@ func _on_clear_enemy_towers() -> void:
 
 
 func _on_spawn_loop_enemies() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	if _enemy_entries.is_empty() or _baked_square_path == null:
 		return
 	var idx := _enemy_unit_opt.get_selected_id()
@@ -406,6 +418,7 @@ func _on_spawn_loop_enemies() -> void:
 
 
 func _on_toggle_enemy_pause() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	_enemies_paused = not _enemies_paused
 	_prune_dead(_loop_enemies)
 	for e in _loop_enemies:
@@ -416,6 +429,7 @@ func _on_toggle_enemy_pause() -> void:
 
 
 func _on_clear_loop_enemies() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	for e in _loop_enemies:
 		if is_instance_valid(e):
 			e.queue_free()
@@ -424,6 +438,7 @@ func _on_clear_loop_enemies() -> void:
 
 
 func _on_refill_and_reset_cd() -> void:
+	if not SOS.main.level_controller.game_ui.available(): return
 	_prune_dead(_ally_towers)
 	for t in _ally_towers:
 		if not is_instance_valid(t):

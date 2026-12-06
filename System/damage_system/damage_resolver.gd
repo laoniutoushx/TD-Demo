@@ -1,6 +1,11 @@
 extends RefCounted
 
 const DamageTypeMatrixScript = preload("res://System/damage_system/damage_type_matrix.gd")
+const CombatRng = preload("res://System/combat/combat_rng.gd")
+
+
+static func _next_randf() -> float:
+	return CombatRng.next_float()
 
 class DamageResult extends RefCounted:
 	var target_alive := false
@@ -53,15 +58,26 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		var target_can_move := true
 		if target.has_method(&"can_move"):
 			target_can_move = bool(target.call(&"can_move"))
-		if target_can_move:
-			if ctx.damage_source_type != DamageCtx.DamageSourceType.SKILL or ctx.can_miss:
-				for roll in target.runtime.legacy_evasion_rolls.values():
-					if roll != null and roll.next():
+		var source_hit := _source_hit_chance(ctx)
+		var bonus_hit := maxf(0.0, source_hit - 1.0)
+		if target_can_move and (ctx.damage_source_type != DamageCtx.DamageSourceType.SKILL or ctx.can_miss):
+			for roll in target.runtime.legacy_evasion_rolls.values():
+				if roll == null:
+					continue
+				if bonus_hit <= 0.0:
+					if roll.next():
 						ctx.damage_type = DamageCtx.DamageType.MISS
 						break
-			if ctx.damage_type != DamageCtx.DamageType.MISS and target.evasion_chance > 0.0:
-				if (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_miss) and randf() < target.evasion_chance:
-					ctx.damage_type = DamageCtx.DamageType.MISS
+				else:
+					var eff_roll := maxf(0.0, roll.chance - bonus_hit)
+					if eff_roll > 0.0 and _next_randf() < eff_roll:
+						ctx.damage_type = DamageCtx.DamageType.MISS
+						break
+		if ctx.damage_type != DamageCtx.DamageType.MISS and (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_miss):
+			var raw_evasion := target.evasion_chance if target_can_move else 0.0
+			var miss_chance := effective_miss_chance(source_hit, raw_evasion)
+			if miss_chance > 0.0 and _next_randf() < miss_chance:
+				ctx.damage_type = DamageCtx.DamageType.MISS
 
 	result.missed = ctx.damage_type == DamageCtx.DamageType.MISS
 	if result.missed:
@@ -97,6 +113,33 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
+	if ctx.attack_element_type >= 1 and ctx.attack_element_type <= 5:
+		var settings := ItemSystem.Balance.section("deities")
+		var global_aff := float(battle.draft.affinity.get(ctx.attack_element_type, 0.0)) if battle != null else 0.0
+		var unit_aff := float(ctx.source.runtime.get_element_affinity(ctx.attack_element_type)) if is_instance_valid(ctx.source) and ctx.source.get(&"runtime") != null else 0.0
+		var off_aff := global_aff + unit_aff
+		if off_aff > 0.0 and source_modifiers and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
+			type_mult *= 1.0 + float(settings.get("offense_cap", 0.30)) * off_aff / (maxf(0.001, float(settings.get("offense_half", 40))) + off_aff)
+		if global_aff > 0.0 and target_modifiers and target.player_group == 0:
+			type_mult *= 1.0 - float(settings.get("defense_cap", 0.20)) * global_aff / (maxf(0.001, float(settings.get("defense_half", 50))) + global_aff)
+		if source_modifiers and is_instance_valid(ctx.source):
+			var elem_power := _source_stat(ctx, &"element_power")
+			if not is_zero_approx(elem_power):
+				type_mult *= maxf(0.1, 1.0 + elem_power)
+	if battle != null and source_modifiers and ctx.attack_element_type == 3 and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
+		var chill_rank := int(battle.draft.get_card_level(&"gonggong_tide"))
+		if chill_rank > 0 and target.move_speed < target.base_move_speed:
+			type_mult *= 1.0 + float(battle.draft.ranked_value(&"gonggong_tide", [0.04, 0.07, 0.10]))
+	if battle != null and source_modifiers and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
+		match ctx.attack_element_type:
+			2:
+				var rank := int(battle.draft.get_card_level(&"qing_teng"))
+				if rank > 0 and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
+					type_mult *= 1.0 + float(battle.draft.ranked_value(&"qing_teng", [0.04, 0.07, 0.10]))
+			4:
+				var rank := int(battle.draft.get_card_level(&"zhurong_melt"))
+				if rank > 0 and buff_service != null and buff_service.has_active_group(target, &"five_deity_burn"):
+					type_mult *= 1.0 + float(battle.draft.ranked_value(&"zhurong_melt", [0.03, 0.05, 0.07]))
 	var boss_mult := 1.0
 	var is_boss_or_elite: bool = target.clazz != null and (target.clazz.get(&"is_boss") == true or (target.clazz.get(&"population_weight") != null and int(target.clazz.get(&"population_weight")) >= 2))
 	if is_boss_or_elite:
@@ -154,6 +197,8 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 			remaining -= absorbed
 
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
+	if battle != null and battle.damage_monitor.is_valid() and target.player_group != 0 and not target.has_meta(&"resource_enemy") and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
+		battle.damage_monitor.call(result.health_damage, result.shell_damage, target.clazz != null and target.clazz.get(&"is_boss") == true, int(target.get_meta(&"origin_wave", 0)))
 	var target_buff_tags: Array[StringName] = []
 	var target_buff_stacks: Dictionary = {}
 	if (result.shell_broken or (result.health_damage > 0.0 and result.health_damage >= target.health)) and buff_service != null:
@@ -200,6 +245,20 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.mana_shield_damage + result.health_damage)
 	_emit_resolution_events(battle, ctx, result, impact_position, target_buff_tags, target_buff_stacks)
 	return result
+
+
+static func _source_hit_chance(ctx: DamageCtx) -> float:
+	if ctx == null:
+		return 1.0
+	if ctx.source_stats.has(&"hit_chance"):
+		return float(ctx.source_stats.get(&"hit_chance"))
+	if is_instance_valid(ctx.source) and ctx.source.get(&"hit_chance") != null:
+		return float(ctx.source.get(&"hit_chance"))
+	return 1.0
+
+
+static func effective_miss_chance(source_hit: float, target_evasion: float) -> float:
+	return clampf(target_evasion + (1.0 - source_hit), 0.0, 1.0)
 
 
 static func _source_stat(ctx: DamageCtx, key: StringName) -> float:
@@ -276,13 +335,13 @@ static func roll_source_critical(ctx: DamageCtx) -> void:
 					ctx.damage *= effective_crit_multiplier(source.runtime.legacy_critical_multipliers[id], ctx.target)
 		var eff_crit := maxf(0.0, source.crit_chance - crit_res)
 		if ctx.damage_type == DamageCtx.DamageType.NORMAL and eff_crit > 0.0:
-			if (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_crit) and randf() < eff_crit:
+			if (ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT or ctx.can_crit) and _next_randf() < eff_crit:
 				ctx.damage_type = DamageCtx.DamageType.CRITICAL
 				ctx.damage *= effective_crit_multiplier(maxf(source.crit_multiplier, 1.0), ctx.target)
 	elif dmg_cat == DamageCtx.DamageCategory.MAGICAL:
 		if ctx.can_spell_crit and source.get(&"spell_crit_chance") != null:
 			var sc_chance: float = maxf(0.0, float(source.get(&"spell_crit_chance")) - crit_res)
-			if sc_chance > 0.0 and randf() < sc_chance:
+			if sc_chance > 0.0 and _next_randf() < sc_chance:
 				var sc_mult: float = float(source.get(&"spell_crit_multiplier")) if source.get(&"spell_crit_multiplier") != null else 1.5
 				ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
 				ctx.is_spell_crit = true

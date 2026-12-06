@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="1_card"]
+[ext_resource type="Script" path="res://System/combat/modifier_bundle.gd" id="2_bundle"]
+[ext_resource type="Script" path="res://System/combat/attribute_modifier_def.gd" id="3_mod"]
+
+[sub_resource type="Resource" id="Resource_ep"]
+script = ExtResource("3_mod")
+attribute = &"element_power"
+op = 0
+value = 0.12
+affects_base = false
+
+[sub_resource type="Resource" id="Resource_bundle"]
+script = ExtResource("2_bundle")
+bundle_id = &"blessing_wuxing_resonance"
+stat_modifiers = Array[ExtResource("3_mod")]([SubResource("Resource_ep")])
+
+[resource]
+script = ExtResource("1_card")
+card_id = &"blessing_wuxing_resonance"
+title = "五行共鸣"
+desc = "全五行亲和 +6，全体防御塔五行增幅 +12% [绿字]。"
+card_scope = 4
+unique_per_run = false
+pantheon = &"fate"
+rarity = 1
+max_stacks = 3
+bundle = SubResource("Resource_bundle")
+element_affinity_deltas = {
+1: 6.0,
+2: 6.0,
+3: 6.0,
+4: 6.0,
+5: 6.0
+}

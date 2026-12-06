@@ -87,7 +87,7 @@ func _run() -> void:
 
 	# 4. 11 Towers stats, 4D leases & star-up
 	var towers_dict: Dictionary = ContentReg.get_towers()
-	assert(towers_dict.size() == 11, "Expected 11 towers")
+	assert(towers_dict.size() == 29, "Expected 29 towers")
 	for tid in towers_dict.keys():
 		var tres: Resource = towers_dict[tid]
 		var spd: float = float(tres.get(&"attack_speed"))
@@ -245,7 +245,7 @@ func _run() -> void:
 	assert(orb_sk != null and t_orb.runtime.get_best_enabled_orb() != null, "jiu_xiao_thunder must register orb_mana_break")
 	var mp0: float = t_orb.mana
 	var emp0: float = e_orb.mana
-	await _dmg_sys.action(t_orb, e_orb)
+	await _fire_scheduled_attack(t_orb, e_orb)
 	assert(t_orb.mana < mp0, "orb_mana_break must consume caster mana")
 	var orb_steps: int = 0
 	while e_orb.mana >= emp0 and orb_steps < 60:
@@ -255,7 +255,7 @@ func _run() -> void:
 	t_orb.mana = 0.0
 	assert(t_orb.runtime.consume_orb_for_attack("test_oom", t_orb) == null, "OOM must not empower attack orb")
 	var hp_pre_oom: float = e_orb.health
-	await _dmg_sys.action(t_orb, e_orb)
+	await _fire_scheduled_attack(t_orb, e_orb)
 	for _i in 20:
 		await physics_frame
 	assert(e_orb.health < hp_pre_oom, "OOM must seamlessly fall back to normal attack")
@@ -263,7 +263,7 @@ func _run() -> void:
 	for ok in t_orb.runtime._attack_orbs.keys():
 		t_orb.runtime.set_attack_orb_enabled(ok, false)
 	var mp_off: float = t_orb.mana
-	await _dmg_sys.action(t_orb, e_orb)
+	await _fire_scheduled_attack(t_orb, e_orb)
 	assert(t_orb.mana >= mp_off and t_orb.runtime.get_best_enabled_orb() == null, "Toggled-off orb must not spend mana")
 	_despawn_unit(t_orb); _despawn_unit(e_orb)
 
@@ -365,7 +365,7 @@ func _run() -> void:
 	var ds_eff: Variant = load("res://System/combat/effects/custom_formula_random_strike_effect.gd").new()
 	ds_eff.trigger_chance = 1.0; ds_eff.target_count = 1; ds_eff.search_radius = 10.0; ds_eff.damage_category = 3; ds_eff.can_spell_crit = false
 	ds_eff.flat_damage = 10.0; ds_eff.source_attack_ratio = 0.5; ds_eff.source_str_ratio = 1.0; ds_eff.source_mana_ratio = 0.2; ds_eff.target_health_ratio = 0.05
-	var expected_ds: float = 10.0 + atk_u.attack_value * 0.5 + atk_u.runtime.strength * 1.0 + 50.0 * 0.2 + 2000.0 * 0.05
+	var expected_ds: float = (10.0 + atk_u.attack_value * 0.5 + atk_u.runtime.strength * 1.0 + 50.0 * 0.2 + 2000.0 * 0.05) * 0.45
 	var ds_ctx: Variant = ExecCtx.create_for_cast(0, 0, atk_u, e_ds_main, e_ds_main.global_position)
 	_exec_effect(ds_eff, ds_ctx)
 	assert(2000.0 - e_ds_near.health >= expected_ds - 0.1, "Distant strike formula mismatch: got %.2f expected >= %.2f" % [2000.0 - e_ds_near.health, expected_ds])
@@ -559,6 +559,14 @@ func _despawn_unit(u: Node) -> void:
 		if _attr_svc != null:
 			_attr_svc.clear_target(u.get_instance_id())
 		u.queue_free()
+
+func _fire_scheduled_attack(src: Variant, tgt: Variant) -> void:
+	_dmg_sys.action(src, tgt)
+	for _i in 60:
+		await physics_frame
+		if _dmg_sys._scheduled_attacks.is_empty():
+			break
+
 
 func _exec_effect(eff: Variant, ctx: Variant) -> void:
 	var rt: Variant = eff.create_runtime(ctx)

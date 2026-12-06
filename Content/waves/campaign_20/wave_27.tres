@@ -12,17 +12,17 @@
 [sub_resource type="Resource" id="Resource_enemy_norm"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 21000.0
+armor_shell = 113710.8
 affixes = Array[StringName]([&"swift", &"haste"])
 clz_name = "orc_wave_27"
 model_path = ExtResource("3_mdl")
 title = "诸神黄昏深渊军"
 defense_element_type = 3
 unit_move_type = 1
-armor_amount = 56.0
-magic_resistance = 0.56
+armor_amount = 63.0
+magic_resistance = 0.48
 money_reward = 22
-max_health = 78000.0
+max_health = 403156.6
 move_speed = 5.4
 turn_speed = 8.0
 anim_attack = ""
@@ -36,13 +36,13 @@ anim_release = ""
 script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_27"
 enemy_resource = SubResource("Resource_enemy_norm")
-spawn_interval = 0.22
-enemy_amount = 78
+spawn_interval = 0.24
+enemy_amount = 70
 
 [sub_resource type="Resource" id="Resource_enemy_elite"]
 script = ExtResource("4_enm")
 use_layered_defense = true
-armor_shell = 58000.0
+armor_shell = 318390.2
 population_weight = 3
 tree_damage = 3
 affixes = Array[StringName]([&"swift", &"haste"])
@@ -51,10 +51,10 @@ model_path = ExtResource("3_mdl")
 title = "诸神黄昏深渊军精锐"
 defense_element_type = 3
 unit_move_type = 1
-armor_amount = 64.0
-magic_resistance = 0.6
+armor_amount = 67.0
+magic_resistance = 0.52
 money_reward = 82
-max_health = 210000.0
+max_health = 1128838.5
 move_speed = 4.9
 turn_speed = 8.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
@@ -70,8 +70,8 @@ script = ExtResource("1_spw")
 enemy_res_name = "orc_wave_elite_27"
 enemy_resource = SubResource("Resource_enemy_elite")
 spawn_start_delay = 1.5
-spawn_interval = 0.64
-enemy_amount = 10
+spawn_interval = 1.87
+enemy_amount = 8
 
 [resource]
 script = ExtResource("6_wav")

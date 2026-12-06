@@ -123,6 +123,21 @@ func _warmup_vfx_shaders() -> void:
 	if is_instance_valid(warmup_root):
 		warmup_root.queue_free()
 
+var _cue_frame := -1
+var _cue_counts: Dictionary = {}
+
+func admit_repeated_cue(cue: StringName, limit: int) -> bool:
+	var frame := Engine.get_physics_frames()
+	if frame != _cue_frame:
+		_cue_frame = frame
+		_cue_counts.clear()
+	var count := int(_cue_counts.get(cue, 0))
+	if count >= limit:
+		return false
+	_cue_counts[cue] = count + 1
+	return true
+
+
 func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
 	session_active = true
 	var path := ""

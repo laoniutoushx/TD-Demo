@@ -83,11 +83,13 @@ class _ThunderChainRuntime extends EffectRuntime:
 
 		_damaged_units.append(_tgt_u)
 		_damaged_units.append(_src_u)
-		_spawn_arc(_src_u, _tgt_u, fire_pos)
-		if is_instance_valid(_tgt_u):
+		var vfx_system: Variant = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
+		var show_arc: bool = is_instance_valid(vfx_system) and vfx_system.admit_repeated_cue(&"chain_lightning", 16)
+		_spawn_arc(_src_u, _tgt_u, fire_pos, show_arc)
+		if show_arc and is_instance_valid(_tgt_u):
 			CommonUtil.play_audio(_tgt_u, "闪电链_爱给网_aigei_com", -5)
 
-	func _spawn_arc(src_u: BaseUnit, tgt_u: BaseUnit, fire_pos: Node3D) -> void:
+	func _spawn_arc(src_u: BaseUnit, tgt_u: BaseUnit, fire_pos: Node3D, show_arc: bool) -> void:
 		var sys_util := _get_autoload(^"SystemUtil")
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
@@ -99,7 +101,7 @@ class _ThunderChainRuntime extends EffectRuntime:
 			preset_path = str(_skill.value_ext.get("lightning_preset", ""))
 
 		var vfx: Node3D = null
-		if is_instance_valid(vfx_sys):
+		if show_arc and is_instance_valid(vfx_sys):
 			vfx = vfx_sys.call(&"create_vfx", vfx_name, VFXSystem.VFX_TYPE.RUNNING)
 			if vfx == null and vfx_name != "laser":
 				vfx = vfx_sys.call(&"create_vfx", "laser", VFXSystem.VFX_TYPE.RUNNING)
@@ -112,14 +114,14 @@ class _ThunderChainRuntime extends EffectRuntime:
 				if vfx.has_method("set_line_by_unit"):
 					vfx.call("set_line_by_unit", src_u, tgt_u, fire_pos)
 
-		if is_instance_valid(vfx_sys) and is_instance_valid(tgt_u):
+		if show_arc and is_instance_valid(vfx_sys) and is_instance_valid(tgt_u):
 			var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null)
 			if is_instance_valid(sparks):
 				tgt_u.add_child(sparks)
 				sparks.position.y = tgt_u._height * 0.5
 				if sparks.has_method("play"):
 					sparks.call("play")
-		if is_instance_valid(tgt_u):
+		if show_arc and is_instance_valid(tgt_u):
 			RTS_CTRL.add_trauma(0.12, tgt_u.global_position)
 		var dmg_caster: BaseUnit = _skill.unit if (is_instance_valid(_skill) and is_instance_valid(_skill.unit)) else src_u
 		if is_instance_valid(dmg_caster) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):

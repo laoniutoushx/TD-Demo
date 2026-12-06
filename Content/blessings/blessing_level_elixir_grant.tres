@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="TacticalCardDefinition" format=3]
+
+[ext_resource type="Script" path="res://System/combat/tactical_card_definition.gd" id="1_card"]
+[ext_resource type="Resource" path="res://Content/items/level_up_elixir.tres" id="2_elixir"]
+
+[resource]
+script = ExtResource("1_card")
+card_id = &"blessing_level_elixir_grant"
+title = "赐丹·破境经验丹"
+desc = "赐予指定可升级防御塔一枚【破境经验丹】（消耗品，左键使用后立即提升 +2 级[白字成长]）。"
+card_scope = 6
+unique_per_run = false
+pantheon = &"fate"
+rarity = 1
+max_stacks = 3
+grant_item_resource = ExtResource("2_elixir")

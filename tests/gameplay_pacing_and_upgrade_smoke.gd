@@ -86,6 +86,7 @@ func _run() -> void:
 	assert(lvl.draft_overlay.visible == true, "Wave 0 opening draft must show")
 	var w1_blocked: bool = await wm.start_next_wave()
 	assert(w1_blocked == false, "Wave 1 must not start before opening pick")
+	lvl.draft_overlay._select_deity(&"earth")
 	var offer0: Array = bctx.draft.current_offer
 	assert(not offer0.is_empty())
 	assert(bctx.draft.apply_card(offer0[0], bctx, lvl.builder, lvl.builder))
@@ -276,9 +277,23 @@ func _run() -> void:
 	# Shift uses the same confirmed placement path twice while keeping the preview active.
 	pc.refresh_selection_units({lvl.builder.get_instance_id(): lvl.builder}, lvl.builder.global_position, pc.PLAYER_STATUS.DEFAULT)
 	await process_frame
+	build_skill = lvl.builder.skill_map.get("jingwei_frenzy")
+	assert(build_skill != null, "Roster build skill should be available at opening")
+	var skill_bar = bar.skill_bar_comp
+	while build_skill.slot == null and not skill_bar._pager.get_child(2).disabled:
+		skill_bar._change_page(1)
+	assert(build_skill.slot != null, "Later roster pages must expose the build skill")
+	assert(build_skill.slot._building_cost_label.visible)
 	bar.skill_bar_comp._on_slot_clicked(build_skill.slot)
 	await create_timer(0.15).timeout
 	var manager = lvl.turret_manager
+	var preview_before_settings: Node3D = manager.turret
+	var build_settings = lc.open_settings()
+	assert(paused and not preview_before_settings.visible)
+	build_settings.toggle()
+	await process_frame
+	await process_frame
+	assert(not paused and manager.turret == preview_before_settings and preview_before_settings.visible)
 	var build_cells: Array[Vector3i] = []
 	for cell in manager.grid.get_used_cells():
 		var point: Vector3 = manager.grid.to_global(manager.grid.map_to_local(cell))

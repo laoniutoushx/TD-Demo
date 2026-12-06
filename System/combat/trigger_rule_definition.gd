@@ -13,6 +13,7 @@ enum RuleScope {
 @export_enum("ANY", "SOURCE_ONLY", "TARGET_ONLY") var match_owner_role: int = 0
 @export var tower_type_filter: StringName = &""
 @export var ignore_secondary_events: bool = true
+@export var cooldown_per_target := false
 @export var cooldown: float = 0.0
 @export var max_triggers_per_wave: int = 0
 @export var every_n_events: int = 0

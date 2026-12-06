@@ -219,7 +219,7 @@ func callable_build_turret(ray: RayCast3D, _grid: GridMap) -> void:
 			cell_mesh_indicator.material_override.set_shader_parameter("ColorParameter", col)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(turret): return
+	if not is_instance_valid(turret) or skill_context == null or not BattleInput.ui().owns(skill_context.skill, &"build"): return
 
 	# 1. 鼠标右键或 ESC 键一键安全取消建造
 	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed) or \
@@ -232,12 +232,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			action_bar_ref.restore_from_aiming()
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 			SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
-		get_viewport().set_input_as_handled()
+		if event is InputEventMouseButton:
+			BattleInput.ui().consume_press(event)
+		else:
+			get_viewport().set_input_as_handled()
 		return
 
 	# 2. 鼠标左键点击确认建造
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		if not BattleInput.pointer_available(get_viewport(), event.position): return
+		if not BattleInput.pointer_available(get_viewport(), event.position, skill_context.skill): return
 		var camera = get_viewport().get_camera_3d()
 		if camera is RayPicker:
 			camera.ray_cast_3d.force_raycast_update()
@@ -247,7 +250,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if confirm_build(preview_cell, event.shift_pressed):
-			get_viewport().set_input_as_handled()
+			BattleInput.ui().consume_press(event)
 
 func confirm_build(cell: Vector3i, keep_placing: bool = false) -> bool:
 	var level := get_parent() as Level
@@ -466,6 +469,15 @@ func _on_building_floor_indicator_hide(context: SkillContext) -> void:
 	if context.cost_paid:
 		turret = null
 		preview_valid = false
+
+func set_preview_suspended(suspended: bool) -> void:
+	for visual in [turret, cell_mesh_indicator]:
+		if is_instance_valid(visual):
+			visual.visible = not suspended
+	if is_instance_valid(tactical_grid):
+		tactical_grid.visible = not suspended
+	_update_range_indicator(not suspended and is_instance_valid(turret))
+
 
 func cancel_preview() -> void:
 	SignalBus.ray_picker_unregist.emit(callable_build_turret)

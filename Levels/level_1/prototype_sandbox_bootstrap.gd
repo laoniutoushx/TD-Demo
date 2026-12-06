@@ -20,17 +20,25 @@ static func setup_prototype_mode(level_node: Node) -> Control:
 	start_wave.offset_right = -24.0
 	start_wave.offset_top = 110.0
 	start_wave.pressed.connect(func() -> void:
+		if not SOS.main.level_controller.game_ui.available(): return
 		start_wave.disabled = true
 		wave_manager.start_next_wave()
 	)
 
-	var draft_overlay: Control = DraftOverlayScript.new()
-	prototype_ui_layer.add_child(draft_overlay)
+	var draft_overlay: Control = DraftOverlayScript.mount(level_node)
 	wave_manager.preparation_started.connect(func(index: int) -> void:
 		start_wave.text = "开始第 %d 波" % index
 		start_wave.disabled = false
-		if index in [3, 5] and draft_overlay.open_draft(level_node, 3):
+		if index in [3, 5]:
+			var ui = SOS.main.level_controller.game_ui
 			start_wave.disabled = true
+			if ui.available():
+				draft_overlay.open_draft(level_node, 3)
+			else:
+				ui.idle.connect(func():
+					if is_instance_valid(draft_overlay) and is_instance_valid(start_wave):
+						start_wave.disabled = draft_overlay.open_draft(level_node, 3)
+				, CONNECT_ONE_SHOT)
 	)
 	_setup_sandbox_draft_and_synergies(level_node.get(&"combat_context"))
 	draft_overlay.draft_closed.connect(func() -> void:
