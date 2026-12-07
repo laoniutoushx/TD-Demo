@@ -142,6 +142,22 @@ func play_attack_animation(animation: StringName, attack_interval: float, max_sp
 	return float(handle.get("speed_scale", 1.0))
 
 
+enum LifecyclePhase { CONSTRUCTED, ACTIVE, DYING, DISPOSED }
+
+var lifecycle_phase: LifecyclePhase = LifecyclePhase.CONSTRUCTED
+var defer_combat_activation: bool = false
+var lifecycle_scope: CombatTypes.LeaseScope = CombatTypes.LeaseScope.new()
+var _contract_binding_errors: Array[String] = []
+
+
+func is_combat_active() -> bool:
+	return lifecycle_phase == LifecyclePhase.ACTIVE
+
+
+func _bind_scene_contracts() -> void:
+	pass
+
+
 var base_move_speed : float = 0.0
 var base_attack_value : float = 0.0
 var base_attack_value_min : float = 0.0
@@ -525,12 +541,6 @@ func _ready() -> void:
 			
 
 	
-	# system component load（item）
-	item_map = SystemUtil.item_system.initialize_items(self, item_metas)
-	
-	# system component load（skill）
-	skill_map = SystemUtil.skill_system.initialize_skills(self, skill_metas)
-
 	# level_up：自动装配场景中预设的 LevelComp 节点（即便未在检查器手动绑定）
 	if not is_instance_valid(level_component):
 		var resolved_lvl := CommonUtil.get_first_node_by_node_name(self, "LevelComp") as LevelComp
@@ -560,8 +570,49 @@ func _ready() -> void:
 	# 魔法值设置
 	mana = max_mana
 
-	# 监听新运行时升级事件，仅触发纯表现反馈（特效/音效）
-	level_up.connect(_on_runtime_level_up_feedback)
+	# 绑定子类场景挂点与 HUD 契约，非延迟单位立即激活战斗
+	_bind_scene_contracts()
+	if not defer_combat_activation:
+		activate_combat(null)
+
+
+func activate_combat(battle_ctx: Object = null) -> bool:
+	if lifecycle_phase == LifecyclePhase.ACTIVE:
+		if battle_ctx != null and battle_ctx.has_method(&"register_unit"):
+			battle_ctx.call(&"register_unit", self)
+		return true
+	if lifecycle_phase != LifecyclePhase.CONSTRUCTED:
+		return false
+	var contract_val := load("res://System/combat/unit_contract_validator.gd")
+	var contract_errs: Array[String] = contract_val.validate_bound_unit(self)
+	if not contract_errs.is_empty():
+		lifecycle_phase = LifecyclePhase.DISPOSED
+		return false
+	lifecycle_phase = LifecyclePhase.ACTIVE
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.item_system):
+		item_map = SystemUtil.item_system.initialize_items(self, item_metas)
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+		skill_map = SystemUtil.skill_system.initialize_skills(self, skill_metas)
+		SystemUtil.skill_system.sync_unit_auto_release(self)
+	lifecycle_scope.track_signal(level_up, _on_runtime_level_up_feedback)
+	if battle_ctx != null and battle_ctx.has_method(&"register_unit"):
+		battle_ctx.call(&"register_unit", self)
+	return true
+
+
+func deactivate_combat() -> void:
+	if lifecycle_phase == LifecyclePhase.DISPOSED:
+		return
+	if lifecycle_phase == LifecyclePhase.ACTIVE:
+		lifecycle_phase = LifecyclePhase.DYING
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system) and SystemUtil.skill_system.has_method(&"unregister_unit_auto_release"):
+		SystemUtil.skill_system.unregister_unit_auto_release(self)
+
+
+func _exit_tree() -> void:
+	deactivate_combat()
+	lifecycle_phase = LifecyclePhase.DISPOSED
+	lifecycle_scope.release_all()
 
 
 
@@ -574,9 +625,10 @@ func clazz_init():
 	# load clz resource
 	if clazz == null: clazz = SOS.main.resource_manager.find_resource_by_name(current_scene_name)
 	
-	# bean property copy
+	# bean property copy（工厂创建的单位已完成单次拷贝，此处不重复覆写）
 	if clazz != null:
-		CommonUtil.bean_properties_copy(clazz, self)
+		if not has_meta(&"_factory_initialized"):
+			CommonUtil.bean_properties_copy(clazz, self)
 		health = max_health
 		mana = max_mana
 		base_move_speed = move_speed
@@ -938,6 +990,7 @@ func do_logical_death(reason := "killed") -> void:
 	if not _is_logic_alive: return
 	exit_reason = reason
 	_is_logic_alive = false
+	deactivate_combat()
 	logical_death.emit(self)
 	if reason == "killed": SignalBus.unit_logic_death.emit(get_instance_id(), self)
 

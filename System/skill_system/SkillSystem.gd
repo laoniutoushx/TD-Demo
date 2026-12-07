@@ -154,6 +154,12 @@ func initialize_skills(source_unit: BaseUnit, skill_metas: Array[SkillMetaResour
 
 			## 只处理玩家单位（不涉及敌人单位）
 			if SystemUtil.unit_system.is_player_unit(source_unit):
+				var is_defense_turret: bool = source_unit is Turret and str(source_unit.clz_name) != "jingwei_builder" and not source_unit.has_meta(&"jingwei_roster")
+				var is_active_cast: bool = not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type) \
+					and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type) \
+					and (skill.skill_meta_res == null or skill.skill_meta_res.attack_orb == null)
+				if is_defense_turret and is_active_cast and not skill.auto_release:
+					skill.auto_release = true
 				# listener skill disabled cond
 				# 技能初始化时，判断技能是否应该禁用（手动触发）
 				if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MANA, skill.disable_check):
@@ -197,6 +203,12 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 		source_unit.attack_unit.connect(skill._on_unit_attack)
 		skill._prob_controller = ProbabilityController.new(skill.probability)
 	if SystemUtil.unit_system.is_player_unit(source_unit):
+		var is_defense_turret: bool = source_unit is Turret and str(source_unit.clz_name) != "jingwei_builder" and not source_unit.has_meta(&"jingwei_roster")
+		var is_active_cast: bool = not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type) \
+			and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type) \
+			and (skill.skill_meta_res == null or skill.skill_meta_res.attack_orb == null)
+		if is_defense_turret and is_active_cast and not skill.auto_release:
+			skill.auto_release = true
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MANA, skill.disable_check):
 			skill._on_mana_changed(source_unit, source_unit.mana)
 			skill.skill_released.connect(source_unit._on_skill_released)
@@ -207,6 +219,8 @@ func grant_skill(source_unit: BaseUnit, skill_meta: SkillMetaResource) -> Skill:
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_DISABLE_CHECK.MONEY, skill.disable_check):
 			skill._on_money_changed(source_unit, SOS.main.player_controller.money)
 			SignalBus.money_changed.connect(skill._on_money_changed)
+		if source_unit.is_combat_active():
+			sync_skill_auto_release(skill)
 	if is_instance_valid(BaseSlot.action_bar) and BaseSlot.action_bar.active_unit == source_unit:
 		BaseSlot.action_bar.refresh_unit(source_unit)
 	return skill
@@ -470,6 +484,40 @@ func query_combat_units(group: StringName, center: Vector3, radius: float, plana
 	return units
 
 
+func sync_unit_auto_release(unit: BaseUnit) -> void:
+	if not is_instance_valid(unit) or not unit.is_combat_active():
+		return
+	for sk_v in unit.skill_map.values():
+		var sk := sk_v as Skill
+		if is_instance_valid(sk):
+			sync_skill_auto_release(sk)
+
+
+func sync_skill_auto_release(skill: Skill) -> void:
+	if not is_instance_valid(skill) or not is_instance_valid(skill.skill_context):
+		return
+	var src := skill.unit
+	if not is_instance_valid(src) or not src.is_combat_active():
+		return
+	if skill.skill_meta_res != null and skill.skill_meta_res.attack_orb != null:
+		src.runtime.set_attack_orb_enabled("skill:%s" % skill.id, skill.auto_release)
+		return
+	_on_skill_auto_release(skill.auto_release, skill.skill_context)
+
+
+func unregister_unit_auto_release(unit: BaseUnit) -> void:
+	if not is_instance_valid(unit):
+		return
+	for sk_v in unit.skill_map.values():
+		var sk := sk_v as Skill
+		if not is_instance_valid(sk):
+			continue
+		var sid := sk.get_instance_id()
+		auto_release_skill_command_container.erase(sid)
+		_auto_skill_order.erase(sid)
+		_auto_skill_ids.erase(sid)
+
+
 func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
 	if context == null or not is_instance_valid(context.skill) or not is_instance_valid(context.source):
 		return
@@ -478,7 +526,7 @@ func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
 		context.source.runtime.set_attack_orb_enabled("skill:%s" % skill.id, enabled)
 		return
 	var id := skill.get_instance_id()
-	if enabled and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
+	if enabled and context.source.is_combat_active() and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type):
 		auto_release_skill_command_container[id] = weakref(skill)
 		if not _auto_skill_order.has(id):
 			_auto_skill_seq += 1
@@ -493,6 +541,8 @@ func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
 
 func _advance_automatic_skills() -> void:
 	if auto_release_skill_command_container.is_empty() or not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active:
+		return
+	if get_tree().get_nodes_in_group(&"enemy").is_empty():
 		return
 	_auto_skill_tick += 1
 	var phase := _auto_skill_tick % AUTO_QUERY_INTERVAL

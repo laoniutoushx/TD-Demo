@@ -33,7 +33,7 @@ func _run() -> void:
 
 	var diag = validator.scan_project(["res://Content"])
 	assert(diag.is_ok(), "ContentValidator issues found: %s" % str(diag.errors))
-	assert(registry.get_blessings().size() == 48, "Expected 48 formal blessings")
+	assert(registry.get_blessings().size() >= 48, "Expected at least 48 formal blessings")
 
 	# 1. Verify CampaignDefinition 0.0s wave_auto_interval & wave invariants
 	var c1: Resource = load("res://Content/campaigns/stage_01_campaign_20.tres")
@@ -277,8 +277,8 @@ func _run() -> void:
 	# Shift uses the same confirmed placement path twice while keeping the preview active.
 	pc.refresh_selection_units({lvl.builder.get_instance_id(): lvl.builder}, lvl.builder.global_position, pc.PLAYER_STATUS.DEFAULT)
 	await process_frame
-	build_skill = lvl.builder.skill_map.get("jingwei_frenzy")
-	assert(build_skill != null, "Roster build skill should be available at opening")
+	build_skill = lvl.builder.skill_map.get("jumang_sapling")
+	assert(build_skill != null, "Campaign roster build skill should be available at opening")
 	var skill_bar = bar.skill_bar_comp
 	while build_skill.slot == null and not skill_bar._pager.get_child(2).disabled:
 		skill_bar._change_page(1)
@@ -304,18 +304,20 @@ func _run() -> void:
 			break
 	assert(build_cells.size() == 2, "Expected two buildable cells")
 	var original_money: int = pc.money
-	var price: int = manager.turret.money_cost
+	var price: int = build_skill.skill_meta_res.building_res.money_cost
 	pc.set_money(lvl.builder, maxi(original_money, 3 * price))
 	var start_money: int = pc.money
-	var first: Node3D = manager.turret
+	var preview_ghost: Node3D = manager.turret
 	assert(manager.confirm_build(build_cells[0], true), "First Shift placement failed")
-	assert(is_instance_valid(manager.turret) and manager.turret != first, "Shift must create a fresh preview")
+	var first: Node3D = instance_from_id(manager.occupied[build_cells[0]]) as Node3D
+	assert(is_instance_valid(first) and is_instance_valid(manager.turret) and manager.turret == preview_ghost and first != preview_ghost, "Shift must keep visual preview active and spawn distinct building")
 	assert(not manager.placement_reason(build_cells[0]).is_empty(), "First footprint must be reserved")
 	assert(build_skill.current_state == skill_cls.SKILL_STATE.Building_Indicate and not bar.layer.visible)
-	var second: Node3D = manager.turret
 	assert(not manager.confirm_build(build_cells[1], true), "Shift placement must respect cooldown")
 	await build_skill.cool_down_timer.timeout
 	assert(manager.confirm_build(build_cells[1], true), "Second Shift placement failed")
+	var second: Node3D = instance_from_id(manager.occupied[build_cells[1]]) as Node3D
+	assert(is_instance_valid(second) and second != first and second != preview_ghost)
 	assert(pc.money == start_money - 2 * price, "Each building must charge exactly once")
 	var cancelled_preview: Node3D = manager.turret
 

@@ -2,12 +2,12 @@ extends Node
 
 const Balance = preload("res://System/combat/balance_profile.gd")
 const STRATEGIES := {
-	"balanced": ["jingwei_volley", "jingwei_fire", "jingwei_heal"],
-	"sniper": ["jingwei_volley", "jingwei_lightning"],
-	"splash": ["jingwei_blade", "jingwei_tide"],
-	"elemental": ["jingwei_fire", "jingwei_lightning", "jingwei_arcane"],
-	"control": ["jingwei_ice", "jingwei_time", "jingwei_curse"],
-	"economy": ["jingwei_frenzy", "jingwei_storm", "jingwei_fire"],
+	"balanced": ["zhu_xian_crossbow", "flame_sovereign", "ba_gua_aura", "tai_ji_stele", "xuan_ming_array"],
+	"sniper": ["zhu_xian_crossbow", "void_ranger", "jiu_xiao_thunder", "tai_ji_stele", "ba_gua_aura"],
+	"splash": ["zhen_yue_cannon", "tide_emperor", "gravity_pylon", "ba_gua_aura", "tai_ji_stele"],
+	"elemental": ["flame_sovereign", "jiu_xiao_thunder", "frost_empress", "nan_ming_furnace", "silence_monolith"],
+	"control": ["tide_emperor", "chrono_warden", "xuan_ming_array", "impale_spike", "gravity_pylon"],
+	"economy": ["wealth_marshal", "ju_bao_shrine", "jumang_sapling", "zhu_xian_crossbow", "ba_gua_aura"],
 	"thunder_bounce": ["jiu_xiao_thunder", "ba_gua_aura", "tai_ji_stele", "xuan_ming_array", "storm_spirit", "mana_burn_obelisk", "silence_monolith"],
 	"crossbow_crit": ["zhu_xian_crossbow", "tai_ji_stele", "ba_gua_aura", "war_drum_totem", "void_ranger", "xuan_ming_array", "hex_totem"],
 	"general_cleave": ["zhen_yue_cannon", "gravity_pylon", "ba_gua_aura", "tai_ji_stele", "war_drum_totem", "impale_spike"],

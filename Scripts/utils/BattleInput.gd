@@ -25,6 +25,8 @@ static func interaction_block_reason(viewport: Viewport) -> String:
 			if controller._transitioning: return "scene_transition"
 			if controller._battle_finished: return "battle_finished"
 			if is_instance_valid(controller._settings): return "settings"
+		var coordinator = ui()
+		if coordinator != null and coordinator.mode == &"talent": return "talent_modal"
 		var player = SOS.main.player_controller
 		if is_instance_valid(player) and player.player_status == PlayerController.PLAYER_STATUS.CHOOSING_TALENT: return "talent_modal"
 	return ""

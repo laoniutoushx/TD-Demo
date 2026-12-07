@@ -26,9 +26,9 @@ max_health = 403156.6
 move_speed = 5.4
 turn_speed = 8.0
 anim_attack = ""
-anim_run = "Gallop"
+anim_run = "Fast_Flying"
 anim_walk = "Fast_Flying"
-anim_idle = "Idle"
+anim_idle = "Flying_Idle"
 anim_death = "Death"
 anim_release = ""
 
@@ -59,9 +59,9 @@ move_speed = 4.9
 turn_speed = 8.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
 anim_attack = ""
-anim_run = "Gallop"
+anim_run = "Fast_Flying"
 anim_walk = "Fast_Flying"
-anim_idle = "Idle"
+anim_idle = "Flying_Idle"
 anim_death = "Death"
 anim_release = ""
 

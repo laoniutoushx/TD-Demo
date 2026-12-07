@@ -54,12 +54,18 @@ func _render_page() -> void:
 			_pager.add_to_group("blocks_world_input")
 			var previous := Button.new()
 			previous.text = "‹"
-			previous.pressed.connect(_change_page.bind(-1))
+			previous.pressed.connect(func() -> void:
+				if preload("res://Scripts/utils/BattleInput.gd").world_idle():
+					_change_page(-1)
+			)
 			_pager.add_child(previous)
 			_pager.add_child(Label.new())
 			var next := Button.new()
 			next.text = "›"
-			next.pressed.connect(_change_page.bind(1))
+			next.pressed.connect(func() -> void:
+				if preload("res://Scripts/utils/BattleInput.gd").world_idle():
+					_change_page(1)
+			)
 			_pager.add_child(next)
 		_pager.show()
 		(_pager.get_child(0) as Button).disabled = _page == 0

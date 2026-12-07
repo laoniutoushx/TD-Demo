@@ -35,6 +35,73 @@ var _sim_tick: int = 0
 var _sim_order: int = 0
 
 
+func _bind_scene_contracts() -> void:
+	# 绑定发射点：保留显式火点顺序与分组；仅在未配置列表时按树顺序自动发现
+	fire_poses_map.clear()
+	_contract_binding_errors.clear()
+	if fire_poses.is_empty():
+		for child in find_children("*", "Marker3D", true, false):
+			if child is FirePosCmp:
+				fire_poses.append(child as Marker3D)
+	for i in fire_poses.size():
+		var fire_pos: Marker3D = fire_poses[i]
+		if not is_instance_valid(fire_pos):
+			_contract_binding_errors.append("fire_poses[%d] is null or freed" % i)
+			continue
+		if fire_pos.fire_group not in fire_poses_map:
+			fire_poses_map[fire_pos.fire_group] = []
+		fire_poses_map[fire_pos.fire_group].append(fire_pos)
+	CommonUtil.debug_log(["fire_poses_map:"])
+	CommonUtil.debug_log([fire_poses_map])
+
+	# HUD 初始化（缺失时由 UnitContractValidator 在激活前拒绝）
+	if is_instance_valid(hud):
+		hud.init_hud_bar(self)
+	_resolve_turret_top()
+
+
+func _resolve_turret_top() -> Node3D:
+	if is_instance_valid(turret_top):
+		return turret_top
+	for candidate_name in ["TurretTop", "Pivot", "Root Scene"]:
+		var named := get_node_or_null(candidate_name)
+		if named is Node3D:
+			turret_top = named as Node3D
+			return turret_top
+	const UTILITY_NODE_NAMES := ["Hud", "FadedCircle3D", "RangeIndicator", "FoundationBase", "LevelComp", "DebugDraw", "HealthAnchor"]
+	for child in get_children():
+		if not (child is Node3D):
+			continue
+		if child is HUD or child is FirePosCmp or child is Marker3D or child is Area3D or child is CollisionShape3D:
+			continue
+		if String(child.name) in UTILITY_NODE_NAMES:
+			continue
+		var child_node := child as Node3D
+		if child_node is VisualInstance3D or not child_node.find_children("*", "VisualInstance3D", true, false).is_empty():
+			turret_top = child_node
+			return turret_top
+	var fallback_node: Variant = self
+	turret_top = fallback_node as Node3D
+	return turret_top
+
+
+func _aim_turret_top_toward(target: Node3D, slerp_weight: float, snap: bool) -> void:
+	var top: Node3D = _resolve_turret_top()
+	if not is_instance_valid(top) or not top.is_inside_tree() or not is_instance_valid(target) or not target.is_inside_tree():
+		return
+	var look_target := Vector3(target.global_position.x, top.global_position.y, target.global_position.z)
+	var offset := look_target - top.global_position
+	if offset.length_squared() <= 0.000001:
+		return
+	if snap:
+		top.look_at(look_target)
+		return
+	var target_basis: Basis = Basis.looking_at(offset.normalized())
+	var current_scale := top.global_basis.get_scale()
+	var current_rot := Basis(top.global_basis.orthonormalized().get_rotation_quaternion())
+	top.global_basis = current_rot.slerp(target_basis, clampf(slerp_weight, 0.0, 1.0)).scaled(current_scale)
+
+
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	super._ready()
@@ -44,15 +111,6 @@ func _ready() -> void:
 	_uses_spatial_targets = definition != null and definition.targeting_mode != TurretResource.TargetingMode.LEGACY
 	if _uses_spatial_targets and is_instance_valid(scope):
 		scope.set_deferred(&"monitoring", false)
-
-	# 将 fire_poses 按照 fire_group 分组，放入 fire_poses_map 中
-	for fire_pos in fire_poses:
-		if fire_pos.fire_group not in fire_poses_map:
-			fire_poses_map[fire_pos.fire_group] = []
-		fire_poses_map[fire_pos.fire_group].append(fire_pos)
-	CommonUtil.debug_log(["fire_poses_map:"])
-	CommonUtil.debug_log([fire_poses_map])
-
 
 	# 塔防单位状态设置
 	current_state = TurretState.BUILDING
@@ -65,8 +123,6 @@ func _ready() -> void:
 	for anim_name in animations:
 		CommonUtil.debug_log(["  - ", anim_name])
 
-	# HUD 初始化
-	hud.init_hud_bar(self)
 	call_deferred("_register_screen_hud")
 	get_animation_controller().set_locomotion_intent(0.0, 0.0, false, true)
 	if not logical_death.is_connected(_on_self_logical_death):
@@ -81,6 +137,7 @@ func _on_self_logical_death(_unit: BaseUnit) -> void:
 func _exit_tree() -> void:
 	_clear_enemy_cache()
 	_release_magic_form_leases()
+	super._exit_tree()
 
 
 func _release_magic_form_leases() -> void:
@@ -193,17 +250,13 @@ func _physics_process(delta: float) -> void:
 				pre_state = current_state
 				current_state = TurretState.IDLE
 			else:
-				var target_direction = turret_top.global_position.direction_to(Vector3(current_enemy.global_position.x, turret_top.global_position.y, current_enemy.global_position.z))
-
-				var target_basis:Basis = Basis.looking_at(target_direction)
-
-				turret_top.global_basis = Basis(turret_top.global_basis.get_rotation_quaternion()).slerp(target_basis, clampf(acquire_slerp_progress, 0.0, 1.0)).scaled(turret_top.global_basis.get_scale())
+				_aim_turret_top_toward(current_enemy, acquire_slerp_progress, false)
 				acquire_slerp_progress += delta * turn_speed
 				if acquire_slerp_progress >= 0.97:
 					pre_state = current_state
 					current_state = TurretState.ATTACK
 					acquire_slerp_progress = 0
-					turret_top.look_at(Vector3(current_enemy.global_position.x, turret_top.global_position.y, current_enemy.global_position.z))
+					_aim_turret_top_toward(current_enemy, 1.0, true)
 				
 		# 需要一个执行动画回复点的状态或方法，等待执行完成后，执行 attack
 		# 等待动画回复点
@@ -211,9 +264,9 @@ func _physics_process(delta: float) -> void:
 			 
 		TurretState.ATTACK:
 			if current_enemy != null:
-				turret_top.look_at(Vector3(current_enemy.global_position.x, turret_top.global_position.y, current_enemy.global_position.z))
+				_aim_turret_top_toward(current_enemy, 1.0, true)
 				# 在转换为 attack 状态后立即发起攻击，之后等待攻击间隔冷却后切换状态（Timer.timeout）
-				attack(turret_top)
+				attack(_resolve_turret_top())
 				pre_state = current_state
 				current_state = TurretState.ATTACK_INTERVAL
 			else:
@@ -238,9 +291,7 @@ func _physics_process(delta: float) -> void:
 					current_state = TurretState.AIMMING
 			else:
 				if current_enemy != null:
-					var target_direction = turret_top.global_position.direction_to(Vector3(current_enemy.global_position.x, turret_top.global_position.y, current_enemy.global_position.z))
-					var target_basis:Basis = Basis.looking_at(target_direction)
-					turret_top.global_basis = Basis(turret_top.global_basis.get_rotation_quaternion()).slerp(target_basis, clampf(acquire_slerp_progress, 0.0, 1.0)).scaled(turret_top.global_basis.get_scale())
+					_aim_turret_top_toward(current_enemy, acquire_slerp_progress, false)
 					acquire_slerp_progress += delta * turn_speed
 					if acquire_slerp_progress >= 0.97:
 						acquire_slerp_progress = 0

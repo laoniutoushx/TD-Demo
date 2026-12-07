@@ -24,6 +24,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "句芒丰年灵树"
+desc = "[普通塔·固定Lv.1] 90金·限1座·不可升级。技能：专注光环+宁静+回蓝，配合句芒祝福稳定产木与续航。"
 icon_path = "res://Asserts/Images/icon/turret/teletoper.png"
 attack_element_type = 2
 money_cost = 90.0

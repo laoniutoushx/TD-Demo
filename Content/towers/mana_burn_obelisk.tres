@@ -24,6 +24,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "破魔燃蓝桩"
+desc = "[普通塔·固定Lv.1] 75金·限2座·不可升级。0.60s高频破魔法球，快速抽干Boss与精英魔法护盾。"
 icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
 attack_element_type = 1
 money_cost = 75.0

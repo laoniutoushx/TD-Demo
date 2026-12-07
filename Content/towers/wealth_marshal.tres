@@ -24,6 +24,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "玄坛战意使"
+desc = "[英雄塔·木系战意] 100金·限1座·可升星升级至Lv.25。核心技能：点金手+嗜血狂热+狂暴力量，兼顾经济与攻速爆发。"
 icon_path = "res://Asserts/Images/icon/talent/greedy_talent.png"
 attack_element_type = 2
 money_cost = 100.0

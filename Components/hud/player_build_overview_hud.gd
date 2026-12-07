@@ -173,9 +173,11 @@ func open_overview() -> void:
 
 
 func close_overview() -> void:
-	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(panel)
 	if is_instance_valid(panel):
 		panel.visible = false
+	var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+	if ui != null:
+		ui.release(panel)
 
 
 func toggle_overview() -> void:

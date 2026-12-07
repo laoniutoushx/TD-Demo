@@ -32,6 +32,7 @@ var building: BaseUnit:
 		return _building_ref.get_ref() as BaseUnit if _building_ref != null else null
 	set(value):
 		_building_ref = weakref(value) if is_instance_valid(value) else null
+var building_factory: Callable
 var callback: Callable
 var cost_paid := false
 var paid_mana: float = 0.0

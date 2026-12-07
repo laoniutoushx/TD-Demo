@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "幽冥巫妖王"
+desc = "[英雄塔·水系禁核] 135金+2木·限1座·首通解锁·可升星升级至Lv.25。核心技能：霜冻新星+痛苦尖啸+重力漩涡+妖术诅咒波，高精神法核压制。"
 icon_path = "res://Asserts/Images/icon/turret/queen.png"
 attack_element_type = 3
 money_cost = 135.0

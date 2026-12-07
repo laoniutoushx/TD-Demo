@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "地刺控制桩"
+desc = "[普通塔·固定Lv.1] 75金·限2座·不可升级。技能：直线穿刺击飞眩晕2.2s，打断冲阵与保护防线。"
 icon_path = "res://Asserts/Images/icon/skill/storm_hammer.png"
 attack_element_type = 5
 money_cost = 75.0

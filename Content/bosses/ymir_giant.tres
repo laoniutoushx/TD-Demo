@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="EnemyResource" format=3]
 
 [ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="1_0lhik"]
-[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="2_8vtpa"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/goleling_evolved.tscn" id="2_8vtpa"]
 [ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="3_5ygc2"]
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="4_5kh68"]
 
@@ -27,12 +27,12 @@ defense_element_type = 6
 unit_move_type = 1
 move_speed = 3.0
 turn_speed = 8.0
-anim_attack = "attack"
-anim_run = "running"
-anim_walk = "walk"
-anim_idle = "idel"
-anim_death = "destory"
-anim_release = "release"
+anim_attack = ""
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
+anim_release = ""
 max_health = 600085.2
 armor_shell = 169254.8
 armor_amount = 46.0

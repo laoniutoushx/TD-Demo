@@ -42,6 +42,8 @@ var _skip_button: Button
 var _title_label: Label
 var _pending_card: TacticalCardDefinition
 var allow_skip: bool = true
+var _backdrop: ColorRect = null
+var _pending_deity_level: WeakRef = null
 
 
 static func mount(level: Node) -> DraftOverlay:
@@ -50,7 +52,16 @@ static func mount(level: Node) -> DraftOverlay:
 	# Above battle HUD and slot inspectors, below settings and results.
 	layer.layer = 130
 	level.add_child(layer)
+	var backdrop := ColorRect.new()
+	backdrop.name = "DraftModalBackdrop"
+	backdrop.color = Color(0.0, 0.0, 0.0, 0.35)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.add_to_group("blocks_world_input")
+	backdrop.visible = false
+	layer.add_child(backdrop)
 	var overlay := DraftOverlay.new()
+	overlay._backdrop = backdrop
 	layer.add_child(overlay)
 	return overlay
 
@@ -136,9 +147,32 @@ func set_allow_skip(allowed: bool) -> void:
 		_skip_button.disabled = not allowed
 
 
+func _sync_backdrop() -> void:
+	if is_instance_valid(_backdrop):
+		_backdrop.visible = visible and _pending_card == null
+
+
+func _disconnect_deity_retry() -> void:
+	_pending_deity_level = null
+	var ui = BattleInput.ui()
+	if ui != null and ui.idle.is_connected(_on_ui_idle_retry_deity):
+		ui.idle.disconnect(_on_ui_idle_retry_deity)
+
+
+func _on_ui_idle_retry_deity() -> void:
+	var lvl := _pending_deity_level.get_ref() as Node if _pending_deity_level != null else null
+	_pending_deity_level = null
+	if is_instance_valid(lvl) and lvl.is_inside_tree():
+		open_deity_selection(lvl)
+
+
 func open_deity_selection(level: Node) -> void:
-	if not BattleInput.ui().acquire(self, &"draft", abort_draft):
-		BattleInput.ui().idle.connect(open_deity_selection.bind(level), CONNECT_ONE_SHOT)
+	_disconnect_deity_retry()
+	var ui = BattleInput.ui()
+	if ui == null or not ui.acquire(self, &"draft", abort_draft):
+		if ui != null and not ui.idle.is_connected(_on_ui_idle_retry_deity):
+			_pending_deity_level = weakref(level)
+			ui.idle.connect(_on_ui_idle_retry_deity, CONNECT_ONE_SHOT)
 		return
 	_level = level
 	_opening_pick = true
@@ -158,6 +192,7 @@ func open_deity_selection(level: Node) -> void:
 		button.pressed.connect(_select_deity.bind(id))
 		_cards_box.add_child(button)
 	show()
+	_sync_backdrop()
 	_center_in_viewport()
 
 
@@ -176,9 +211,41 @@ func _select_deity(id: StringName) -> void:
 	_rebuild_cards(offer)
 
 
+func open_queued_draft(level: Node) -> bool:
+	if not is_instance_valid(level) or level.get(&"combat_context") == null:
+		return false
+	var ctx = level.get(&"combat_context")
+	if ctx.draft.offer_queue.is_empty():
+		return false
+	var ui = BattleInput.ui()
+	if ui == null or not ui.acquire(self, &"draft", abort_draft):
+		return false
+	_level = level
+	var types: Dictionary = ctx.draft._collect_deployed_tower_types(ctx)
+	var cards: Array = []
+	while cards.is_empty() and not ctx.draft.offer_queue.is_empty():
+		cards = ctx.draft.pop_next_offer(types)
+		if cards.is_empty() and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
+			SOS.main.message_bar.set_message("当前没有可领取普通卡的防御塔")
+	if cards.is_empty():
+		ui.release(self)
+		return false
+	_opening_pick = false
+	_title_label.text = "普通抽卡 · 单塔强化" if ctx.draft.active_offer_meta.get("ordinary", false) else "神明祝福 · 选择一项" if not ctx.draft.active_offer_meta.is_empty() else DRAFT_TITLE
+	_rebuild_cards(cards)
+	visible = true
+	_sync_backdrop()
+	_center_in_viewport()
+	call_deferred(&"_center_in_viewport")
+	return true
+
+
 func open_draft(level: Node, offer_count: int = 3) -> bool:
 	_level = level
 	if not is_instance_valid(_level) or _level.get(&"combat_context") == null:
+		return false
+	var ui = BattleInput.ui()
+	if ui == null or not ui.acquire(self, &"draft", abort_draft):
 		return false
 	var ctx = _level.get(&"combat_context")
 	var offer: Array = ctx.draft.current_offer
@@ -187,19 +254,20 @@ func open_draft(level: Node, offer_count: int = 3) -> bool:
 	if offer.is_empty():
 		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
 			SOS.main.message_bar.set_message("当前牌池已抽完")
+		ui.release(self)
 		return false
 	_opening_pick = false
 	_title_label.text = "普通抽卡 · 单塔强化" if ctx.draft.active_offer_meta.get("ordinary", false) else "神明祝福 · 选择一项" if not ctx.draft.active_offer_meta.is_empty() else DRAFT_TITLE
-	if not BattleInput.ui().acquire(self, &"draft", abort_draft):
-		return false
 	_rebuild_cards(offer)
 	visible = true
+	_sync_backdrop()
 	_center_in_viewport()
 	call_deferred(&"_center_in_viewport")
 	return true
 
 
 func close_draft() -> void:
+	_disconnect_deity_retry()
 	_opening_pick = false
 	_cancel_targeting()
 	var ctx = _level.get(&"combat_context") if is_instance_valid(_level) else null
@@ -207,14 +275,18 @@ func close_draft() -> void:
 		ctx.draft.current_offer.clear()
 		ctx.draft.active_offer_meta.clear()
 	visible = false
-	BattleInput.ui().release(self)
+	_sync_backdrop()
+	if BattleInput.ui() != null:
+		BattleInput.ui().release(self)
 	draft_closed.emit()
 
 
 func abort_draft() -> void:
+	_disconnect_deity_retry()
 	_opening_pick = false
 	_cancel_targeting()
 	hide()
+	_sync_backdrop()
 	var context = _level.get(&"combat_context") if is_instance_valid(_level) else null
 	if context != null:
 		context.draft.current_offer.clear()
@@ -224,6 +296,7 @@ func abort_draft() -> void:
 
 func set_ui_suspended(suspended: bool) -> void:
 	visible = not suspended
+	_sync_backdrop()
 	if suspended:
 		_outline_target(null)
 	for marker in _markers.values():
@@ -378,6 +451,7 @@ func _on_pick_card(card: TacticalCardDefinition) -> void:
 		_skip_button.hide()
 		_cards_box.hide()
 		_reroll_button.hide()
+		_sync_backdrop()
 		_center_in_viewport()
 		return
 	var builder: Variant = _level.get(&"builder")
@@ -428,7 +502,7 @@ func _pick_target(point: Vector2, targets: Array[BaseUnit]) -> BaseUnit:
 
 
 func _process(_delta: float) -> void:
-	if _pending_card == null:
+	if not visible or _pending_card == null or BattleInput.ui() == null or not BattleInput.ui().owns(self, &"draft_target"):
 		return
 	var targets := _targets()
 	if targets.is_empty():
@@ -502,7 +576,16 @@ func _commit_target(target: BaseUnit, random: bool) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or _pending_card == null or not BattleInput.ui().owns(self, &"draft_target"):
+	if not visible:
+		return
+	var ui = BattleInput.ui()
+	if ui == null:
+		return
+	if _pending_card == null:
+		if ui.owns(self, &"draft") and event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_F10:
+			get_viewport().set_input_as_handled()
+		return
+	if not ui.owns(self, &"draft_target"):
 		return
 	if event is InputEventMouseMotion:
 		if not _random_button.get_global_rect().has_point(event.position) and not BattleInput.over_ui_group(get_viewport(), event.position, &"ui_settings_button"):
@@ -543,7 +626,10 @@ func _cancel_targeting() -> void:
 
 
 func _exit_tree() -> void:
+	_disconnect_deity_retry()
 	_outline_target(null)
 	for marker in _markers.values():
 		if is_instance_valid(marker):
 			marker.queue_free()
+	if is_instance_valid(_backdrop):
+		_backdrop.queue_free()

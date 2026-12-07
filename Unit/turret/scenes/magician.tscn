@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=4 uid="uid://lncgqxi8tg20"]
+[gd_scene load_steps=19 format=4 uid="uid://lncgqxi8tg20"]
 
 [ext_resource type="Script" uid="uid://dtwbrr8gb4ohh" path="res://Unit/turret/scenes/turret.gd" id="1_lg5ti"]
 [ext_resource type="PackedScene" uid="uid://djg6ewxcqfyp7" path="res://generic-scenes-and-nodes/3d/FadedCircle3D.tscn" id="2_7ynwf"]
@@ -7,6 +7,9 @@
 [ext_resource type="PackedScene" uid="uid://bxwu6lrqgowbs" path="res://Components/level/level_comp.tscn" id="3_vlp70"]
 [ext_resource type="PackedScene" uid="uid://dms6agqcsirpd" path="res://Components/debug/DebugDraw.tscn" id="4_nwksw"]
 [ext_resource type="PackedScene" uid="uid://rv8l5sjnuaty" path="res://Components/range_indicator/range_indicator.tscn" id="5_xq1q2"]
+[ext_resource type="PackedScene" uid="uid://c67x47iij80kn" path="res://Components/fire_pos/fire_pos_cmp.tscn" id="6_fp"]
+[ext_resource type="PackedScene" uid="uid://38oho63ob3on" path="res://VFX/projectiles/water/vfx_water_running.tscn" id="7_proj"]
+[ext_resource type="PackedScene" uid="uid://d00chkod5txim" path="res://Components/hud/hud.tscn" id="8_hud"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_g5qrr"]
 resource_name = "tripo_mat_b641b219"
@@ -73,9 +76,18 @@ _data = {
 &"attack": SubResource("Animation_3ryhm")
 }
 
-[node name="Magician" type="Node3D" node_paths=PackedStringArray("fire_poses") groups=["friend"]]
+[node name="Magician" type="Node3D" node_paths=PackedStringArray("fire_poses", "hud") groups=["friend"]]
 script = ExtResource("1_lg5ti")
-fire_poses = [null]
+fire_poses = [NodePath("FirePosCmp")]
+hud = NodePath("Hud")
+
+[node name="FirePosCmp" parent="." instance=ExtResource("6_fp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+fire_animation = &""
+fire_projectile = ExtResource("7_proj")
+
+[node name="Hud" parent="." instance=ExtResource("8_hud")]
+transform = Transform3D(3, 0, 0, 0, 3, 0, 0, 0, 3, 0, 3.2, 0)
 
 [node name="tripo_convert_b641b219-6a52-4344-a47f-ec8a02e5964b" type="Node3D" parent="."]
 

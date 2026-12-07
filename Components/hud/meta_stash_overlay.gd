@@ -133,8 +133,10 @@ func open_stash() -> void:
 
 
 func close_stash() -> void:
-	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(self)
 	visible = false
+	var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+	if ui != null:
+		ui.release(self)
 
 
 func refresh() -> void:

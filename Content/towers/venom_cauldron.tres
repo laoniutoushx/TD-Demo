@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "蚀骨毒鼎"
+desc = "[普通塔·固定Lv.1] 70金·限2座·不可升级。0.45s极速攻速叠毒+瘟疫毒云，死亡传染群体毒伤。"
 icon_path = "res://Asserts/Images/icon/turret/bomber2.png"
 attack_element_type = 2
 money_cost = 70.0

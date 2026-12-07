@@ -27,6 +27,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "祝融烈焰尊"
+desc = "[英雄塔·火系法爆] 115金·可升星升级至Lv.25。核心技能：烈焰风暴+火雨+多重施法+灼热之箭，持续灼烧压制再生怪（冰火双神融毁流核心）。"
 icon_path = "res://Asserts/Images/icon/turret/bomber2.png"
 attack_element_type = 4
 money_cost = 115.0

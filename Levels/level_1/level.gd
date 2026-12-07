@@ -86,11 +86,14 @@ func _ready() -> void:
 	if is_instance_valid(SystemUtil.buff_system):
 		combat_context.set_buff_service(SystemUtil.buff_system.buff_service)
 
-	JingweiRoster.grant_to(builder)
+	var is_campaign: bool = is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active
+	if not is_campaign:
+		JingweiRoster.grant_to(builder)
 	combat_context.register_unit(builder)
 	var initial_builder_tower := get_node_or_null("InitialBuilderTower") as BaseUnit
 	if is_instance_valid(initial_builder_tower):
-		JingweiRoster.grant_to(initial_builder_tower)
+		if not is_campaign:
+			JingweiRoster.grant_to(initial_builder_tower)
 		combat_context.register_unit(initial_builder_tower)
 
 	var modal_layer := CanvasLayer.new()
@@ -163,7 +166,10 @@ func spawn_extra_builder() -> BaseUnit:
 	add_child(extra)
 	var offset := Vector3(2.5 * float(_extra_builders.size() + 1), 0.0, 0.0)
 	extra.global_position = builder.global_position + offset
-	JingweiRoster.grant_to(extra)
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active and is_instance_valid(_campaign_coordinator):
+		_campaign_coordinator.register_campaign_towers_on_builder(extra, SOS.main.level_controller.current_campaign_id)
+	else:
+		JingweiRoster.grant_to(extra)
 	_extra_builders.append(extra)
 	if combat_context != null:
 		combat_context.register_unit(extra)

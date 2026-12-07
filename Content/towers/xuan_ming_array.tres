@@ -26,6 +26,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "玄冥寒冰阵"
+desc = "[普通塔·固定Lv.1] 85金·限2座·不可升级。技能：冰霜箭+减速力场+时空回溯，强力减速拖慢怪群；合体暗黑狱锁塔材料。"
 icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
 attack_element_type = 3
 money_cost = 85.0

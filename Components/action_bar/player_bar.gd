@@ -129,6 +129,8 @@ func clear():
 
 
 func _on_slot_clicked(slot: BaseSlot):
+	if not preload("res://Scripts/utils/BattleInput.gd").world_idle():
+		return
 	cur_active_slot = slot
 	print("slot cliecked %s" % "hahaha")
 	# skill indicator show

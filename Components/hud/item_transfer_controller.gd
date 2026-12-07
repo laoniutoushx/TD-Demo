@@ -94,7 +94,7 @@ func _enter_transfer_visuals() -> void:
 		SOS.main.player_controller.player_status = PlayerController.PLAYER_STATUS.DROPING_ITEM
 	var lvl := _level_ref.get_ref() as Node if _level_ref != null else null
 	if is_instance_valid(lvl) and lvl.get(&"forge_overlay") != null and lvl.forge_overlay.visible:
-		lvl.forge_overlay.close_forge()
+		lvl.forge_overlay.visible = false
 	_cleanup_preview()
 	var layer := _modal_layer_ref.get_ref() as CanvasLayer
 	if is_instance_valid(layer):
@@ -114,7 +114,7 @@ func _enter_transfer_visuals() -> void:
 
 
 func _process(_delta: float) -> void:
-	if not _active:
+	if not _active or BattleInput.ui() == null or not BattleInput.ui().owns(self, &"transfer"):
 		return
 	var vp := get_viewport()
 	if vp == null:
@@ -224,29 +224,29 @@ func handle_transfer_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			BattleInput.ui().consume_press(mb)
 			cancel_transfer()
-			get_viewport().set_input_as_handled()
 			return true
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if not BattleInput.pointer_available(get_viewport(), mb.position, self):
 				return false
 			var target := _pointed_unit(mb.position)
 			if target != null:
+				BattleInput.ui().consume_press(mb)
 				complete_transfer_to_unit(target)
-				get_viewport().set_input_as_handled()
 				return true
 			var cam := get_viewport().get_camera_3d()
 			if is_instance_valid(cam):
 				var hits := RTSPicker.pick_all_units(cam, mb.position)
 				for h in hits:
 					if is_instance_valid(h) and h.is_in_group("warehouse_towers"):
+						BattleInput.ui().consume_press(mb)
 						complete_transfer_to_warehouse()
-						get_viewport().set_input_as_handled()
 						return true
 				var ground_pos := _project_to_ground(cam, mb.position)
 				if ground_pos != Vector3.INF:
+					BattleInput.ui().consume_press(mb)
 					complete_transfer_to_ground(ground_pos)
-					get_viewport().set_input_as_handled()
 					return true
 	return false
 
@@ -366,7 +366,6 @@ func _finish_success(msg: String) -> void:
 
 
 func _reset_state() -> void:
-	if BattleInput.ui() != null: BattleInput.ui().release(self)
 	_active = false
 	_source_kind = &""
 	_source_backpack_idx = -1
@@ -380,6 +379,8 @@ func _reset_state() -> void:
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
 		if SOS.main.player_controller.player_status == PlayerController.PLAYER_STATUS.DROPING_ITEM:
 			SOS.main.player_controller.player_status = PlayerController.PLAYER_STATUS.DEFAULT
+	if BattleInput.ui() != null:
+		BattleInput.ui().release(self)
 
 
 func _cleanup_preview() -> void:

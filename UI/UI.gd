@@ -7,10 +7,15 @@ extends Node
 
 
 func _ready() -> void:
+	var settings_layer := CanvasLayer.new()
+	settings_layer.name = "SettingsButtonLayer"
+	settings_layer.layer = 140
+	add_child(settings_layer)
+
 	var settings := Button.new()
 	settings.text = "设置"
 	settings.tooltip_text = "设置（F10）"
-	layer.add_child(settings)
+	settings_layer.add_child(settings)
 	settings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	settings.offset_left = -86
 	settings.offset_right = -18
@@ -19,6 +24,15 @@ func _ready() -> void:
 	settings.add_to_group("blocks_world_input")
 	settings.add_to_group("ui_settings_button")
 	settings.pressed.connect(SOS.main.level_controller.open_settings)
+
+	if is_instance_valid(talent_choose):
+		var talent_layer := CanvasLayer.new()
+		talent_layer.name = "TalentOverlayLayer"
+		talent_layer.layer = 132
+		add_child(talent_layer)
+		talent_choose.reparent(talent_layer, false)
+		talent_choose.mouse_filter = Control.MOUSE_FILTER_STOP
+		talent_choose.add_to_group("blocks_world_input")
 	# HUD layout spacers and information are not interactive controls.
 	_set_information_passthrough($CanvasLayer/HeaderContainer)
 	_set_information_passthrough($CanvasLayer/PanelContainer)

@@ -27,6 +27,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "九霄引雷尊"
+desc = "[英雄塔·金系法核] 100金·可升星升级至Lv.25。核心技能：雷链+叉状闪电+众神之怒+破魔法球，弹射清场与魔法盾克星（雷霆连锁流主C）。"
 icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
 attack_element_type = 6
 money_cost = 100.0

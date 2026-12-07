@@ -78,8 +78,10 @@ func _ready() -> void:
 	_building_cost_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_building_cost_label.offset_left = 3.0
 	_building_cost_label.offset_top = -31.0
-	SignalBus.money_changed.connect(func(_source, _amount): _refresh_building_cost())
-	SignalBus.wood_changed.connect(func(_source, _amount): _refresh_building_cost())
+	if not SignalBus.money_changed.is_connected(_on_resource_changed):
+		SignalBus.money_changed.connect(_on_resource_changed)
+	if not SignalBus.wood_changed.is_connected(_on_resource_changed):
+		SignalBus.wood_changed.connect(_on_resource_changed)
 	_building_cost_label.hide()
 	_charge_label = Label.new()
 	_charge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -131,9 +133,13 @@ func _gui_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			slot_left_clicked.emit(self)
 			accept_event()
+			if BattleInput.ui() != null:
+				BattleInput.ui().consume_press(event)
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			slot_right_clicked.emit(self)
 			accept_event()
+			if BattleInput.ui() != null:
+				BattleInput.ui().consume_press(event)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or (not BattleInput.interaction_available(get_viewport()) or not BattleInput.world_idle()): return
@@ -215,6 +221,10 @@ func cancel_drop_preview() -> void:
 		SOS.main.player_controller.player_status = PlayerController.PLAYER_STATUS.DEFAULT
 
 func _exit_tree() -> void:
+	if SignalBus.money_changed.is_connected(_on_resource_changed):
+		SignalBus.money_changed.disconnect(_on_resource_changed)
+	if SignalBus.wood_changed.is_connected(_on_resource_changed):
+		SignalBus.wood_changed.disconnect(_on_resource_changed)
 	cancel_drop_preview()
 	if is_instance_valid(SOS.main):
 		for indicator in [SOS.main.skill_slot_indicator, SOS.main.unit_slot_indicator, SOS.main.item_slot_indicator, SOS.main.buff_slot_indicator]:
@@ -535,6 +545,10 @@ func _on_skill_disabled(skill_context: SkillContext, disabled: bool):
 	if _skill.get_instance_id() == reference.get_instance_id():
 		# print("skill %s - %s disabled %s" % [_skill.name, _skill.title, disabled])
 		call_deferred("do", !disabled)
+
+
+func _on_resource_changed(_source: Object, _amount: int) -> void:
+	_refresh_building_cost()
 
 
 func _building_cost_text(skill: Skill) -> String:

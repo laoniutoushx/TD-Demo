@@ -28,10 +28,10 @@ max_health = 6380.0
 move_speed = 5.0
 turn_speed = 8.0
 anim_attack = "attack"
-anim_run = "running"
-anim_walk = "walk"
-anim_idle = "idel"
-anim_death = "destory"
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
 anim_release = "release"
 
 [sub_resource type="Resource" id="Resource_spawner_norm"]
@@ -64,10 +64,10 @@ mana_recove_rate_factor = 25.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref")])
 initial_buffs = Array[ExtResource("13_ref")]([ExtResource("11_ref"), ExtResource("12_ref")])
 anim_attack = "attack"
-anim_run = "running"
-anim_walk = "walk"
-anim_idle = "idel"
-anim_death = "destory"
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
 anim_release = "release"
 
 [sub_resource type="Resource" id="Resource_spawner_elite"]

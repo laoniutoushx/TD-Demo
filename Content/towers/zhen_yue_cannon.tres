@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "镇岳破军炮"
+desc = "[英雄塔·土系破壳] 105金·可升星升级至Lv.25。核心技能：重炮顺劈+幽灵船+烈焰风暴，2.4倍破壳重炮（可与太极镇魂碑合体为光明破晓塔）。"
 icon_path = "res://Asserts/Images/icon/turret/cannon.png"
 attack_element_type = 5
 money_cost = 105.0

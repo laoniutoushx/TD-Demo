@@ -24,9 +24,9 @@ max_health = 765225.9
 move_speed = 4.8
 turn_speed = 8.0
 anim_attack = ""
-anim_run = "Gallop"
+anim_run = "Fast_Flying"
 anim_walk = "Fast_Flying"
-anim_idle = "Idle"
+anim_idle = "Flying_Idle"
 anim_death = "Death"
 anim_release = ""
 

@@ -25,6 +25,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "南明离火炉"
+desc = "[普通塔·固定Lv.1] 85金·限2座·不可升级。技能：灼热之箭+瘟疫毒云，0.56s高频挂灼烧禁疗；合体祝融火猫塔材料。"
 icon_path = "res://Asserts/Images/icon/turret/bomber2.png"
 attack_element_type = 4
 money_cost = 85.0

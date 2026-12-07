@@ -114,12 +114,12 @@ func _move_pointer(point: Vector2) -> void:
 		rectangular_selection_2d.show_rect(Rect2(start_screen_pos, point - start_screen_pos))
 
 func cancel_selection(reason := "cancelled") -> void:
-	if BattleInput.ui() != null: BattleInput.ui().release(self)
 	last_cancel_reason = reason
 	gesture_state = GestureState.IDLE
 	Constants.SELECTION_START = false
 	PlayerController.PlayerSelect._selecting = false
 	if is_instance_valid(rectangular_selection_2d): rectangular_selection_2d.clear()
+	if BattleInput.ui() != null: BattleInput.ui().release(self)
 
 func _finish() -> void:
 	if not is_selecting(): return

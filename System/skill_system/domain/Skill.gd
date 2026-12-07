@@ -36,10 +36,11 @@ var code: String
 # 自动施法
 @export var auto_release: bool = false :
     set(value):
+        if auto_release == value:
+            return
         auto_release = value
-        if not is_inside_tree():
-            await ready
-        SignalBus.skill_auto_release.emit(value, skill_context)
+        if is_inside_tree() and is_instance_valid(skill_context) and is_instance_valid(unit) and unit.is_combat_active():
+            SignalBus.skill_auto_release.emit(value, skill_context)
 
 # 冷却时间
 @export var cooldown: float = 1.0
@@ -165,6 +166,7 @@ enum SKILL_STATE {
 var _is_casting = false
 var current_state: SKILL_STATE
 var mouse_click_check = false
+var _cooldown_token: int = 0
 
 var skill_context: SkillContext
 
@@ -307,7 +309,16 @@ func skill_disabled_check() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-    if not mouse_click_check or not BattleInput.ui().owns(self): return
+    if current_state == SKILL_STATE.Building_Indicate and BattleInput.ui() != null and BattleInput.ui().owns(self, &"build"):
+        if (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE) or \
+           (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
+            change_state(SKILL_STATE.Idle)
+            if event is InputEventMouseButton:
+                BattleInput.ui().consume_press(event)
+            else:
+                get_viewport().set_input_as_handled()
+        return
+    if not mouse_click_check or BattleInput.ui() == null or not BattleInput.ui().owns(self): return
     if current_state not in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate]:
         return
         
@@ -574,8 +585,15 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
     var ui = BattleInput.ui()
     var aiming := new_state in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate, SKILL_STATE.Building_Indicate]
-    if aiming and (ui == null or not ui.acquire(self, &"build" if new_state == SKILL_STATE.Building_Indicate else &"aim", cancel_ui_aim)):
-        return
+    if aiming:
+        if not ui_operation_valid():
+            return
+        if new_state == SKILL_STATE.Building_Indicate and (skill_meta_res == null or skill_meta_res.building_res == null):
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.message_bar):
+                SOS.main.message_bar.set_message("建筑配置缺失")
+            return
+        if ui == null or not ui.acquire(self, &"build" if new_state == SKILL_STATE.Building_Indicate else &"aim", cancel_ui_aim):
+            return
     var aim_revision: int = ui.revision if aiming else -1
     if new_state == SKILL_STATE.Release:
         if current_state in [SKILL_STATE.Release, SKILL_STATE.Cool_Down, SKILL_STATE.Casting]: return
@@ -609,6 +627,11 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
                 _start_charge_timer()
             charges_changed.emit()
         skill_context.release_id += 1
+        if skill_context.building_factory.is_valid():
+            var built: BaseUnit = skill_context.building_factory.call() as BaseUnit
+            skill_context.building_factory = Callable()
+            if is_instance_valid(built):
+                skill_context.building = built
         if keep_building_preview and current_state == SKILL_STATE.Building_Indicate:
             if cooldown > -1:
                 cool_down_timer.start(maxf(cooldown * unit.cooldown_scale, 0.001))
@@ -623,19 +646,20 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
 
     # 从前一个状态迁移过来时，执行操作
-    if (current_state == SKILL_STATE.Targeted_Indicate 
-        or current_state == SKILL_STATE.Building_Indicate 
-        or current_state == SKILL_STATE.Circle_Range_Indicate
-        or current_state == SKILL_STATE.Direction_Indicate):
-        if not aiming and ui != null:
-            ui.release(self)
+    var was_indicating := current_state in [
+        SKILL_STATE.Targeted_Indicate,
+        SKILL_STATE.Building_Indicate,
+        SKILL_STATE.Circle_Range_Indicate,
+        SKILL_STATE.Direction_Indicate,
+    ]
+    if was_indicating:
         _set_action_bar_aiming_hidden(false)
-        # 单位全局技能共享状态值 -1
-        unit.current_global_skill_state = 0
-        # player status 变更 DEFAULT
-        SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DEFAULT
-        # player cursor 变更 DEFAULT
-        SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
+        if is_instance_valid(unit):
+            unit.current_global_skill_state = 0
+        if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+            SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DEFAULT
+            SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
+            SOS.main.player_controller.not_limit_move()
         mouse_click_check = false
 
         if slot and is_instance_valid(slot):
@@ -646,28 +670,25 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
         _update_range_indicator(false)
 
-        # 恢复 cursor 移动
-        SOS.main.player_controller.not_limit_move()
-
         # 隐藏范围技能指示框
         if current_state == SKILL_STATE.Circle_Range_Indicate or current_state == SKILL_STATE.Direction_Indicate:
             if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
                 SOS.main.player_controller.hide_skill_scope()
 
         if current_state == SKILL_STATE.Building_Indicate:
-            # 关闭 BuildingKeyIndicator
-            if SOS.main.building_key_indicator.has_method(&"set_active"):
-                SOS.main.building_key_indicator.set_active(false)
-            else:
-                SOS.main.building_key_indicator.show_toggle()
-            # 销毁 turrent 
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.building_key_indicator):
+                if SOS.main.building_key_indicator.has_method(&"set_active"):
+                    SOS.main.building_key_indicator.set_active(false)
+                else:
+                    SOS.main.building_key_indicator.show_toggle()
             SignalBus.building_floor_indicator_hide.emit(skill_context)
-            # 如果切换到 Idle 状态，直接删除 turret（耦合代码）
-            if new_state == SKILL_STATE.Idle and SOS.main.turret_manager:
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.turret_manager) and SOS.main.turret_manager.skill_context == skill_context:
                 SOS.main.turret_manager.cancel_preview()
 
     # 旧状态
     current_state = new_state
+    if was_indicating and not aiming and ui != null:
+        ui.release(self)
 
     match current_state:
         SKILL_STATE.Circle_Range_Indicate:
@@ -747,14 +768,11 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
             # 切换鼠标光标
             SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.HAND)
 
-            # 针对无目标点击地面技能，停顿 0.1 s（修复点击建筑单位图标，立即再对应位置建造单位的 BUG）
-            await CommonUtil.await_timer(0.1)  # 等待一帧，确保状态切换
-            while is_inside_tree() and ui.suspended and ui.revision == aim_revision:
-                await get_tree().process_frame
-            if not is_inside_tree() or current_state != SKILL_STATE.Building_Indicate or ui.revision != aim_revision or not ui.owns(self, &"build"): return
-
-            # building floor indicator show by signal
+            # 同步发射建筑预览信号，避免 0.1s 异步空窗导致无法取消或状态撕裂
             SignalBus.building_floor_indicator_show.emit(skill_context)
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.turret_manager) and not is_instance_valid(SOS.main.turret_manager.turret):
+                change_state(SKILL_STATE.Idle)
+                return
 
 
             
@@ -788,6 +806,8 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
 
         SKILL_STATE.Cool_Down:
+            _cooldown_token += 1
+            var token := _cooldown_token
 
             # 开始倒计时
             var cd_scale := unit.cooldown_scale if is_instance_valid(unit) else 1.0
@@ -800,6 +820,8 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
                     slot.set_process(true)
 
             await cool_down_timer.timeout
+            if not is_inside_tree() or token != _cooldown_token or current_state != SKILL_STATE.Cool_Down:
+                return
             
             if slot and is_instance_valid(slot) and is_instance_valid(slot.progress_bar):
                     slot.progress_bar.visible = false             
@@ -832,7 +854,8 @@ func _update_range_indicator(active: bool) -> void:
 
 func _exit_tree() -> void:
     var ui = BattleInput.ui()
-    if ui != null and ui.active_owner == self:
+    if current_state in [SKILL_STATE.Targeted_Indicate, SKILL_STATE.Circle_Range_Indicate, SKILL_STATE.Direction_Indicate, SKILL_STATE.Building_Indicate]:
         cancel_ui_aim()
+    if ui != null and ui.active_owner == self:
         ui.release(self)
     CommonUtil.release_detached_nodes(buff_map)

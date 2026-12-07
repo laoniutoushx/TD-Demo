@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "暗影妖术碑"
+desc = "[普通塔·固定Lv.1] 90金·限1座·不可升级。技能：妖术诅咒波，群体变羊减速55%、降甲10并附带+25%易伤。"
 icon_path = "res://Asserts/Images/icon/turret/queen.png"
 attack_element_type = 3
 money_cost = 90.0

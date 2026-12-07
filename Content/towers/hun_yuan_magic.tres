@@ -23,6 +23,7 @@ value = 2.0
 script = ExtResource("2_7mqr0")
 form_id = &"thunder_chain"
 title = "九霄雷链形态"
+desc = "[英雄塔·神圣真伤] 125金+2木·限1座·首通解锁·2★解锁三形态切换+五行转职。核心技能：奥术飞弹+灵能之刃+多重施法+雷链+火雨。"
 attack_element_type = 6
 stat_modifiers = Array[ExtResource("3_0nyr1")]([SubResource("Resource_yu8wp")])
 
@@ -83,7 +84,7 @@ attack_orb = ExtResource("50_num")
 clz_name = "hun_yuan_magic"
 projectile_arc = 3.5
 model_path = ExtResource("4_s2lqy")
-title = "混元幻法台"
+title = "混元幻法尊"
 icon_path = "res://Asserts/Images/icon/turret/fox_mega.png"
 attack_element_type = 6
 money_cost = 125.0

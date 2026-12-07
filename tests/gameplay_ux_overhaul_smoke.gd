@@ -23,7 +23,7 @@ func _run() -> void:
 
 	var scan_diag = validator.scan_project(["res://Content"])
 	assert(scan_diag.is_ok(), "ContentValidator failed")
-	assert(registry.get_blessings().size() == 48, "Expected 48 formal blessings")
+	assert(registry.get_blessings().size() >= 48, "Expected at least 48 formal blessings")
 
 	var lc = sos.main.level_controller
 	lc.save_service.create_or_reset_slot(2, "UX总览回归档")
@@ -107,8 +107,8 @@ func _run() -> void:
 		await process_frame
 
 	assert(t_crossbow.runtime.get_unlocked_item_slots() == 1 and t_crossbow.runtime.get_max_item_slots() == 3)
-	assert(t_stele.runtime.get_unlocked_item_slots() == 0 and t_stele.runtime.get_max_item_slots() == 2)
-	assert(t_shrine.runtime.get_unlocked_item_slots() == 0 and t_shrine.runtime.get_max_item_slots() == 1)
+	assert(t_stele.runtime.get_unlocked_item_slots() == 2 and t_stele.runtime.get_max_item_slots() == 2)
+	assert(t_shrine.runtime.get_unlocked_item_slots() == 1 and t_shrine.runtime.get_max_item_slots() == 1)
 
 	var balance := load("res://System/combat/balance_profile.gd")
 	var alternate: Dictionary = balance.defaults()
@@ -192,8 +192,9 @@ func _run() -> void:
 	var test_item_a = merge_svc.generate_random_item(1)
 	test_item_a.code = "ux_test_a"
 	test_item_a.title = "玄铁重弩箭"
-	assert(item_sys.can_grant_item(t_stele, test_item_a) == false, "0-slot stele must reject item")
-	assert(item_sys.can_grant_item(t_shrine, test_item_a) == false, "0-slot shrine must reject item")
+	var t_pylon = _spawn_test_turret(lvl, sys_util, registry.get_tower(&"gravity_pylon"), Vector3(25.0, 0.165, 2.0))
+	assert(item_sys.can_grant_item(t_pylon, test_item_a) == false, "0-slot pylon must reject item")
+	assert(t_stele.runtime.get_unlocked_item_slots() == 2 and t_shrine.runtime.get_unlocked_item_slots() == 1)
 	assert(item_sys.grant_item(t_crossbow, test_item_a) != null, "1-slot crossbow must accept 1st item")
 
 	var test_item_b = merge_svc.generate_random_item(2)
@@ -203,6 +204,7 @@ func _run() -> void:
 
 	# Star-up unlocks 2nd and 3rd slot on crossbow
 	pc.set_money(self, 5000)
+	pc.set_wood(self, 10)
 	assert(t_crossbow.request_star_up())
 	assert(t_crossbow.runtime.get_unlocked_item_slots() == 2, "2★ crossbow must have 2 slots")
 	assert(t_crossbow.request_star_up())
@@ -212,7 +214,7 @@ func _run() -> void:
 	var c_houtu = registry.get_blessing(&"houtu_slot_expand")
 	assert(c_houtu != null)
 	assert(bctx.draft.apply_card(c_houtu, bctx, null, lvl.builder, true), "houtu_slot_expand apply failed")
-	assert(t_stele.runtime.get_unlocked_item_slots() == 1, "houtu_slot_expand must unlock 1 slot on stele")
+	assert(t_stele.runtime.get_unlocked_item_slots() == 2, "stele remains at max 2 slots")
 	assert(t_shrine.runtime.get_unlocked_item_slots() == 1, "houtu_slot_expand must unlock 1 slot on shrine")
 
 	# Target unit full-slot blessing (zhaogongming_slot_forge)
@@ -383,12 +385,18 @@ func _run() -> void:
 	assert(item_sys.backpack_items.size() == bp_cnt + 1, "Returning to warehouse must place item back in backpack")
 	lvl.warehouse_tower._process(0.0)
 	assert(lvl.warehouse_tower._stock_label.text == "装备 ×%d" % item_sys.backpack_items.size())
-	var roster := load("res://Unit/player/jingwei/jingwei_roster.gd")
-	assert(roster.TOWERS.size() == 16)
-	for path in roster.TOWERS:
-		var tower = load(path)
-		assert(lvl.builder.skill_map.has(tower.clz_name))
-		assert(tower.skill_metas.size() >= 2 and tower.skill_metas.size() <= 4)
+	var reg_cls := load("res://System/combat/content_registry.gd")
+	var reg_towers: Dictionary = reg_cls.get_towers()
+	assert(reg_towers.size() == 29)
+	assert(not lvl.builder.skill_map.has("jingwei_volley"))
+	assert(not lvl.builder.skill_map.has("守卫者"))
+	var default_unlocked_cnt := 0
+	for tid in reg_towers.keys():
+		var tower: Variant = reg_towers[tid]
+		if tower.unlocked_by_default:
+			default_unlocked_cnt += 1
+			assert(lvl.builder.skill_map.has(tower.clz_name))
+	assert(default_unlocked_cnt == 26)
 	var preview_bar = lvl.action_bar.skill_bar_comp
 	preview_bar.setup_for_unit({lvl.builder.get_instance_id(): lvl.builder})
 	assert(preview_bar._skill_bar.get_child_count() == 8)

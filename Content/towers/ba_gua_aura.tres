@@ -23,6 +23,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "八卦聚灵台"
+desc = "[普通塔·固定Lv.1] 95金·限1座·不可升级。光环技能：耐久光环(+30%攻速)+强击荣誉光环(+18%攻/+10%暴)，全流派核心拐。"
 icon_path = "res://Asserts/Images/icon/turret/teletoper.png"
 attack_element_type = 2
 money_cost = 95.0

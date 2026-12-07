@@ -75,7 +75,8 @@ func open() -> void:
 
 func close() -> void:
 	hide()
-	SOS.main.level_controller.game_ui.release(self)
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and is_instance_valid(SOS.main.level_controller.game_ui):
+		SOS.main.level_controller.game_ui.release(self)
 
 
 func _button(parent: Control, caption: String, action: Callable) -> void:

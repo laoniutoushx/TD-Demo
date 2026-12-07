@@ -24,6 +24,7 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible:
+		_show_token += 1
 		_is_scrollable = false
 		_waiting_pointer_exit = false
 		set_process(false)

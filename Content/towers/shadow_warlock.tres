@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "暗影咒灵"
+desc = "[英雄塔·水系暗影] 115金·可升星升级至Lv.25。核心技能：瘟疫毒云+尖啸波+穿刺+痛苦尖啸，持续毒伤与群控。"
 icon_path = "res://Asserts/Images/icon/turret/queen.png"
 attack_element_type = 3
 money_cost = 115.0

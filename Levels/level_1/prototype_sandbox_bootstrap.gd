@@ -36,7 +36,7 @@ static func setup_prototype_mode(level_node: Node) -> Control:
 				draft_overlay.open_draft(level_node, 3)
 			else:
 				ui.idle.connect(func():
-					if is_instance_valid(draft_overlay) and is_instance_valid(start_wave):
+					if is_instance_valid(level_node) and level_node.is_inside_tree() and is_instance_valid(SOS.main) and SOS.main.level_controller._cur_scene == level_node and is_instance_valid(draft_overlay) and is_instance_valid(start_wave):
 						start_wave.disabled = draft_overlay.open_draft(level_node, 3)
 				, CONNECT_ONE_SHOT)
 	)
@@ -79,10 +79,16 @@ static func _add_prototype_tower_controls(level_node: Node, layer: CanvasLayer, 
 		spawn_mgr_btn.text = "增派测试管理人"
 		spawn_mgr_btn.add_to_group("blocks_world_input")
 		controls.add_child(spawn_mgr_btn)
-		spawn_mgr_btn.pressed.connect(Callable(level_node, &"spawn_extra_builder"))
+		spawn_mgr_btn.pressed.connect(func() -> void:
+			if not SOS.main.level_controller.game_ui.available():
+				return
+			level_node.call(&"spawn_extra_builder")
+		)
 
 
 static func _run_prototype_tower_action(turret_manager: Variant, action: Callable) -> void:
+	if not SOS.main.level_controller.game_ui.available():
+		return
 	var selection := PlayerController.PlayerSelect.unit_map()
 	if selection.size() != 1:
 		SOS.main.message_bar.set_message("请先选中一座己方防御塔")

@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "星陨月神"
+desc = "[英雄塔·木系群法] 115金·可升星升级至Lv.25。核心技能：星辰坠落+月神星陨+双飓风，全图范围法术轰炸。"
 icon_path = "res://Asserts/Images/icon/turret/fox_mega.png"
 attack_element_type = 2
 money_cost = 115.0

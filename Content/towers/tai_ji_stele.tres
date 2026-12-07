@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "太极镇魂碑"
+desc = "[普通塔·固定Lv.1] 90金·限1座·不可升级。技能：精灵之火破甲(-16护甲/+20%物理易伤)，可打入负甲；合体光明破晓塔材料。"
 icon_path = "res://Asserts/Images/icon/skill/force_field.png"
 attack_element_type = 2
 money_cost = 90.0

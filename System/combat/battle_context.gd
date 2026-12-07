@@ -192,6 +192,9 @@ func _get_ticker() -> CombatTicker:
 func register_unit(unit: BaseUnit) -> void:
 	if not accepting_events or not is_instance_valid(unit) or not unit.is_alive() or unit.is_queued_for_deletion():
 		return
+	if unit.has_method(&"activate_combat") and unit.get(&"lifecycle_phase") == BaseUnit.LifecyclePhase.CONSTRUCTED:
+		if not bool(unit.call(&"activate_combat", null)):
+			return
 	var id := unit.get_instance_id()
 	if _units.has(id):
 		return
@@ -301,13 +304,23 @@ func unit_card_level(unit: BaseUnit, key: String) -> int:
 
 
 func set_unit_card_level(unit: BaseUnit, key: String, level: int, bundle: ModifierBundle) -> void:
-	var entries: Array = _unit_bundles.get(unit.get_instance_id(), [])
+	if not is_instance_valid(unit):
+		return
+	var tid: int = unit.get_instance_id()
+	var entries: Array = _unit_bundles.get(tid, [])
 	for entry in entries.duplicate():
 		if entry.get("key") == key:
-			entry.scope.release_all()
+			var sc: Variant = entry.get("scope")
+			if sc != null:
+				sc.release_all()
 			entries.erase(entry)
-	apply_unit_bundle(bundle, unit, key)
-	_unit_bundles[unit.get_instance_id()].back()["level"] = level
+	if bundle != null:
+		apply_unit_bundle(bundle, unit, key)
+		(_unit_bundles[tid] as Array).back()["level"] = level
+	else:
+		if not _unit_bundles.has(tid):
+			_unit_bundles[tid] = []
+		(_unit_bundles[tid] as Array).append({"bundle": null, "key": key, "scope": CombatTypes.LeaseScope.new(), "level": level})
 
 
 func has_unit_bundle(unit: BaseUnit, key: String) -> bool:
@@ -328,11 +341,10 @@ func transfer_unit_state(old_unit: BaseUnit, new_unit: BaseUnit) -> void:
 		for entry in carried:
 			var b: ModifierBundle = entry.get("bundle") as ModifierBundle
 			var k: String = str(entry.get("key", ""))
-			if b != null:
-				if entry.has("level"):
-					set_unit_card_level(new_unit, k, int(entry.level), b)
-				else:
-					apply_unit_bundle(b, new_unit, k)
+			if entry.has("level"):
+				set_unit_card_level(new_unit, k, int(entry.level), b)
+			elif b != null:
+				apply_unit_bundle(b, new_unit, k)
 
 
 func get_active_allies() -> Array:

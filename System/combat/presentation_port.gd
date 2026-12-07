@@ -115,8 +115,8 @@ func emit(cue: PresentationDefinition, ctx: ExecutionContext, runner: AbilityRun
 		"id": hid,
 		"generation": gen,
 		"cue": cue,
-		"vfx_node": vfx_node,
-		"audio_player": audio_player,
+		"vfx_ref": weakref(vfx_node) if is_instance_valid(vfx_node) else null,
+		"audio_ref": weakref(audio_player) if is_instance_valid(audio_player) else null,
 		"end_mode": cue.end_mode,
 		"anim_unit_id": 0,
 		"anim_handle": {},
@@ -140,9 +140,11 @@ func update(handle: Dictionary, params: Dictionary) -> void:
 	var record: Dictionary = _handles[handle["id"]]
 	if int(record["generation"]) != int(handle.get("generation", -1)):
 		return
-	var vfx_node: Node3D = record.get("vfx_node")
+	var vfx_ref: Variant = record.get("vfx_ref")
+	var vfx_obj: Variant = (vfx_ref as WeakRef).get_ref() if vfx_ref is WeakRef else null
 	var cue: PresentationDefinition = record.get("cue")
-	if is_instance_valid(vfx_node) and cue != null:
+	if is_instance_valid(vfx_obj) and vfx_obj is Node3D and cue != null:
+		var vfx_node := vfx_obj as Node3D
 		if params.has(&"position"):
 			vfx_node.global_position = params[&"position"]
 		for src_key in cue.bindings.keys():
@@ -172,10 +174,13 @@ func stop(handle: Dictionary, reason: StringName = &"stopped") -> void:
 			_release_anim_priority(anim_unit_id, hid)
 
 	var end_mode: CombatTypes.CueEndMode = record.get("end_mode", CombatTypes.CueEndMode.ON_STOP)
-	var vfx_node: Node3D = record.get("vfx_node")
-	var audio_player: Node = record.get("audio_player")
+	var vfx_ref: Variant = record.get("vfx_ref")
+	var vfx_obj: Variant = (vfx_ref as WeakRef).get_ref() if vfx_ref is WeakRef else null
+	var audio_ref: Variant = record.get("audio_ref")
+	var audio_obj: Variant = (audio_ref as WeakRef).get_ref() if audio_ref is WeakRef else null
 
-	if is_instance_valid(audio_player):
+	if is_instance_valid(audio_obj) and audio_obj is Node:
+		var audio_player := audio_obj as Node
 		match end_mode:
 			CombatTypes.CueEndMode.ON_STOP:
 				if audio_player.has_method(&"stop"):
@@ -185,17 +190,20 @@ func stop(handle: Dictionary, reason: StringName = &"stopped") -> void:
 				if audio_player is AudioStreamPlayer3D and audio_player.is_inside_tree():
 					var tw := audio_player.create_tween()
 					tw.tween_property(audio_player, "volume_db", -40.0, 0.35)
+					var a_ref: WeakRef = weakref(audio_player)
 					tw.finished.connect(func() -> void:
-						if is_instance_valid(audio_player):
-							audio_player.stop()
-							audio_player.queue_free()
+						var ap_live: Variant = a_ref.get_ref()
+						if is_instance_valid(ap_live):
+							(ap_live as Node).call(&"stop")
+							(ap_live as Node).queue_free()
 					)
 				else:
 					audio_player.queue_free()
 			CombatTypes.CueEndMode.NATURAL:
 				pass
 
-	if is_instance_valid(vfx_node):
+	if is_instance_valid(vfx_obj) and vfx_obj is Node3D:
+		var vfx_node := vfx_obj as Node3D
 		var vfx_sys := _resolve_vfx_system()
 		match end_mode:
 			CombatTypes.CueEndMode.ON_STOP:

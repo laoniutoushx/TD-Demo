@@ -26,10 +26,10 @@ max_health = 934012.7
 move_speed = 5.0
 turn_speed = 8.0
 anim_attack = ""
-anim_run = "Gallop"
+anim_run = "Flying_Idle"
 anim_walk = "Flying_Idle"
-anim_idle = "Idle"
-anim_death = "Death"
+anim_idle = "Flying_Idle"
+anim_death = ""
 anim_release = ""
 
 [sub_resource type="Resource" id="Resource_spawner_norm"]
@@ -59,10 +59,10 @@ move_speed = 4.6
 turn_speed = 8.0
 item_metas = Array[ExtResource("2_itm")]([ExtResource("10_ref"), ExtResource("11_ref")])
 anim_attack = ""
-anim_run = "Gallop"
+anim_run = "Flying_Idle"
 anim_walk = "Flying_Idle"
-anim_idle = "Idle"
-anim_death = "Death"
+anim_idle = "Flying_Idle"
+anim_death = ""
 anim_release = ""
 
 [sub_resource type="Resource" id="Resource_spawner_elite"]

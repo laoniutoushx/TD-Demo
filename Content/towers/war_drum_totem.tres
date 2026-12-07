@@ -23,6 +23,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "战意鼓塔"
+desc = "[普通塔·固定Lv.1] 85金·限1座·不可升级。技能：嗜血狂热+狂怒之力，为周围友塔提供高额攻速与暴击爆发。"
 icon_path = "res://Asserts/Images/icon/skill/rage_power.png"
 attack_element_type = 4
 money_cost = 85.0

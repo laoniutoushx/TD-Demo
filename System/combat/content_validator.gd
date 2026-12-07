@@ -203,6 +203,7 @@ static func validate_tower(tower: TurretResource, path: String, diag: CombatComp
 	if tower.attack_element_type < 0 or tower.attack_element_type > 6:
 		diag.add_error("%s::attack_element_type" % path, "attack_element_type must be in 0..6")
 	_validate_packed_scene_root(tower.model_path, "turret.gd", path, "model_path", diag)
+	preload("res://System/combat/unit_contract_validator.gd").validate_packed_scene_contract(tower.model_path, tower, path, diag)
 	if tower.wave_clear_gold_base < 0 or tower.wave_clear_gold_per_star < 0:
 		diag.add_error("%s::wave_clear_gold" % path, "wave_clear_gold values must be >= 0")
 	var seen_forms: Dictionary = {}
@@ -226,6 +227,7 @@ static func validate_enemy_resource(enemy_res: EnemyResource, path: String, diag
 	if enemy_res.population_weight < 1:
 		diag.add_error("%s::population_weight" % path, "population_weight must be >= 1")
 	_validate_packed_scene_root(enemy_res.model_path, "enemy.gd", path, "model_path", diag)
+	preload("res://System/combat/unit_contract_validator.gd").validate_packed_scene_contract(enemy_res.model_path, enemy_res, path, diag)
 
 
 static func validate_wave(wave: WaveResource, path: String, diag: CombatCompiler.Diagnostics) -> void:

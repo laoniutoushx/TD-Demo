@@ -163,7 +163,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-    if not mouse_click_check: return
+    if not mouse_click_check or BattleInput.ui() == null or not BattleInput.ui().owns(self): return
     if current_state not in [TALENT_STATE.Targeted_Indicate, TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate]:
         return
         
@@ -171,14 +171,17 @@ func _unhandled_input(event: InputEvent) -> void:
     if (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE) or \
        (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
         change_state(TALENT_STATE.Idle)
-        get_viewport().set_input_as_handled()
+        if event is InputEventMouseButton:
+            BattleInput.ui().consume_press(event)
+        else:
+            get_viewport().set_input_as_handled()
         return
 
     # 鼠标左键点击确认释放
     if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-        if not BattleInput.pointer_available(get_viewport(), event.position): return
+        if not BattleInput.pointer_available(get_viewport(), event.position, self): return
         _handle_talent_click_cast(event.position)
-        get_viewport().set_input_as_handled()
+        BattleInput.ui().consume_press(event)
 
 func _handle_talent_click_cast(screen_pos: Vector2) -> void:
     var camera = get_viewport().get_camera_3d()
@@ -243,29 +246,55 @@ func _handle_talent_click_cast(screen_pos: Vector2) -> void:
     if CommonUtil.is_flag_set(TalentResource.TALENT_TARGET_TYPE.UNIT, target_type):
         SOS.main.message_bar.set_message("没有选中任何有效单位")
 
+func ui_operation_valid() -> bool:
+    return PlayerController.is_live_selection_unit(unit)
+
+
+func set_ui_suspended(suspended: bool) -> void:
+    _update_range_indicator(not suspended and current_state != TALENT_STATE.Building_Indicate)
+    if current_state in [TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate]:
+        var player = SOS.main.player_controller if is_instance_valid(SOS.main) else null
+        if is_instance_valid(player):
+            if suspended:
+                player.hide_skill_scope()
+            else:
+                player.show_skill_scope(damage_range if damage_range > 0.0 else range, unit, release_distance)
+
+
+func cancel_ui_aim() -> void:
+    if current_state in [TALENT_STATE.Targeted_Indicate, TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate, TALENT_STATE.Building_Indicate]:
+        change_state(TALENT_STATE.Idle)
+
+
 # Handles everything related to changing states
 # You could also move each state's setup into a separate function if you had a lot to do.
 func change_state(new_state: TALENT_STATE) -> void:
+    var ui = BattleInput.ui()
+    var aiming := new_state in [TALENT_STATE.Targeted_Indicate, TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate, TALENT_STATE.Building_Indicate]
+    if aiming:
+        if not ui_operation_valid():
+            return
+        if ui == null or not ui.acquire(self, &"build" if new_state == TALENT_STATE.Building_Indicate else &"aim", cancel_ui_aim):
+            return
+
+    var was_indicating := current_state in [TALENT_STATE.Targeted_Indicate, TALENT_STATE.Building_Indicate, TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate]
     # 从前一个状态迁移过来时，执行操作
-    if (current_state == TALENT_STATE.Targeted_Indicate 
-        or current_state == TALENT_STATE.Building_Indicate 
-        or current_state == TALENT_STATE.Circle_Range_Indicate):
-        # 单位全局技能共享状态值 -1
-        unit.current_global_skill_state = 0
-        # player status 变更 DEFAULT
-        SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DEFAULT
-        # player cursor 变更 DEFAULT
-        SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
+    if was_indicating:
+        if is_instance_valid(unit):
+            unit.current_global_skill_state = 0
+        if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+            SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.DEFAULT
+            SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
+            SOS.main.player_controller.not_limit_move()
         mouse_click_check = false
 
-        slot.icon_texture.material.set_shader_parameter("enable_gradient", false)
-        var tween = create_tween()
-        tween.tween_property(slot, "scale", Vector2(1.0, 1.0), 0.1)
+        if is_instance_valid(slot):
+            if slot.icon_texture and slot.icon_texture.material:
+                slot.icon_texture.material.set_shader_parameter("enable_gradient", false)
+            var tween = create_tween()
+            tween.tween_property(slot, "scale", Vector2(1.0, 1.0), 0.1)
 
         _update_range_indicator(false)
-
-        # 恢复 cursor 移动
-        SOS.main.player_controller.not_limit_move()
 
         # 隐藏范围技能指示框
         if current_state == TALENT_STATE.Circle_Range_Indicate or current_state == TALENT_STATE.Direction_Indicate:
@@ -273,25 +302,27 @@ func change_state(new_state: TALENT_STATE) -> void:
                 SOS.main.player_controller.hide_skill_scope()
 
         if current_state == TALENT_STATE.Building_Indicate:
-            # 关闭 BuildingKeyIndicator
-            SOS.main.building_key_indicator.show_toggle()
-            # 销毁 turrent 
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.building_key_indicator):
+                if SOS.main.building_key_indicator.has_method(&"set_active"):
+                    SOS.main.building_key_indicator.set_active(false)
+                else:
+                    SOS.main.building_key_indicator.show_toggle()
             SignalBus.building_floor_indicator_hide.emit(talent_context)
-            # 如果切换到 Idle 状态，直接删除 turret（耦合代码）
-            if new_state == TALENT_STATE.Idle and SOS.main.turret_manager:
-                SOS.main.turret_manager.turret.queue_free()
-                SOS.main.turret_manager.cell_mesh_indicator.queue_free()
+            if new_state == TALENT_STATE.Idle and is_instance_valid(SOS.main) and is_instance_valid(SOS.main.turret_manager):
+                SOS.main.turret_manager.cancel_preview()
 
     # 旧状态
     current_state = new_state
+    if was_indicating and not aiming and ui != null:
+        ui.release(self)
 
     match current_state:
         TALENT_STATE.Circle_Range_Indicate:
-            slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
-
-            # 技能框放大
-            var tween = create_tween()
-            tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
+            if is_instance_valid(slot) and slot.icon_texture and slot.icon_texture.material:
+                slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
+            if is_instance_valid(slot):
+                var tween = create_tween()
+                tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
             _update_range_indicator(true)
@@ -303,7 +334,8 @@ func change_state(new_state: TALENT_STATE) -> void:
                     SOS.main.player_controller.show_skill_scope(aoe_radius, unit, release_distance)
 
             # 单位全局技能状态处理
-            unit.current_global_TALENT_STATE = 1
+            if is_instance_valid(unit):
+                unit.current_global_skill_state = 1
             # PlayerStatus 切换
             SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.CHOOSING_TARGETED_UNIT
             # 切换为十字准星光标，保持原生鼠标流畅显示，绝不隐藏鼠标
@@ -311,11 +343,11 @@ func change_state(new_state: TALENT_STATE) -> void:
             mouse_click_check = true
 
         TALENT_STATE.Targeted_Indicate:
-            slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
-
-            # 技能框放大
-            var tween = create_tween()
-            tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
+            if is_instance_valid(slot) and slot.icon_texture and slot.icon_texture.material:
+                slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
+            if is_instance_valid(slot):
+                var tween = create_tween()
+                tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位技能范围指示
             _update_range_indicator(true)
@@ -327,7 +359,8 @@ func change_state(new_state: TALENT_STATE) -> void:
                     SOS.main.player_controller.show_skill_scope(aoe_radius, unit, release_distance)
 
             # 单位全局技能状态处理
-            unit.current_global_skill_state = 1
+            if is_instance_valid(unit):
+                unit.current_global_skill_state = 1
             # PlayerStatus 切换
             SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.CHOOSING_TARGETED_UNIT
             # 切换为十字准星光标，保持原生鼠标流畅显示，绝不隐藏鼠标
@@ -336,33 +369,27 @@ func change_state(new_state: TALENT_STATE) -> void:
 
 
         TALENT_STATE.Building_Indicate:
-            slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
-
-            # 技能框放大
-            var tween = create_tween()
-            tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
-
-            # 单位技能范围指示
-            # var range_comp = CommonUtil.get_component_by_name(unit, "RangeIndicator")
-            # if range_comp:
-            #     range_comp.set_radius(release_distance)
+            if is_instance_valid(slot) and slot.icon_texture and slot.icon_texture.material:
+                slot.icon_texture.material.set_shader_parameter("enable_gradient", true)
+            if is_instance_valid(slot):
+                var tween = create_tween()
+                tween.tween_property(slot, "scale", Vector2(1.2, 1.2), 0.1)
 
             # 单位全局技能状态处理
-            unit.current_global_TALENT_STATE = 1
+            if is_instance_valid(unit):
+                unit.current_global_skill_state = 1
 
             # 开启 BuildingKeyIndicator（ 左键单击/ Esc 取消）
-            SOS.main.building_key_indicator.show_toggle()
-
-            # TODO 可以在此处注册 键盘 Esc 事件，取消 indicator
-
+            if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.building_key_indicator):
+                if SOS.main.building_key_indicator.has_method(&"set_active"):
+                    SOS.main.building_key_indicator.set_active(true)
+                else:
+                    SOS.main.building_key_indicator.show_toggle()
 
             # PlayerStatus 切换
             SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.CHOOSING_BUILDING_AREA
             # 切换鼠标光标
             SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.HAND)
-
-            # 针对无目标点击地面技能，停顿 0.1 s（修复点击建筑单位图标，立即再对应位置建造单位的 BUG）
-            await CommonUtil.await_timer(0.1)  # 等待一帧，确保状态切换
 
             # building floor indicator show by signal
             SignalBus.building_floor_indicator_show.emit(talent_context)
@@ -467,7 +494,9 @@ func _update_range_indicator(active: bool) -> void:
 
 
 func _exit_tree() -> void:
-    if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-        SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
-        SOS.main.player_controller.hide_skill_scope()
+    var ui = BattleInput.ui()
+    if current_state in [TALENT_STATE.Targeted_Indicate, TALENT_STATE.Circle_Range_Indicate, TALENT_STATE.Direction_Indicate, TALENT_STATE.Building_Indicate]:
+        cancel_ui_aim()
+    if ui != null and ui.active_owner == self:
+        ui.release(self)
     CommonUtil.release_detached_nodes(buff_map)

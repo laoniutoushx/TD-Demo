@@ -63,6 +63,7 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 		if is_instance_valid(base_node):
 			base_node.set(&"life", base_hp)
 	register_campaign_towers_on_builder(level_node.get(&"builder"), campaign_id)
+	register_campaign_towers_on_builder(level_node.get_node_or_null("InitialBuilderTower"), campaign_id)
 	_opening_withdrawn_count = 0
 	var lc: Variant = SOS.main.level_controller if is_instance_valid(SOS.main) else null
 	if ItemSystem.Balance.scenario_override.is_empty() and is_instance_valid(lc) and lc.save_service != null and not lc.pending_stash_indices.is_empty() and is_instance_valid(SystemUtil.item_system):
@@ -97,33 +98,81 @@ func on_blessing_draft_requested(kind: StringName, pick_count: int, min_rarity: 
 
 
 func open_next_queued_draft() -> void:
+	if not is_inside_tree() or not is_instance_valid(SOS.main) or not is_instance_valid(SOS.main.level_controller) or not SOS.main.level_controller.battle_active:
+		return
 	var lvl := _get_level()
 	var bctx: Variant = lvl.get(&"combat_context") if is_instance_valid(lvl) else null
 	if bctx == null or not is_instance_valid(draft_overlay) or draft_overlay.visible or not SOS.main.level_controller.game_ui.available():
 		return
-	var types: Dictionary = bctx.draft._collect_deployed_tower_types(bctx)
-	var cards: Array = []
-	while cards.is_empty() and not bctx.draft.offer_queue.is_empty():
-		cards = bctx.draft.pop_next_offer(types)
-		if cards.is_empty() and is_instance_valid(SOS.main.message_bar):
-			SOS.main.message_bar.set_message("当前没有可领取普通卡的防御塔")
-	if not cards.is_empty() and draft_overlay.has_method(&"open_draft"):
-		draft_overlay.call(&"open_draft", lvl, cards.size())
+	if draft_overlay.has_method(&"open_queued_draft"):
+		draft_overlay.call(&"open_queued_draft", lvl)
+
+
+const HERO_TOWER_ORDER := [
+	"jiu_xiao_thunder", "storm_spirit", "zhu_xian_crossbow", "void_ranger",
+	"shen_jiang_general", "zhen_yue_cannon", "flame_sovereign", "frost_empress",
+	"you_ming_lich", "shadow_warlock", "hun_yuan_magic", "starfall_oracle",
+	"tide_emperor", "chrono_warden", "wealth_marshal",
+]
+const NORMAL_TOWER_ORDER := [
+	"ba_gua_aura", "tai_ji_stele", "xuan_ming_array", "nan_ming_furnace",
+	"ju_bao_shrine", "war_drum_totem", "gravity_pylon", "silence_monolith",
+	"hex_totem", "venom_cauldron", "fodder_effigy", "impale_spike",
+	"mana_burn_obelisk", "jumang_sapling",
+]
+
+
+func _strip_legacy_building_skills(builder: BaseUnit) -> void:
+	if not is_instance_valid(builder):
+		return
+	var to_remove: Array[Skill] = []
+	for sk_v in builder.skill_map.values():
+		var sk: Skill = sk_v as Skill
+		if is_instance_valid(sk) and CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, sk.effect_type):
+			to_remove.append(sk)
+	for sk in to_remove:
+		builder.skill_map.erase(sk.code)
+		if builder.skill_metas != null and sk.skill_meta_res != null:
+			builder.skill_metas.erase(sk.skill_meta_res)
+		if sk.get_parent() == builder:
+			builder.remove_child(sk)
+		sk.queue_free()
 
 
 func register_campaign_towers_on_builder(builder: Variant, campaign_id: StringName = &"stage_01_campaign_20") -> void:
 	if not is_instance_valid(builder) or not is_instance_valid(SystemUtil.skill_system):
 		return
+	var b_unit := builder as BaseUnit
+	if is_instance_valid(b_unit):
+		_strip_legacy_building_skills(b_unit)
+		b_unit.set_meta(&"jingwei_roster", true)
 	var roster: Dictionary = Campaign20WaveFactoryScript.build_eastern_tower_roster(campaign_id)
 	var save_svc: Variant = SOS.main.level_controller.save_service if (is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller)) else null
+	var unlocked_list: Array[TurretResource] = []
 	for tower_id in roster.keys():
 		var t_res: TurretResource = roster[tower_id]
 		var is_unlocked: bool = t_res.unlocked_by_default or (save_svc != null and save_svc.is_tower_unlocked(String(tower_id)))
-		if not is_unlocked:
-			continue
-		if builder.skill_map.has(String(tower_id)):
-			continue
-		SystemUtil.skill_system.grant_build_tower(builder, t_res)
+		if is_unlocked:
+			unlocked_list.append(t_res)
+	unlocked_list.sort_custom(func(a: TurretResource, b: TurretResource) -> bool:
+		var a_hero: bool = a.can_level_up
+		var b_hero: bool = b.can_level_up
+		if a_hero != b_hero:
+			return a_hero
+		var order_arr := HERO_TOWER_ORDER if a_hero else NORMAL_TOWER_ORDER
+		var a_idx := order_arr.find(a.clz_name)
+		var b_idx := order_arr.find(b.clz_name)
+		if a_idx >= 0 and b_idx >= 0:
+			return a_idx < b_idx
+		if a_idx >= 0 or b_idx >= 0:
+			return a_idx >= 0
+		return a.money_cost < b.money_cost
+	)
+	for t_res in unlocked_list:
+		if not builder.skill_map.has(String(t_res.clz_name)):
+			SystemUtil.skill_system.grant_build_tower(builder, t_res)
+	if is_instance_valid(BaseSlot.action_bar) and BaseSlot.action_bar.active_unit == builder:
+		BaseSlot.action_bar.refresh_unit(builder)
 
 
 func _get_level() -> Node:
@@ -173,6 +222,10 @@ func _setup_opening_blessing_and_wave_btn(layer: CanvasLayer, wave_manager: Vari
 func _exit_tree() -> void:
 	if SignalBus.wave_start.is_connected(_on_wave_started_ui):
 		SignalBus.wave_start.disconnect(_on_wave_started_ui)
+	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and is_instance_valid(SOS.main.level_controller.game_ui):
+		var ui = SOS.main.level_controller.game_ui
+		if ui.idle.is_connected(open_next_queued_draft):
+			ui.idle.disconnect(open_next_queued_draft)
 
 
 func _on_wave_started_ui(wave_index: int, _wave_resource: Variant, _wave_resources: Array) -> void:

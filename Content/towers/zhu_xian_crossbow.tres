@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "诛仙神弩圣"
+desc = "[英雄塔·金系物理] 85金·可升星升级至Lv.25。核心技能：多重箭+远程狙击+镜像，高攻速多目标暴击输出（极速暴击连弩流主C，可与南明离火炉合体为祝融火猫塔）。"
 icon_path = "res://Asserts/Images/icon/skill/mult_attack.png"
 attack_element_type = 1
 money_cost = 85.0

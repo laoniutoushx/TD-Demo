@@ -8,9 +8,14 @@ func _on_slot_left_clicked(slot: BaseSlot) -> void:
 	var level = SOS.main.level_controller._cur_scene
 	var panel: Control = level.ui.talent_choose
 	if not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(panel, &"talent", func():
-		panel.hide()
-		SOS.main.player_controller.player_status = PlayerController.PLAYER_STATUS.DEFAULT
-		level.action_bar.restore_from_aiming()
+		if is_instance_valid(panel):
+			panel.hide()
+			if panel.has_method(&"reset_cards"):
+				panel.reset_cards()
+		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+			SOS.main.player_controller.player_status = PlayerController.PLAYER_STATUS.DEFAULT
+		if is_instance_valid(level) and is_instance_valid(level.action_bar):
+			level.action_bar.restore_from_aiming()
 	): return
 	# 切换玩家状态
 	SOS.main.player_controller.player_status = SOS.main.player_controller.PLAYER_STATUS.CHOOSING_TALENT

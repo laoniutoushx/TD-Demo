@@ -24,6 +24,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "聚宝财神龛"
+desc = "[普通塔·固定Lv.1] 95金·限1座·不可升级。每波清场固定+48金，自带点金手(+35金+减CD)，前期滚雪球核心。"
 icon_path = "res://Asserts/Images/icon/talent/greedy_talent.png"
 attack_element_type = 2
 money_cost = 95.0

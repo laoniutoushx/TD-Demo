@@ -27,6 +27,7 @@ func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
 	var unit_instance: BaseUnit = unit_resource.model_path.instantiate()
 	unit_instance.clazz = unit_resource
 	unit_instance = CommonUtil.bean_properties_copy(unit_resource, unit_instance)
+	unit_instance.set_meta(&"_factory_initialized", true)
 	
 	if unit_resource is EnemyResource:
 		unit_instance.use_layered_defense = unit_resource.use_layered_defense

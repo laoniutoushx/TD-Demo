@@ -27,6 +27,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "太阴冰魄仙"
+desc = "[英雄塔·水系法控] 110金·可升星升级至Lv.25。核心技能：霜冻新星+连环霜冻+暴风雪+冰霜之箭，强力减速冻结与群伤（冰火双神融毁流核心）。"
 icon_path = "res://Asserts/Images/icon/skill/ice_storm.png"
 attack_element_type = 3
 money_cost = 110.0

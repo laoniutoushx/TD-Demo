@@ -24,6 +24,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "时序虚空使"
+desc = "[英雄塔·水系时序] 110金·可升星升级至Lv.25。核心技能：时间锁定+时空回溯+重力漩涡，定身聚怪与控场（可与玄冥寒冰阵合体为暗黑狱锁塔）。"
 icon_path = "res://Asserts/Images/icon/skill/force_field.png"
 attack_element_type = 3
 money_cost = 110.0

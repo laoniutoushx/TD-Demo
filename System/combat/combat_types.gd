@@ -70,18 +70,47 @@ class LeaseScope extends RefCounted:
 	func track(lease: Lease, release_fn: Callable) -> Lease:
 		if lease != null and lease.is_valid() and release_fn.is_valid():
 			_entries.append({
+				"kind": "lease",
 				"lease": lease,
 				"release_fn": release_fn,
 			})
 		return lease
 
+	func track_callback(cb: Callable) -> void:
+		if cb.is_valid():
+			_entries.append({
+				"kind": "callback",
+				"cb": cb,
+			})
+
+	func track_signal(sig: Signal, cb: Callable) -> void:
+		if cb.is_valid():
+			if not sig.is_connected(cb):
+				sig.connect(cb)
+			_entries.append({
+				"kind": "signal",
+				"signal": sig,
+				"cb": cb,
+			})
+
 	func release_all() -> void:
 		for i in range(_entries.size() - 1, -1, -1):
 			var entry: Dictionary = _entries[i]
-			var lease: Lease = entry.get("lease")
-			var release_fn: Callable = entry.get("release_fn")
-			if lease != null and lease.is_valid() and release_fn.is_valid():
-				release_fn.call(lease)
+			var kind: String = str(entry.get("kind", "lease"))
+			if kind == "callback":
+				var cb: Callable = entry.get("cb")
+				if cb.is_valid():
+					cb.call()
+			elif kind == "signal":
+				var sig: Signal = entry.get("signal")
+				var cb: Callable = entry.get("cb")
+				if cb.is_valid() and sig.is_connected(cb):
+					sig.disconnect(cb)
+			else:
+				var lease: Lease = entry.get("lease")
+				var release_fn: Callable = entry.get("release_fn")
+				if lease != null and lease.is_valid() and release_fn.is_valid():
+					release_fn.call(lease)
 		_entries.clear()
 
 	func size() -> int:

@@ -58,7 +58,6 @@ func start():
 		enemy_instance.wave_index = wave_index
 		if wave_index == -1 or wave_index == -2:
 			enemy_instance.set_meta(&"resource_enemy", true)
-		get_parent().register_enemy(enemy_instance, wave_index)
 		
 		# y offset
 		if is_instance_valid(_start_node):
@@ -71,12 +70,14 @@ func start():
 			var lane_offset := _compute_lane_offset(i, _enemy_spawner_res.enemy_amount)
 			enemy_instance.set_baked_path(baked_path, lane_offset)
 			container.add_child(enemy_instance)
+			get_parent().register_enemy(enemy_instance, wave_index)
 
 			await CommonUtil.await_timer(_enemy_spawner_res.spawn_interval)
 			if not is_inside_tree() or is_game_over:
 				return
 		elif _path != null:
 			_path.add_child(enemy_instance)
+			get_parent().register_enemy(enemy_instance, wave_index)
 			await CommonUtil.await_timer(_enemy_spawner_res.spawn_interval)
 			if not is_inside_tree() or is_game_over:
 				return

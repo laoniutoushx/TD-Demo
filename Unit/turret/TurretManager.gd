@@ -6,13 +6,15 @@ const HOLOGRAM_VALID_MAT: Material = preload("res://Asserts/shared/shader/3d/bui
 const HOLOGRAM_INVALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_invalid_mat.tres")
 const TACTICAL_GRID_SCENE: PackedScene = preload("res://Components/tactical_grid/tactical_grid_controller.tscn")
 const TowerEvolutionServiceScript = preload("res://System/combat/tower_evolution_service.gd")
+const TowerPreviewGhostScript = preload("res://Unit/turret/tower_preview_ghost.gd")
 
 ## 2m 细分网格与标准 4m x 4m 防御塔体系
 const SUBCELL_SIZE: float = 2.0
 const DEFAULT_TOWER_FOOTPRINT: Vector2i = Vector2i(2, 2) # 2x2 子格 = 4m x 4m 物理塔
 
 @export var cell_mesh_indicator_scene: PackedScene
-var turret: BaseUnit
+var turret: Node3D
+var preview_ghost: Node3D
 var cell_mesh_indicator: MeshInstance3D
 var tactical_grid: Node3D
 var skill_context: SkillContext
@@ -141,48 +143,18 @@ func placement_position(base_subcell: Vector3i, definition: BaseUnitResource = n
 	return grid.to_global(local) if is_instance_valid(grid) else local
 
 func _apply_hologram(is_valid: bool) -> void:
-	if not is_instance_valid(turret): return
-	var target_mat = HOLOGRAM_VALID_MAT if is_valid else HOLOGRAM_INVALID_MAT
-	for node in turret.find_children("*", "MeshInstance3D"):
-		var mesh: MeshInstance3D = node as MeshInstance3D
-		if mesh == null: continue
-		if mesh.name == "mesh_standing" or mesh.name == "ProjectionVolume" or mesh.is_in_group("range_indicator") or mesh.is_in_group("no_hologram"): continue
-		if not _turret_original_materials.has(mesh):
-			_turret_original_materials[mesh] = mesh.material_override
-		mesh.material_override = target_mat
+	if is_instance_valid(preview_ghost):
+		preview_ghost.set_hologram_valid(is_valid)
 
 func _restore_turret_materials() -> void:
-	for mesh in _turret_original_materials:
-		if is_instance_valid(mesh):
-			mesh.material_override = _turret_original_materials[mesh]
 	_turret_original_materials.clear()
 
 func _update_range_indicator(show: bool) -> void:
-	if not is_instance_valid(turret):
-		_active_range_indicator = null
+	if is_instance_valid(preview_ghost):
+		preview_ghost.set_range_visible(show, preview_valid)
+		_active_range_indicator = preview_ghost.get_node_or_null("RangeIndicator") if show else null
 		return
-	if show:
-		var indicator = turret.get_node_or_null("RangeIndicator")
-		if is_instance_valid(indicator):
-			_active_range_indicator = indicator
-			if "attack_range" in turret and indicator.has_method("set_radius"):
-				indicator.call("set_radius", float(turret.attack_range))
-			if indicator.has_method("set_preview_valid"):
-				indicator.call("set_preview_valid", preview_valid)
-			if indicator.has_method("show_indicator"):
-				indicator.call("show_indicator")
-			elif indicator.has_method("show"):
-				indicator.show()
-			elif "visible" in indicator:
-				indicator.visible = true
-	elif is_instance_valid(_active_range_indicator):
-		if _active_range_indicator.has_method("hide_indicator"):
-			_active_range_indicator.call("hide_indicator")
-		elif _active_range_indicator.has_method("hide"):
-			_active_range_indicator.hide()
-		elif "visible" in _active_range_indicator:
-			_active_range_indicator.visible = false
-		_active_range_indicator = null
+	_active_range_indicator = null
 
 func callable_build_turret(ray: RayCast3D, _grid: GridMap) -> void:
 	preview_valid = false
@@ -219,19 +191,14 @@ func callable_build_turret(ray: RayCast3D, _grid: GridMap) -> void:
 			cell_mesh_indicator.material_override.set_shader_parameter("ColorParameter", col)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(turret) or skill_context == null or not BattleInput.ui().owns(skill_context.skill, &"build"): return
+	var active_skill: Skill = skill_context.skill if skill_context != null and is_instance_valid(skill_context.skill) else null
+	if active_skill == null or not BattleInput.ui().owns(active_skill, &"build"):
+		return
 
-	# 1. 鼠标右键或 ESC 键一键安全取消建造
+	# 1. 鼠标右键或 ESC 键一键安全取消建造（先由 Skill 退出状态，再统一清理预览）
 	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed) or \
 	   (event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed):
-		cancel_preview()
-		if skill_context and is_instance_valid(skill_context.skill):
-			skill_context.skill.change_state(Skill.SKILL_STATE.Idle)
-		var action_bar_ref = BaseSlot.action_bar if is_instance_valid(BaseSlot.action_bar) else (SOS.main.get(&"action_bar") if is_instance_valid(SOS.main) else null)
-		if action_bar_ref != null and action_bar_ref.has_method(&"restore_from_aiming"):
-			action_bar_ref.restore_from_aiming()
-		if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
-			SOS.main.player_controller.switch_cursor(Constants.CURSOR_STATUS.DEFAULT)
+		active_skill.change_state(Skill.SKILL_STATE.Idle)
 		if event is InputEventMouseButton:
 			BattleInput.ui().consume_press(event)
 		else:
@@ -240,7 +207,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# 2. 鼠标左键点击确认建造
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		if not BattleInput.pointer_available(get_viewport(), event.position, skill_context.skill): return
+		if not is_instance_valid(turret):
+			return
+		if not BattleInput.pointer_available(get_viewport(), event.position, active_skill): return
 		var camera = get_viewport().get_camera_3d()
 		if camera is RayPicker:
 			camera.ray_cast_3d.force_raycast_update()
@@ -257,70 +226,85 @@ func confirm_build(cell: Vector3i, keep_placing: bool = false) -> bool:
 	var is_opening_gate := level != null and level.wave_manager != null and level.wave_manager.cur_wave_index == 0
 	if is_opening_gate and is_instance_valid(level.draft_overlay) and level.draft_overlay.visible:
 		return false
-	if not is_instance_valid(turret) or skill_context == null or placement_reason(cell) != "": return false
-	var skill := skill_context.skill
-	if not is_instance_valid(skill):
+	var ctx: SkillContext = skill_context
+	if not is_instance_valid(turret) or ctx == null or placement_reason(cell) != "": return false
+	var skill := ctx.skill
+	if not is_instance_valid(skill) or skill.skill_meta_res == null or skill.skill_meta_res.building_res == null:
 		return false
 	if not skill.cool_down_timer.is_stopped():
 		SOS.main.message_bar.set_message("建造冷却中 · %.1f 秒" % skill.cool_down_timer.time_left)
 		return false
-	var reason := SOS.main.player_controller.validate_skill_cost(skill_context)
+	var reason := SOS.main.player_controller.validate_skill_cost(ctx)
 	if reason != "":
 		SOS.main.message_bar.set_message(reason)
 		return false
-	var building: BaseUnit = turret
+	var building_def: BaseUnitResource = skill.skill_meta_res.building_res
 	var point := placement_position(cell) + Vector3.UP * 0.001
-	var cells := footprint_cells(cell)
-	var fp := get_effective_footprint()
-	_restore_turret_materials()
-	_update_range_indicator(false)
-	skill_context.building = building
-	skill_context.callback = _finish_building.bind(building, point)
-	building.global_position = point
-	var previous_release := skill_context.release_id
+	var cells := footprint_cells(cell, building_def)
+	var fp := get_effective_footprint(building_def)
+	var built_holder: Array = []
+
+	ctx.building = null
+	ctx.callback = Callable()
+	ctx.building_factory = func() -> BaseUnit:
+		var building: BaseUnit = SystemUtil.unit_system.create_unit(building_def, SOS.main.player_controller.player_group_idx)
+		if not is_instance_valid(building):
+			return null
+		building.defer_combat_activation = true
+		add_child(building)
+		building.global_position = point
+		var bid := building.get_instance_id()
+		for reserved_cell in cells:
+			occupied[reserved_cell] = bid
+		building.set_meta("build_cell", cell)
+		building.set_meta("build_cells", cells)
+		building.tree_exiting.connect(_release_cells.bind(cells, bid), CONNECT_ONE_SHOT)
+		building.logical_death.connect(_on_building_left.bind(cells, bid), CONNECT_ONE_SHOT)
+		ctx.callback = _finish_building.bind(building, point)
+		built_holder.append(building)
+		return building
+
+	var previous_release := ctx.release_id
 	skill.change_state(Skill.SKILL_STATE.Release, keep_placing)
-	skill_context.building = null
-	skill_context.callback = Callable()
-	if skill_context.release_id == previous_release:
-		_apply_hologram(preview_valid)
-		_update_range_indicator(true)
+	ctx.building_factory = Callable()
+	ctx.building = null
+	ctx.callback = Callable()
+	if ctx.release_id == previous_release or built_holder.is_empty():
 		return false
 
-	turret = null
-	preview_valid = false
-	for reserved_cell in cells: occupied[reserved_cell] = building.get_instance_id()
-	building.set_meta("build_cell", cell)
-	building.set_meta("build_cells", cells)
-	building.tree_exiting.connect(_release_cells.bind(cells, building.get_instance_id()), CONNECT_ONE_SHOT)
-	building.logical_death.connect(_on_building_left.bind(cells, building.get_instance_id()), CONNECT_ONE_SHOT)
 	var clearance := maxf(float(fp.x), float(fp.y)) * SUBCELL_SIZE * 0.72
 	if is_instance_valid(SystemUtil.item_system):
 		SystemUtil.item_system.eject_chests_from_footprint(point, clearance, get_tree())
-	if keep_placing and skill.current_state == Skill.SKILL_STATE.Building_Indicate:
-		skill_context.cost_paid = false
-		var next_reason := SOS.main.player_controller.validate_skill_cost(skill_context)
+	if keep_placing and skill.current_state == Skill.SKILL_STATE.Building_Indicate and skill_context == ctx and is_instance_valid(turret):
+		ctx.cost_paid = false
+		var next_reason := SOS.main.player_controller.validate_skill_cost(ctx)
 		if next_reason.is_empty():
-			_spawn_preview(skill.skill_meta_res.building_res)
-			if is_instance_valid(turret):
-				turret.global_position = point
+			turret.global_position = point
 			var camera := get_viewport().get_camera_3d()
 			if camera is RayPicker:
 				callable_build_turret(camera.ray_cast_3d, grid)
 		else:
 			SOS.main.message_bar.set_message(next_reason)
 			skill.change_state(Skill.SKILL_STATE.Idle)
+	elif not keep_placing and (skill_context == ctx or is_instance_valid(turret)):
+		cancel_preview()
 	return true
 
 func _finish_building(building: BaseUnit, point: Vector3) -> void:
-	if not is_instance_valid(building): return
+	if not is_instance_valid(building) or not building.is_inside_tree() or not building.is_alive():
+		return
+	var level := get_parent() as Level
+	var bctx: Variant = level.combat_context if level != null else null
+	if not building.activate_combat(bctx):
+		if building.has_meta("build_cells"):
+			_release_cells(building.get_meta("build_cells"), building.get_instance_id())
+		building.queue_free()
+		return
 	building.global_position = point
 	building.player_group = SOS.main.player_controller.get_player_group_idx()
 	building.player_owner_idx = SOS.main.player_controller.get_player_idx()
 	building.change_state(Turret.TurretState.IDLE)
 	building.set_meta(&"paid_feathers", maxi(0, int(building.money_cost)))
-	var level := get_parent() as Level
-	if level != null and level.combat_context != null:
-		level.combat_context.register_unit(building)
 
 
 func _can_manage_prototype_tower(tower: Turret) -> bool:
@@ -451,24 +435,16 @@ func _on_building_floor_indicator_show(context: SkillContext) -> void:
 func _spawn_preview(definition: BaseUnitResource) -> void:
 	if definition == null:
 		return
-	turret = SystemUtil.unit_system.create_unit(definition, SOS.main.player_controller.player_group_idx)
-	add_child(turret)
+	preview_ghost = TowerPreviewGhostScript.build_from_resource(definition)
+	turret = preview_ghost
+	add_child(preview_ghost)
 	_apply_hologram(false)
 	_update_range_indicator(true)
 
 func _on_building_floor_indicator_hide(context: SkillContext) -> void:
-	if context != skill_context: return
-	SignalBus.ray_picker_unregist.emit(callable_build_turret)
-	_clear_cell_mesh_indicator_in_position()
-	_restore_turret_materials()
-	_update_range_indicator(false)
-	if is_instance_valid(tactical_grid):
-		tactical_grid.hide_grid()
-	if is_instance_valid(cell_mesh_indicator): cell_mesh_indicator.queue_free()
-	cell_mesh_indicator = null
-	if context.cost_paid:
-		turret = null
-		preview_valid = false
+	if context != skill_context:
+		return
+	cancel_preview()
 
 func set_preview_suspended(suspended: bool) -> void:
 	for visual in [turret, cell_mesh_indicator]:
@@ -489,8 +465,11 @@ func cancel_preview() -> void:
 	if is_instance_valid(turret): turret.queue_free()
 	if is_instance_valid(cell_mesh_indicator): cell_mesh_indicator.queue_free()
 	turret = null
+	preview_ghost = null
 	cell_mesh_indicator = null
 	preview_valid = false
+	last_reason = ""
+	skill_context = null
 
 func _clear_cell_mesh_indicator_in_position() -> void:
 	for indicator in cell_mesh_container.values():

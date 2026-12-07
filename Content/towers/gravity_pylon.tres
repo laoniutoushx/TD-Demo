@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "虚空聚怪阵"
+desc = "[普通塔·固定Lv.1] 80金·限2座·不可升级。技能：重力漩涡，将散开怪群聚拢以最大化溅射/AOE输出。"
 icon_path = "res://Asserts/Images/icon/skill/force_field.png"
 attack_element_type = 5
 money_cost = 80.0

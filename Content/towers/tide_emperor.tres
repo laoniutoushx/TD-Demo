@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "潮汐海皇"
+desc = "[英雄塔·土系控场] 120金·可升星升级至Lv.25。核心技能：幽灵船+潮汐使者+震荡波+战争践踏，团控+破壳（可与玄冥寒冰阵合体为暗黑狱锁塔）。"
 icon_path = "res://Asserts/Images/icon/turret/cannon.png"
 attack_element_type = 5
 money_cost = 120.0

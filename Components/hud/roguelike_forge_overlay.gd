@@ -26,11 +26,8 @@ var _card_panels: Array[PanelContainer] = []
 
 func _ready() -> void:
 	visible = false
-	if is_instance_valid(SystemUtil.item_system):
-		SystemUtil.item_system.loot_recorded.connect(func(action, _item):
-			if action == &"auto_pickup" and visible:
-				refresh()
-		)
+	if is_instance_valid(SystemUtil.item_system) and not SystemUtil.item_system.loot_recorded.is_connected(_on_loot_recorded):
+		SystemUtil.item_system.loot_recorded.connect(_on_loot_recorded)
 	theme = HudPanelStyleScript.make_compact_theme(14)
 	custom_minimum_size = PANEL_SIZE
 	size = PANEL_SIZE
@@ -209,9 +206,21 @@ func _refresh_recovery() -> void:
 	_recovery_button.text = "自动回收 Lv.3" if _recovery_button.disabled else "回收 Lv.%d · %d 金" % [tower.recovery_level + 1, tower.recovery_cost()]
 
 
+func _exit_tree() -> void:
+	if is_instance_valid(SystemUtil.item_system) and SystemUtil.item_system.loot_recorded.is_connected(_on_loot_recorded):
+		SystemUtil.item_system.loot_recorded.disconnect(_on_loot_recorded)
+
+
+func _on_loot_recorded(action: StringName, _item: Variant) -> void:
+	if action == &"auto_pickup" and visible:
+		refresh()
+
+
 func open_forge() -> void:
+	var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+	if not is_instance_valid(self) or ui == null or not ui.acquire(self, &"panel", close_forge):
+		return
 	_refresh_recovery()
-	if not is_instance_valid(self) or not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(self, &"panel", close_forge): return
 	refresh()
 	visible = true
 	_center_in_viewport()
@@ -226,8 +235,16 @@ func _hide_recovery_preview() -> void:
 
 func close_forge() -> void:
 	_hide_recovery_preview()
-	if preload("res://Scripts/utils/BattleInput.gd").ui() != null: preload("res://Scripts/utils/BattleInput.gd").ui().release(self)
 	visible = false
+	var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+	if ui != null:
+		ui.release(self)
+
+
+func set_ui_suspended(is_suspended: bool) -> void:
+	visible = not is_suspended
+	if is_suspended:
+		_hide_recovery_preview()
 
 
 func toggle_forge() -> void:
@@ -335,8 +352,13 @@ func _build_item_card(idx: int, it: ItemResource) -> PanelContainer:
 		if ev is InputEventMouseButton and ev.pressed:
 			var mb := ev as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_LEFT:
+				card.accept_event()
 				_on_card_left_clicked(idx, mb.shift_pressed or mb.ctrl_pressed)
 			elif mb.button_index == MOUSE_BUTTON_RIGHT:
+				card.accept_event()
+				var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+				if ui != null:
+					ui.consume_press(mb)
 				_on_card_right_clicked(idx)
 	)
 	card.mouse_entered.connect(func() -> void:

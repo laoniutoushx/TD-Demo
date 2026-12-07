@@ -22,6 +22,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "静默咒塔"
+desc = "[普通塔·固定Lv.1] 80金·限1座·不可升级。技能：静默封印，降低范围内敌人魔抗25%并封锁敌方施法。"
 icon_path = "res://Asserts/Images/icon/skill/scream_pain.png"
 attack_element_type = 3
 money_cost = 80.0

@@ -130,6 +130,7 @@ func on_removed_from_battle_context() -> void:
 
 func _exit_tree() -> void:
 	_release_crisis_slow_lease()
+	super._exit_tree()
 
 
 func process_pantheon_debuffs(delta: float) -> void:

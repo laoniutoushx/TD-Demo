@@ -21,6 +21,7 @@ can_level_up = false
 max_unit_level = 1
 model_path = ExtResource("2_mdl")
 title = "献祭灵偶"
+desc = "[普通塔·固定Lv.1] 110金·限3座·不可升级。高白字四维(16/16/20/16)，专供英雄塔吞噬吸收永久属性。"
 icon_path = "res://Asserts/Images/icon/skill/force_field.png"
 attack_element_type = 5
 money_cost = 110.0

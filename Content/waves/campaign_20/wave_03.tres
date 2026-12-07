@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://Unit/enemy/EnemySpawnResource.gd" id="1_spw"]
 [ext_resource type="Script" path="res://System/item_system/domain/item_resource.gd" id="2_itm"]
-[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/ghost.tscn" id="3_mdl"]
+[ext_resource type="PackedScene" path="res://Unit/enemy/scenes/tribal.tscn" id="3_mdl"]
 [ext_resource type="Script" path="res://Unit/enemy/EnemyResource.gd" id="4_enm"]
 [ext_resource type="Script" path="res://System/skill_system/domain/SkillMetaResource.gd" id="5_skl"]
 [ext_resource type="Script" path="res://Waves/WaveResource.gd" id="6_wav"]
@@ -22,12 +22,12 @@ money_reward = 5
 max_health = 395.6
 move_speed = 4.6
 turn_speed = 8.0
-anim_attack = "attack"
-anim_run = "running"
-anim_walk = "walk"
-anim_idle = "idel"
-anim_death = "destory"
-anim_release = "release"
+anim_attack = ""
+anim_run = "Fast_Flying"
+anim_walk = "Fast_Flying"
+anim_idle = "Flying_Idle"
+anim_death = "Death"
+anim_release = ""
 
 [sub_resource type="Resource" id="Resource_spawner_norm"]
 script = ExtResource("1_spw")

@@ -172,11 +172,14 @@ func _set_evolution_visible(show_bar: bool) -> void:
 
 
 func _on_units_selected(unit_map: Dictionary, _mouse_pos: Vector3 = Vector3.ZERO, _status: int = 0) -> void:
+	var prev_selected := _selected_turret
 	_selected_turret = null
 	if unit_map.size() == 1:
 		var u: Variant = unit_map.values()[0]
 		if _is_evolvable_turret(u):
 			_selected_turret = u as Turret
+	if is_instance_valid(material_picker) and material_picker.visible and _selected_turret != prev_selected:
+		_close_material_picker()
 	if is_instance_valid(forge_overlay):
 		forge_overlay.set_selected_unit(_selected_turret)
 	_set_evolution_visible(_selected_turret != null)
@@ -466,7 +469,9 @@ func _refresh_picker_candidates() -> void:
 func _close_material_picker() -> void:
 	if is_instance_valid(material_picker):
 		material_picker.hide()
-		preload("res://Scripts/utils/BattleInput.gd").ui().release(material_picker)
+		var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+		if ui != null:
+			ui.release(material_picker)
 
 
 func _open_material_picker(mode: StringName) -> bool:
@@ -559,11 +564,16 @@ func _setup_challenge_menu(level: Level, layer: CanvasLayer, forge_button: Butto
 	)
 	menu.popup_hide.connect(func():
 		var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
-		if not ui.suspended:
+		if ui != null and not ui.suspended:
 			ui.release(menu)
 	)
 	entrance.pressed.connect(func():
-		if not preload("res://Scripts/utils/BattleInput.gd").ui().acquire(menu, &"panel", menu.hide): return
+		if menu.visible:
+			menu.hide()
+			return
+		var ui = preload("res://Scripts/utils/BattleInput.gd").ui()
+		if ui == null or not ui.acquire(menu, &"panel", menu.hide):
+			return
 		menu.clear()
 		for id in 2:
 			var is_wood := id == 1

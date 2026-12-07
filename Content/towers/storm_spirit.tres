@@ -25,6 +25,7 @@ can_level_up = true
 max_unit_level = 25
 model_path = ExtResource("2_mdl")
 title = "风暴雷灵"
+desc = "[英雄塔·金系副C] 110金·可升星升级至Lv.25。核心技能：等离子场+风暴之眼+雷霆一击+风暴之锤，群体感电破盾与范围晕控。"
 icon_path = "res://Asserts/Images/icon/turret/light_chain.png"
 attack_element_type = 1
 money_cost = 110.0
