@@ -79,6 +79,14 @@ func bind_unit(target: Node3D) -> void:
 	if not is_instance_valid(target):
 		return
 	_target_ref = weakref(target)
+	var body_meshes: Array = target.call(&"get_body_meshes") if target.has_method(&"get_body_meshes") else []
+	if not body_meshes.is_empty():
+		for mi_v in body_meshes:
+			if is_instance_valid(mi_v) and mi_v is MeshInstance3D:
+				var mi := mi_v as MeshInstance3D
+				_saved_overlays.append({"mesh": weakref(mi), "prev": mi.material_overlay})
+				mi.material_overlay = _overlay_mat
+		return
 	for node in target.find_children("*", "MeshInstance3D", true, false):
 		if not (node is MeshInstance3D):
 			continue
@@ -119,7 +127,7 @@ func set_stage_state(elapsed: float, total_duration: float = 6.0) -> void:
 		if is_instance_valid(embers):
 			embers.emitting = true
 		if is_instance_valid(berserk_light):
-			berserk_light.light_energy = lerpf(1.5, 3.2, t)
+			VFXSystem.update_effect_light(berserk_light, lerpf(1.5, 3.2, t))
 	elif elapsed < s2_end:
 		# Stage 2 (0.4 - 1.0s): Power infusion + fiery radial pressure burst + full body wrap
 		var t := clampf((elapsed - s1_end) / (s2_end - s1_end), 0.0, 1.0)
@@ -144,7 +152,7 @@ func set_stage_state(elapsed: float, total_duration: float = 6.0) -> void:
 		if is_instance_valid(embers):
 			embers.emitting = true
 		if is_instance_valid(berserk_light):
-			berserk_light.light_energy = lerpf(3.2, 5.2, sin(t * PI))
+			VFXSystem.update_effect_light(berserk_light, lerpf(3.2, 5.2, sin(t * PI)))
 	elif elapsed < s3_end:
 		# Stage 3 (1.0 - 5.0s): Sustained berserk flame wrap + rhythmic ground pulse rings
 		if is_instance_valid(chest_core):
@@ -164,7 +172,7 @@ func set_stage_state(elapsed: float, total_duration: float = 6.0) -> void:
 		if is_instance_valid(embers):
 			embers.emitting = true
 		if is_instance_valid(berserk_light):
-			berserk_light.light_energy = 3.6 + 0.6 * sin(elapsed * 9.0)
+			VFXSystem.update_effect_light(berserk_light, 3.6 + 0.6 * sin(elapsed * 9.0))
 	else:
 		# Stage 4 (5.0 - 6.0s): Power decay, flames subside, drifting embers
 		var t := clampf((elapsed - s3_end) / maxf(0.1, total_duration - s3_end), 0.0, 1.0)
@@ -181,7 +189,7 @@ func set_stage_state(elapsed: float, total_duration: float = 6.0) -> void:
 		if is_instance_valid(embers):
 			embers.emitting = t < 0.45
 		if is_instance_valid(berserk_light):
-			berserk_light.light_energy = lerpf(3.4, 0.0, t)
+			VFXSystem.update_effect_light(berserk_light, lerpf(3.4, 0.0, t))
 
 
 func seek_preview(elapsed: float, total_duration: float = 6.0) -> void:
@@ -206,7 +214,7 @@ func stop_and_fade() -> void:
 		if is_instance_valid(m):
 			m.visible = false
 	if is_instance_valid(berserk_light):
-		berserk_light.light_energy = 0.0
+		VFXSystem.update_effect_light(berserk_light, 0.0)
 
 
 func _exit_tree() -> void:

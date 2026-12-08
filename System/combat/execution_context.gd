@@ -15,7 +15,7 @@ var target_ref: WeakRef = null
 var source_snapshot: Dictionary = {}
 var params: Dictionary = {}
 var trace: Array[Dictionary] = []
-var trace_enabled: bool = OS.is_debug_build()
+var trace_enabled := false
 
 
 static func create_for_cast(

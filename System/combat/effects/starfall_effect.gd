@@ -53,16 +53,14 @@ class _StarfallRuntime extends EffectRuntime:
 		_primary_hit_done = false
 
 		var enemy_offsets: Array[Vector3] = []
-		var loop := Engine.get_main_loop()
-		if loop is SceneTree:
-			var r_sq := _def.radius * _def.radius
-			for node in (loop as SceneTree).get_nodes_in_group("enemy"):
-				if is_instance_valid(node) and node is BaseUnit:
-					var e := node as BaseUnit
-					if e.is_alive() and e.player_group != _source.player_group:
-						var pos: Vector3 = e.global_position
-						if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
-							enemy_offsets.append(pos - _center)
+		var r_sq := _def.radius * _def.radius
+		for node in SkillSystem.query_enemies_or_all(_center, _def.radius, true):
+			if is_instance_valid(node) and node is BaseUnit:
+				var e := node as BaseUnit
+				if e.is_alive() and e.player_group != _source.player_group:
+					var pos: Vector3 = e.global_position
+					if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
+						enemy_offsets.append(pos - _center)
 
 		var sys_util := _get_autoload(^"SystemUtil")
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
@@ -96,16 +94,19 @@ class _StarfallRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+
 	func _deal_starfall_wave(include_primary_bonus: bool) -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
 		var r_sq := _def.radius * _def.radius
 		var nearest: BaseUnit = null
 		var nearest_d2 := INF
 		var in_zone: Array[BaseUnit] = []
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(_center, _def.radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

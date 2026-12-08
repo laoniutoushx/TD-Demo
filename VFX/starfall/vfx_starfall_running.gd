@@ -291,13 +291,13 @@ func set_stage_state(elapsed: float) -> void:
 	if is_instance_valid(star_light):
 		if elapsed < s2:
 			star_light.position = _caster_local + Vector3(0.0, 2.2, 0.0)
-			star_light.light_energy = 2.6
+			VFXSystem.update_effect_light(star_light, 2.6)
 		elif elapsed < s3:
 			star_light.position = Vector3(0.0, 3.0, 0.0)
-			star_light.light_energy = 6.2
+			VFXSystem.update_effect_light(star_light, 6.2)
 		else:
 			var ft := clampf((elapsed - s3) / maxf(0.1, total - s3), 0.0, 1.0)
-			star_light.light_energy = lerpf(4.2, 0.0, ft)
+			VFXSystem.update_effect_light(star_light, lerpf(4.2, 0.0, ft))
 
 
 func seek_preview(elapsed: float) -> void:
@@ -325,4 +325,4 @@ func stop_and_fade() -> void:
 	if is_instance_valid(_guide_mesh):
 		_guide_mesh.visible = false
 	if is_instance_valid(star_light):
-		star_light.light_energy = 0.0
+		VFXSystem.update_effect_light(star_light, 0.0)

@@ -3,6 +3,8 @@
 class_name ProbabilityController
 extends RefCounted
 
+const CombatRng = preload("res://System/combat/combat_rng.gd")
+
 enum Strategy {
     SIMPLE_RANDOM,
     ACCUMULATOR,
@@ -27,12 +29,12 @@ func _init(_chance: float, _strategy := Strategy.SIMPLE_RANDOM):
             accumulator = 0.0
         Strategy.DETERMINISTIC:
             trigger_every = max(1, int(1.0 / chance))
-            offset = randi() % trigger_every
+            offset = CombatRng.range_int(0, trigger_every - 1)
 
 func next() -> bool:
     match strategy:
         Strategy.SIMPLE_RANDOM:
-            return randf() < chance
+            return CombatRng.next_float() < chance
 
         Strategy.ACCUMULATOR:
             accumulator += chance

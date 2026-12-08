@@ -76,18 +76,24 @@ class _WarStompRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+	static var _dmg_res_cls: Script = null
+
 	func _apply_stomp() -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
 		var sys_util := _get_autoload(^"SystemUtil")
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_res_cls == null:
+			_dmg_res_cls = load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
 		var r_sq := _def.radius * _def.radius
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(_center, _def.radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit
@@ -100,13 +106,13 @@ class _WarStompRuntime extends EffectRuntime:
 				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
-				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dctx, _source)
+				_dmg_res_cls.apply_combat_context_defaults(dctx, _source)
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and enemy.is_alive():
 					if _def.stun_buff != null and buff_svc != null:
 						buff_svc.acquire(_def.stun_buff, _source, enemy)
 					# Spawn classic spinning golden stun stars halo above stunned enemy
-					if is_instance_valid(vfx_sys):
+					if is_instance_valid(vfx_sys) and (not vfx_sys.has_method(&"admit_repeated_cue") or bool(vfx_sys.call(&"admit_repeated_cue", &"stun_stars", 16))):
 						var stars: Node3D = vfx_sys.call(&"create_vfx", "stun_stars", VFXSystem.VFX_TYPE.RUNNING) as Node3D
 						if is_instance_valid(stars):
 							enemy.add_child(stars)

@@ -14,10 +14,22 @@ signal boss_jam_requested(boss: Enemy, count: int, duration: float)
 signal boss_enraged(boss: Enemy)
 signal splitter_spawn_requested(dead_enemy: Enemy, count: int)
 
+const FLAG_REGEN_AFFIX := 1
+const FLAG_IS_BOSS := 2
+const FLAG_IS_ELITE := 4
+const FLAG_WAVE_HEAL := 8
+const FLAG_WAVE_JAM := 16
+
 var is_finish: bool = false
 var loop_mode: bool = false
 var burn_blocks_regen: bool = false
 var is_burning: bool = false
+var _enemy_flags: int = 0
+var _cached_bctx_ref: WeakRef = null
+var _crowd_director_ref: WeakRef = null
+var _sim_manager_ref: WeakRef = null
+var _sim_managed: bool = false
+var _sim_active: bool = true
 var _boss_alive_time: float = 0.0
 var _boss_summon_timer: float = 0.0
 var _boss_shield_timer: float = 0.0
@@ -64,6 +76,7 @@ func _ready() -> void:
 	_mover.look_ahead_distance = look_ahead_distance
 	_mover.turn_speed = turn_speed if turn_speed > 0.0 else default_turn_speed
 	_apply_initial_affixes()
+	_cache_enemy_flags()
 	if clazz is EnemyResource and (clazz as EnemyResource).is_boss:
 		var er := clazz as EnemyResource
 		_boss_summon_timer = er.summon_interval
@@ -82,16 +95,58 @@ func _ready() -> void:
 
 	change_state(EnemyState.WALKING)
 	_health_bar_create()
+	var attacked_scope := get_node_or_null("AttackedScope") as Area3D
+	if attacked_scope == null:
+		attacked_scope = CommonUtil.get_first_node_by_node_name(self, "AttackedScope") as Area3D
+	if is_instance_valid(attacked_scope):
+		attacked_scope.monitoring = false
+		attacked_scope.monitorable = false
+		for ch in attacked_scope.get_children():
+			if ch is CollisionShape3D:
+				(ch as CollisionShape3D).disabled = true
+	var director := get_tree().get_first_node_in_group("crowd_visual_director")
+	if is_instance_valid(director) and director.has_method(&"register_enemy"):
+		_crowd_director_ref = weakref(director)
+		director.register_enemy(self)
+	var sim_mgr := get_tree().get_first_node_in_group("enemy_simulation_manager")
+	if is_instance_valid(sim_mgr) and sim_mgr.has_method(&"register_enemy"):
+		_sim_manager_ref = weakref(sim_mgr)
+		_sim_managed = true
+		_sim_active = true
+		super.set_physics_process(false)
+		sim_mgr.register_enemy(self)
+
+
+func _cache_enemy_flags() -> void:
+	_enemy_flags = 0
+	if clazz == null:
+		return
+	var affixes: Variant = clazz.get(&"affixes")
+	if affixes is Array and (&"regen" in affixes):
+		_enemy_flags |= FLAG_REGEN_AFFIX
+	var er := clazz as EnemyResource
+	if er != null:
+		if er.is_boss:
+			_enemy_flags |= FLAG_IS_BOSS
+		if er.population_weight >= 2:
+			_enemy_flags |= FLAG_IS_ELITE
+		if &"trial_healing" in er.tags:
+			_enemy_flags |= FLAG_WAVE_HEAL
+		if &"trial_jam" in er.tags:
+			_enemy_flags |= FLAG_WAVE_JAM
 
 
 func _tick_enemy_effects(delta: float) -> void:
 	if not is_alive():
 		return
 	_tick_regen(delta)
-	process_affix_regen(delta)
+	if _enemy_flags & FLAG_REGEN_AFFIX:
+		process_affix_regen(delta)
 	process_pantheon_debuffs(delta)
-	process_boss_mechanics(delta)
-	_process_wave_ability(delta)
+	if _enemy_flags & FLAG_IS_BOSS:
+		process_boss_mechanics(delta)
+	if (_enemy_flags & (FLAG_WAVE_HEAL | FLAG_WAVE_JAM)) != 0 or has_meta(&"wave_jammer"):
+		_process_wave_ability(delta)
 
 
 func _process(delta: float) -> void:
@@ -103,13 +158,52 @@ var _applied_crisis_slow_pct: float = 0.0
 
 
 func _get_combat_context() -> Object:
+	if _cached_bctx_ref != null:
+		var cached: Variant = _cached_bctx_ref.get_ref()
+		if cached != null:
+			return cached as Object
+		_cached_bctx_ref = null
 	if has_meta(&"_combat_context_ref"):
 		var wr: Variant = get_meta(&"_combat_context_ref")
 		if wr is WeakRef:
 			var ctx: Variant = (wr as WeakRef).get_ref()
 			if ctx != null:
+				_cached_bctx_ref = wr as WeakRef
 				return ctx as Object
 	return null
+
+
+func _unregister_from_crowd_director() -> void:
+	if _crowd_director_ref != null:
+		var director: Variant = _crowd_director_ref.get_ref()
+		_crowd_director_ref = null
+		if is_instance_valid(director) and director.has_method(&"unregister_enemy"):
+			director.unregister_enemy(self)
+
+
+func _unregister_from_sim_manager() -> void:
+	_sim_active = false
+	if _sim_manager_ref != null:
+		var mgr: Variant = _sim_manager_ref.get_ref()
+		_sim_manager_ref = null
+		if is_instance_valid(mgr) and mgr.has_method(&"unregister_enemy"):
+			mgr.unregister_enemy(self)
+
+
+@warning_ignore("native_method_override")
+func set_physics_process(enable: bool) -> void:
+	if _sim_managed:
+		_sim_active = enable
+		super.set_physics_process(false)
+	else:
+		super.set_physics_process(enable)
+
+
+@warning_ignore("native_method_override")
+func is_physics_processing() -> bool:
+	if _sim_managed:
+		return _sim_active
+	return super.is_physics_processing()
 
 
 func _release_crisis_slow_lease() -> void:
@@ -125,10 +219,20 @@ func _release_crisis_slow_lease() -> void:
 
 
 func on_removed_from_battle_context() -> void:
+	_cached_bctx_ref = null
 	_release_crisis_slow_lease()
 
 
+func do_after_logic_dead() -> void:
+	_unregister_from_crowd_director()
+	_unregister_from_sim_manager()
+	super.do_after_logic_dead()
+
+
 func _exit_tree() -> void:
+	_unregister_from_crowd_director()
+	_unregister_from_sim_manager()
+	_cached_bctx_ref = null
 	_release_crisis_slow_lease()
 	super._exit_tree()
 
@@ -141,21 +245,25 @@ func process_pantheon_debuffs(delta: float) -> void:
 	if bctx == null:
 		_release_crisis_slow_lease()
 		return
+	var gstats: Dictionary = bctx.global_stats
+	var erode_base := float(gstats.get(&"slow_armor_erode", 0.0))
+	var crisis_cfg := float(gstats.get(&"crisis_slow_boost", 0.0))
+	if erode_base <= 0.0 and crisis_cfg <= 0.0 and _crisis_slow_lease == null:
+		return
 	var is_slowed := false
-	var bs: BuffService = bctx.call(&"resolve_buff_service") as BuffService if bctx.has_method(&"resolve_buff_service") else null
+	var bs: BuffService = bctx.resolve_buff_service() if bctx.has_method(&"resolve_buff_service") else null
 	if bs != null:
 		is_slowed = bs.has_active_group(self, &"move_slow")
 	if not is_slowed:
 		var threshold := base_move_speed * 0.99 * (1.0 - _applied_crisis_slow_pct)
 		is_slowed = move_speed < threshold
-	var gstats: Dictionary = bctx.get(&"global_stats")
-	var erode := float(gstats.get(&"slow_armor_erode", 0.0)) * (1.0 + float(gstats.get(&"slow_armor_erode_bonus", 0.0)))
+	var erode := erode_base * (1.0 + float(gstats.get(&"slow_armor_erode_bonus", 0.0)))
 	var crisis_boost := 0.0
-	if is_slowed and bctx.has_method(&"is_population_crisis") and bool(bctx.call(&"is_population_crisis", 0.60)):
-		crisis_boost = float(gstats.get(&"crisis_slow_boost", 0.0))
+	if is_slowed and crisis_cfg > 0.0 and bctx.is_population_crisis(0.60):
+		crisis_boost = crisis_cfg
 	if is_slowed and erode > 0.0 and armor_amount > 0.0:
 		armor_amount = maxf(0.0, armor_amount - erode * delta)
-	var attr_svc: AttributeService = bctx.call(&"_get_attribute_service") as AttributeService if bctx.has_method(&"_get_attribute_service") else null
+	var attr_svc: AttributeService = bctx._get_attribute_service() if bctx.has_method(&"_get_attribute_service") else null
 	if crisis_boost > 0.0 and attr_svc != null:
 		if _crisis_slow_lease == null or not _crisis_slow_lease.is_valid():
 			_applied_crisis_slow_pct = clampf(crisis_boost, 0.0, 0.60)
@@ -191,11 +299,7 @@ func _has_active_burn() -> bool:
 			return true
 	if is_instance_valid(SystemUtil.buff_system) and SystemUtil.buff_system.buff_service != null:
 		var bs: BuffService = SystemUtil.buff_system.buff_service
-		if bs.has_active_group(self, &"burn"):
-			return true
-		for snap in bs.get_active_buff_snapshots(self):
-			if "burn" in str(snap.get("buff_id", "")).to_lower() or "burn" in str(snap.get("group_id", "")).to_lower():
-				return true
+		return bs.has_active_burn(self)
 	return false
 
 
@@ -329,7 +433,8 @@ func take_damage(damage_ctx: DamageCtx) -> bool:
 	return super.take_damage(damage_ctx)
 
 
-func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
+func _on_control_state_changed(capability: StringName, allowed: bool) -> void:
+	super._on_control_state_changed(capability, allowed)
 	if not is_alive():
 		change_state(EnemyState.DEAD)
 		return
@@ -350,6 +455,10 @@ var current_state: EnemyState
 
 
 func _physics_process(delta: float) -> void:
+	step_managed_physics(delta)
+
+
+func step_managed_physics(delta: float) -> void:
 	if not is_alive():
 		return
 	_tick_enemy_effects(delta)

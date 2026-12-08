@@ -108,9 +108,8 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 		var parent_node := _source.get_parent() if is_instance_valid(_source) else null
 		if not is_instance_valid(vfx_sys) or not is_instance_valid(parent_node):
 			return
-		var area_node: Node3D = vfx_sys.call(&"create_vfx", area_name, null) as Node3D
+		var area_node: Node3D = vfx_sys.call(&"create_vfx", area_name, null, true) as Node3D
 		if is_instance_valid(area_node):
-			parent_node.add_child(area_node)
 			area_node.global_position = _target_pos
 			if area_node.has_method(&"set_storm_radius"):
 				area_node.call(&"set_storm_radius", _skill.range)
@@ -209,9 +208,8 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 			var spin_mag := c_rng.randf_range(spin_lo, spin_hi) if c_rng != null else randf_range(spin_lo, spin_hi)
 			var spin_sign := 1.0 if ((c_rng.randf() if c_rng != null else randf()) > 0.5) else -1.0
 			var spin_deg := spin_mag * spin_sign
-			var vfx: Node3D = vfx_sys.call(&"create_vfx", str(_def.get(&"vfx_name")), VFXSystem.VFX_TYPE.RUNNING) if is_instance_valid(vfx_sys) else null
+			var vfx: Node3D = vfx_sys.call(&"create_vfx", str(_def.get(&"vfx_name")), VFXSystem.VFX_TYPE.RUNNING, true) if is_instance_valid(vfx_sys) else null
 			if is_instance_valid(vfx) and is_instance_valid(parent_node):
-				parent_node.add_child(vfx)
 				var up_vec := (start_pt - pt).normalized()
 				var ref_fwd := Vector3.FORWARD if absf(up_vec.dot(Vector3.FORWARD)) < 0.95 else Vector3.RIGHT
 				var right_vec := up_vec.cross(ref_fwd).normalized()
@@ -226,6 +224,28 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 				elif vfx.has_method(&"reset_effect"):
 					vfx.call(&"reset_effect")
 			_pending_impacts.append({"start": start_pt, "point": pt, "vfx": vfx, "elapsed": 0.0, "delay": delay, "spin_deg": spin_deg, "idx": idx})
+
+	static var _slow_def_cache: Dictionary = {}
+
+	static func _get_cached_slow_def(ratio: float, dur: float) -> BuffDefinition:
+		var ckey := "%d:%d" % [roundi(ratio * 10000.0), roundi(dur * 1000.0)]
+		var cached: Variant = _slow_def_cache.get(ckey)
+		if cached is BuffDefinition:
+			return cached as BuffDefinition
+		var mod := AttributeModifierDef.new()
+		mod.attribute = &"move_speed"
+		mod.op = CombatTypes.ModOp.MULTIPLY
+		mod.value = ratio
+		var slow_def := BuffDefinition.new()
+		slow_def.buff_id = &"ice_storm_slow"
+		slow_def.group_id = &"move_slow"
+		slow_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
+		slow_def.duration = dur
+		slow_def.stacking = CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
+		slow_def.modifiers = [mod]
+		slow_def.tags = [&"slow"]
+		_slow_def_cache[ckey] = slow_def
+		return slow_def
 
 	func _trigger_impact(point: Vector3, vfx: Node3D, idx: int) -> void:
 		var sys_util := _get_autoload(^"SystemUtil")
@@ -245,34 +265,25 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 			if buff_svc != null:
 				var slow_def: BuffDefinition = explicit_buff
 				if slow_def == null:
-					var mod := AttributeModifierDef.new()
-					mod.attribute = &"move_speed"
-					mod.op = CombatTypes.ModOp.MULTIPLY
-					mod.value = _snap_slow_ratio
-					slow_def = BuffDefinition.new()
-					slow_def.buff_id = &"ice_storm_slow"
-					slow_def.group_id = &"move_slow"
-					slow_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
-					slow_def.duration = _snap_slow_duration
-					slow_def.stacking = CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
-					slow_def.modifiers = [mod]
-					slow_def.tags = [&"slow"]
+					slow_def = _get_cached_slow_def(_snap_slow_ratio, _snap_slow_duration)
 				for au in hit_units:
 					if is_instance_valid(au):
 						buff_svc.acquire(slow_def, _source, au)
 
-		if bool(_def.get(&"spawn_burn_decal")) and is_instance_valid(_source) and is_instance_valid(_source.get_parent()):
-			var decal := BURN_DECAL_SCENE.instantiate()
-			_source.get_parent().add_child(decal)
-			decal.global_position = point
+		if bool(_def.get(&"spawn_burn_decal")):
+			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"spawn_burn_scorch"):
+				vfx_sys.call(&"spawn_burn_scorch", point)
+			elif is_instance_valid(_source) and is_instance_valid(_source.get_parent()):
+				var decal := BURN_DECAL_SCENE.instantiate()
+				_source.get_parent().add_child(decal)
+				decal.global_position = point
 
 		if is_instance_valid(vfx) and is_instance_valid(vfx_sys):
 			vfx_sys.call(&"recycle_vfx", vfx)
 
 		if is_instance_valid(vfx_sys) and is_instance_valid(_source) and is_instance_valid(_source.get_parent()):
-			var dest: Node3D = vfx_sys.call(&"create_vfx", str(_def.get(&"vfx_name")), VFXSystem.VFX_TYPE.DESTORY)
+			var dest: Node3D = vfx_sys.call(&"create_vfx", str(_def.get(&"vfx_name")), VFXSystem.VFX_TYPE.DESTORY, true)
 			if is_instance_valid(dest):
-				_source.get_parent().add_child(dest)
 				dest.global_position = point
 				if vfx_sys.has_method(&"schedule_recycle"):
 					vfx_sys.call(&"schedule_recycle", dest, 1.0)

@@ -184,6 +184,7 @@ func finish_battle(is_win: bool) -> void:
 	if is_instance_valid(get_parent().cursor_policy): get_parent().cursor_policy.sync_mode()
 	_stop_battle_events()
 	get_parent().barrage_system.reset_session()
+	CommonUtil.reset_sfx_voices()
 	get_parent().skill_system.combat_ticker.cancel_all.call_deferred(&"battle_finished")
 	var battle = level_map["level1"]
 	if is_instance_valid(battle.warehouse_tower): battle.warehouse_tower.flush_recovery()

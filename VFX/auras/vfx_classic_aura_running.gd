@@ -105,11 +105,14 @@ func configure(aura_style: int, radius: float = 4.2, is_ally_marker: bool = fals
 	_configure_particles_and_light()
 
 
+static var _cached_particle_mats: Dictionary = {}
+static var _cached_draw_quads: Dictionary = {}
+static var _cached_emblem_quads: Dictionary = {}
+
+
 func _rebuild_emblems() -> void:
 	if not is_instance_valid(orbit_root):
 		return
-	for c in orbit_root.get_children():
-		c.queue_free()
 
 	# Only caster aura spawns orbiting 3D emblems (Devotion: 4 Shields; Unholy: 4 Floating Spectral Skulls)
 	if _is_ally or _aura_style == 0:
@@ -121,67 +124,99 @@ func _rebuild_emblems() -> void:
 	_emblem_mat.set_shader_parameter(&"emblem_type", emblem_type)
 	_emblem_mat.set_shader_parameter(&"opacity", 0.94)
 
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.28, 1.42) if emblem_type == 0 else Vector2(1.08, 1.32)
+	var quad: QuadMesh = _cached_emblem_quads.get(emblem_type) as QuadMesh
+	if quad == null:
+		quad = QuadMesh.new()
+		quad.size = Vector2(1.28, 1.42) if emblem_type == 0 else Vector2(1.08, 1.32)
+		_cached_emblem_quads[emblem_type] = quad
 	var count := 4
 	var orbit_r := _radius * 0.78
-	for i in range(count):
-		var mi := MeshInstance3D.new()
+	while orbit_root.get_child_count() < count:
+		var mi_new := MeshInstance3D.new()
+		mi_new.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		orbit_root.add_child(mi_new)
+	for i in range(orbit_root.get_child_count()):
+		var mi := orbit_root.get_child(i) as MeshInstance3D
+		if mi == null:
+			continue
+		if i >= count:
+			mi.visible = false
+			continue
+		mi.visible = true
 		mi.mesh = quad
 		mi.material_override = _emblem_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ang := (float(i) / float(count)) * TAU + 0.35
 		var y_h := 1.25 if emblem_type == 0 else (1.55 + (i % 2) * 0.65)
 		mi.position = Vector3(cos(ang) * orbit_r, y_h, sin(ang) * orbit_r)
-		orbit_root.add_child(mi)
 
 
 func _configure_particles_and_light() -> void:
-	if is_instance_valid(particles) and particles.process_material is ParticleProcessMaterial:
-		var pm := (particles.process_material as ParticleProcessMaterial).duplicate() as ParticleProcessMaterial
-		pm.emission_ring_radius = _radius * 0.82
-		pm.emission_ring_inner_radius = maxf(0.15, _radius * 0.25)
-		if _aura_style == 0:
-			pm.initial_velocity_min = 1.6
-			pm.initial_velocity_max = 3.2
-			pm.gravity = Vector3(0.0, 0.8, 0.0)
-		elif _aura_style == 1:
-			pm.initial_velocity_min = 0.6
-			pm.initial_velocity_max = 1.5
-			pm.gravity = Vector3(0.0, 0.4, 0.0)
+	if is_instance_valid(particles):
+		if _is_ally:
+			particles.emitting = false
+			particles.visible = false
 		else:
-			pm.initial_velocity_min = 0.8
-			pm.initial_velocity_max = 1.8
-			pm.gravity = Vector3(0.0, 0.6, 0.0)
-		particles.process_material = pm
-		if particles.draw_pass_1 is QuadMesh:
-			var qm := (particles.draw_pass_1 as QuadMesh).duplicate() as QuadMesh
-			if qm.material is StandardMaterial3D:
-				var sm := (qm.material as StandardMaterial3D).duplicate() as StandardMaterial3D
-				if _aura_style == 0:
-					sm.albedo_color = Color(0.55, 1.85, 0.45, 0.92)
-				elif _aura_style == 1:
-					sm.albedo_color = Color(0.32, 1.75, 0.25, 0.88)
-				else:
-					sm.albedo_color = Color(1.85, 1.45, 0.45, 0.95)
-				qm.material = sm
-			particles.draw_pass_1 = qm
-		particles.amount = 14 if _is_ally else 34
-		particles.restart()
-		particles.emitting = true
+			particles.visible = true
+			if particles.process_material is ParticleProcessMaterial:
+				var pkey := "%d:%d" % [_aura_style, roundi(_radius * 10.0)]
+				var pm: ParticleProcessMaterial = _cached_particle_mats.get(pkey) as ParticleProcessMaterial
+				if pm == null:
+					pm = (particles.process_material as ParticleProcessMaterial).duplicate() as ParticleProcessMaterial
+					pm.emission_ring_radius = _radius * 0.82
+					pm.emission_ring_inner_radius = maxf(0.15, _radius * 0.25)
+					if _aura_style == 0:
+						pm.initial_velocity_min = 1.6
+						pm.initial_velocity_max = 3.2
+						pm.gravity = Vector3(0.0, 0.8, 0.0)
+					elif _aura_style == 1:
+						pm.initial_velocity_min = 0.6
+						pm.initial_velocity_max = 1.5
+						pm.gravity = Vector3(0.0, 0.4, 0.0)
+					else:
+						pm.initial_velocity_min = 0.8
+						pm.initial_velocity_max = 1.8
+						pm.gravity = Vector3(0.0, 0.6, 0.0)
+					_cached_particle_mats[pkey] = pm
+				particles.process_material = pm
+			if particles.draw_pass_1 is QuadMesh:
+				var qm: QuadMesh = _cached_draw_quads.get(_aura_style) as QuadMesh
+				if qm == null:
+					qm = (particles.draw_pass_1 as QuadMesh).duplicate() as QuadMesh
+					if qm.material is StandardMaterial3D:
+						var sm := (qm.material as StandardMaterial3D).duplicate() as StandardMaterial3D
+						if _aura_style == 0:
+							sm.albedo_color = Color(0.55, 1.85, 0.45, 0.92)
+						elif _aura_style == 1:
+							sm.albedo_color = Color(0.32, 1.75, 0.25, 0.88)
+						else:
+							sm.albedo_color = Color(1.85, 1.45, 0.45, 0.95)
+						qm.material = sm
+					_cached_draw_quads[_aura_style] = qm
+				particles.draw_pass_1 = qm
+			particles.restart()
+			particles.emitting = true
 
 	if is_instance_valid(aura_light):
-		aura_light.visible = not _is_ally
-		if _aura_style == 0:
-			aura_light.light_color = Color(0.45, 1.0, 0.38, 1.0)
-			aura_light.light_energy = 2.4
-		elif _aura_style == 1:
-			aura_light.light_color = Color(0.28, 0.95, 0.22, 1.0)
-			aura_light.light_energy = 2.2
+		if _is_ally:
+			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+				SystemUtil.vfx_system.release_light_slot(aura_light)
+			else:
+				aura_light.visible = false
+				aura_light.light_energy = 0.0
 		else:
-			aura_light.light_color = Color(1.0, 0.82, 0.35, 1.0)
-			aura_light.light_energy = 2.8
-		aura_light.omni_range = _radius * 2.1
+			var energy := 2.4 if _aura_style == 0 else (2.2 if _aura_style == 1 else 2.8)
+			if _aura_style == 0:
+				aura_light.light_color = Color(0.45, 1.0, 0.38, 1.0)
+			elif _aura_style == 1:
+				aura_light.light_color = Color(0.28, 0.95, 0.22, 1.0)
+			else:
+				aura_light.light_color = Color(1.0, 0.82, 0.35, 1.0)
+			aura_light.omni_range = _radius * 2.1
+			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+				SystemUtil.vfx_system.request_light_slot(aura_light, energy)
+			else:
+				aura_light.visible = true
+				aura_light.light_energy = energy
 
 
 func _process(delta: float) -> void:

@@ -2,14 +2,13 @@
 
 shader_type spatial;
 
-render_mode unshaded;
+render_mode blend_add, depth_draw_never, unshaded, shadows_disabled;
 
 // fragment uniforms
 uniform float distortionView : hint_range(0.0, 0.3, 0.005) = 0.03;
 uniform float speedView : hint_range(0.0, 1.0, 0.005) = 0.5;
 uniform sampler2D noiseViewX;
 uniform sampler2D noiseViewY;
-uniform sampler2D screenTexture : hint_screen_texture;
 uniform vec3 tintColor : source_color;
 uniform float fesnelAmount : hint_range(0.0, 5.0, 0.1);
 
@@ -33,11 +32,10 @@ void vertex()
 
 void fragment()
 {
-	float noiseValueX  = (texture(noiseViewX, UV + (TIME * speedView)).r * 2.0) - 1.0; // Range: -1.0 to 1.0
-	float noiseValueY  = (texture(noiseViewY, UV + (TIME * speedView)).r * 2.0) - 1.0; // Range: -1.0 to 1.0
-	vec2 noiseDistort = vec2(noiseValueX, noiseValueY) * distortionView;
-	vec3 distortedScreenTexture = vec3(texture(screenTexture, SCREEN_UV + noiseDistort).rgb);
-	vec3 fesnelTint = (tintColor * fresnel(fesnelAmount, NORMAL, VIEW));
-
-	ALBEDO = distortedScreenTexture + fesnelTint;
+	float noiseValueX  = (texture(noiseViewX, UV + (TIME * speedView)).r * 2.0) - 1.0;
+	float noiseValueY  = (texture(noiseViewY, UV + (TIME * speedView)).r * 2.0) - 1.0;
+	float fres = fresnel(fesnelAmount, NORMAL, VIEW);
+	float shimmer = 0.25 + fres * 1.15 + abs(noiseValueX + noiseValueY) * (0.25 + distortionView * 2.0);
+	ALBEDO = tintColor * shimmer;
+	ALPHA = clamp(0.18 + fres * 0.72, 0.0, 1.0);
 }

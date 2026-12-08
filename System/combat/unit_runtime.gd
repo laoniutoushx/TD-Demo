@@ -382,6 +382,7 @@ func sync_attribute_leases(unit: Object, attr_svc: AttributeService) -> void:
 	effective_spirit = float(spi_bd["effective"])
 	effective_constitution = float(con_bd["effective"])
 
+	attr_svc.begin_batch(tid)
 	for l in _stat_leases:
 		if l != null and l.is_valid():
 			attr_svc.release(l)
@@ -425,6 +426,8 @@ func sync_attribute_leases(unit: Object, attr_svc: AttributeService) -> void:
 			_stat_leases.append(attr_svc.acquire_modifier(unit, &"magic_pen", CombatTypes.ModOp.FLAT_ADD, 0.10, &"unit_star_tier", CombatTypes.StackingPolicy.INDEPENDENT, true))
 	if devour_count > 0:
 		_stat_leases.append(attr_svc.acquire_modifier(unit, &"damage_dealt_mult", CombatTypes.ModOp.FLAT_ADD, 0.08 * float(mini(devour_count, 3)), &"unit_devour_bonus", CombatTypes.StackingPolicy.INDEPENDENT, true))
+	attr_svc.end_batch(unit)
+
 
 
 func reset_wave_flags() -> void:

@@ -9,4 +9,3 @@ func reset_effect() -> void:
 		_particles.emitting = true
 	if is_instance_valid(_audio):
 		_audio.stop()
-		_audio.play()

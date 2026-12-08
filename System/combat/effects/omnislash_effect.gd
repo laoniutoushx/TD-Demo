@@ -319,15 +319,12 @@ class _OmnislashZone extends RefCounted:
 		return bool(u.call(&"is_alive"))
 
 	static func _find_next_target(origin: Vector3, radius: float, prefer_not: Object, source: Object) -> Object:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return null
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else 0
 		var r_sq := radius * radius
 		var best_other: Object = null
 		var best_other_dsq := INF
 		var fallback_same: Object = null
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(origin, radius, true):
 			if not _is_alive_enemy(node):
 				continue
 			if src_group != null and node.get(&"player_group") == src_group:

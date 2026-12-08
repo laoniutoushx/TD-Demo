@@ -21,6 +21,7 @@ func run() -> void:
 	var BaseUnitClass = load("res://Scripts/base/BaseUnit.gd")
 	var LaserClass = load("res://VFX/laser/laser.gd")
 	var LightningArcClass = load("res://VFX/lightning_arc/LightningArcVFX.gd")
+	LightningArcClass.use_dynamic_ribbon_buffer = "--lightning-buffer" in OS.get_cmdline_user_args()
 	var PresetClass = load("res://VFX/lightning_arc/LightningArcPreset.gd")
 	var ThunderChainClass = load("res://System/combat/effects/thunder_chain_effect.gd")
 	var ForkedLightningClass = load("res://System/combat/effects/forked_lightning_effect.gd")

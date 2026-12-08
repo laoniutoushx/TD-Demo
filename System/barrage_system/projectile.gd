@@ -50,10 +50,13 @@ func step_flight(delta: float) -> void:
 	lerp_pos = clampf(lerp_pos + delta * speed / maxf(distance, 0.001), 0.0, 1.0)
 	var straight_pos := fire_pos.lerp(target_pos, lerp_pos)
 	var next_pos := straight_pos + Vector3.UP * arc_factor * lerp_pos * (1.0 - lerp_pos)
-	global_position = next_pos
 	var delta_vec := target_pos - next_pos
 	if delta_vec.length_squared() > 0.0025:
-		CommonUtil.safe_look_at(self, next_pos, target_pos)
+		var dir := delta_vec.normalized()
+		var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.99 else Vector3.FORWARD
+		global_transform = Transform3D(Basis.looking_at(dir, up).scaled(scale), next_pos)
+	else:
+		global_position = next_pos
 	if lerp_pos >= 1.0 or delta_vec.length_squared() < 1.0:
 		_arrived = true
 		finished.emit()

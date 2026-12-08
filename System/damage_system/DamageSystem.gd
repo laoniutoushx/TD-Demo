@@ -2,11 +2,22 @@ extends Node3D
 class_name DamageSystem
 
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+
+class AttackCompletion extends RefCounted:
+	signal finished
+
+	func complete() -> void:
+		finished.emit()
+
 
 var _tick := 0.0
 var attack_serial := 0
 var _attack_clock := 0.0
 var _scheduled_attacks: Array[Dictionary] = []
+var _scheduled_attack_buffer: Array[Dictionary] = []
+var _active_hit_flashes: Dictionary = {} # unit_id -> {"ref": WeakRef, "remaining": float}
+var _hit_flash_mat: StandardMaterial3D = null
 
 func attack_delay(source: BaseUnit) -> float:
 	var speed_scale := 1.0
@@ -21,6 +32,32 @@ func attack_delay(source: BaseUnit) -> float:
 
 func _ready() -> void:
 	SystemUtil.damage_system = self
+	set_process(false)
+	_hit_flash_mat = StandardMaterial3D.new()
+	_hit_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hit_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_hit_flash_mat.albedo_color = Color(1.0, 1.0, 1.0, 0.45)
+
+
+func _process(delta: float) -> void:
+	if _active_hit_flashes.is_empty():
+		set_process(false)
+		return
+	var to_remove: Array[int] = []
+	for uid in _active_hit_flashes.keys():
+		var entry: Dictionary = _active_hit_flashes[uid]
+		var rem: float = float(entry["remaining"]) - delta
+		var unit: BaseUnit = (entry["ref"] as WeakRef).get_ref() as BaseUnit
+		if rem <= 0.0 or not is_instance_valid(unit) or not unit.is_alive():
+			if is_instance_valid(unit):
+				unit.set_hit_flash(false, null)
+			to_remove.append(uid)
+		else:
+			entry["remaining"] = rem
+	for uid in to_remove:
+		_active_hit_flashes.erase(uid)
+	if _active_hit_flashes.is_empty():
+		set_process(false)
 
 
 func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
@@ -28,11 +65,16 @@ func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 		return
 	var generation = SOS.main.level_controller.session_id
 	attack_serial += 1
+	Pressure.count("submitted_attacks")
+	Pressure.tower_event(source, "scheduled")
 	var attack_uid := "%d:%d" % [generation, attack_serial]
+	var extra_refs: Array[WeakRef] = []
+	for unit in additional_targets:
+		extra_refs.append(weakref(unit))
 	_scheduled_attacks.append({
 		"at": _attack_clock + attack_delay(source), "session": generation,
 		"uid": attack_uid, "source": weakref(source), "target": weakref(target),
-		"extra": additional_targets.map(func(unit): return weakref(unit)),
+		"extra": extra_refs,
 	})
 
 
@@ -42,7 +84,9 @@ func _physics_process(delta: float) -> void:
 		return
 	_attack_clock += delta
 	var pending := _scheduled_attacks
-	_scheduled_attacks = []
+	# Attacks enqueued during dispatch belong to the next physics step.
+	_scheduled_attacks = _scheduled_attack_buffer
+	_scheduled_attack_buffer = pending
 	for attack in pending:
 		if attack["session"] != SOS.main.level_controller.session_id or not SOS.main.level_controller.battle_active:
 			continue
@@ -52,15 +96,26 @@ func _physics_process(delta: float) -> void:
 		var source: BaseUnit = attack["source"].get_ref()
 		var target: BaseUnit = attack["target"].get_ref()
 		if not is_instance_valid(source) or not is_instance_valid(target) or not SystemUtil.skill_system._session_valid(attack["session"], source):
+			if is_instance_valid(source):
+				Pressure.tower_event(source, "invalid_at_dispatch")
 			continue
 		_fire_scheduled_attack(source, target, attack["extra"], attack["uid"])
+	pending.clear()
 
 
 func _fire_scheduled_attack(source: BaseUnit, target: BaseUnit, additional_targets: Array, attack_uid: String) -> void:
 	if not source.is_alive() or (source is Turret and not (source as Turret).can_fire_at(target)):
+		Pressure.tower_event(source, "ineligible_at_dispatch")
+		if Pressure.audit_towers and source is Turret and is_instance_valid(target):
+			if not target.is_targetable():
+				Pressure.tower_event(source, "untargetable_at_dispatch")
+			elif source._horizontal_distance_squared(target) > source.attack_range * source.attack_range:
+				Pressure.tower_event(source, "out_of_range_at_dispatch")
 		return
 
 	var fire_pos_marks: Array = CommonUtil.get_fire_pos(source)
+	if fire_pos_marks.is_empty():
+		Pressure.tower_event(source, "no_fire_marker")
 
 	# 并发處理所有火力点 - 不等待完成
 	if not fire_pos_marks.is_empty():
@@ -77,7 +132,7 @@ func _fire_scheduled_attack(source: BaseUnit, target: BaseUnit, additional_targe
 		for reference in additional_targets:
 			var extra_target: BaseUnit = reference.get_ref()
 			if is_instance_valid(source) and is_instance_valid(extra_target) and source is Turret and source.can_fire_at(extra_target):
-				process_single_fire_position_async(source, extra_target, fire_pos_marks[0], attack_uid, &"split")
+				_launch_attack(source, extra_target, fire_pos_marks[0], attack_uid, &"split")
 
 	# 火力点轮换
 	if not is_instance_valid(source):
@@ -90,7 +145,10 @@ func process_all_fire_positions_concurrent(source: BaseUnit, target: BaseUnit, f
 	# 直接启动所有并发任务，所有火力点共享同一根攻击事件 ID (attack_uid)
 	for index in fire_pos_marks.size():
 		var fire_pos_mark: Marker3D = fire_pos_marks[index]
-		process_single_fire_position_async(source, target, fire_pos_mark, attack_uid, &"primary" if index == 0 else &"split")
+		var finished := Callable()
+		if index == 0 and Pressure.enabled:
+			finished = Pressure.count.bind("completed_attacks")
+		_launch_attack(source, target, fire_pos_mark, attack_uid, &"primary" if index == 0 else &"split", finished)
 
 	# 可选：如果需要等待所有任务完成，可以使用信号或计数器
 	# 这里不等待，实现真正的"发射后不管"并发
@@ -98,8 +156,14 @@ func process_all_fire_positions_concurrent(source: BaseUnit, target: BaseUnit, f
 
 # 单个火力点的异步处理 - 完全独立
 func process_single_fire_position_async(source: BaseUnit, original_target: BaseUnit, fire_pos_mark: Marker3D, attack_uid := "", role: StringName = &"primary") -> void:
-	if not is_instance_valid(source) or not is_instance_valid(original_target) or not is_instance_valid(fire_pos_mark):
-		return
+	var completion := AttackCompletion.new()
+	if _launch_attack(source, original_target, fire_pos_mark, attack_uid, role, completion.complete):
+		await completion.finished
+
+
+func _launch_attack(source: BaseUnit, original_target: BaseUnit, fire_pos_mark: Marker3D, attack_uid: String, role: StringName, finished := Callable()) -> bool:
+	if not _attack_node_attached(source) or not _attack_node_attached(original_target) or not _attack_node_attached(fire_pos_mark):
+		return false
 	var fire_pos = fire_pos_mark.global_position
 	var current_target = original_target
 
@@ -119,18 +183,46 @@ func process_single_fire_position_async(source: BaseUnit, original_target: BaseU
 	var rolled_atk: float = source.roll_attack_damage() if source.has_method(&"roll_attack_damage") else source.attack_value
 	var snapshot := _create_attack_snapshot(source, current_target, attack_uid, role, rolled_atk)
 	if snapshot == null:
-		return
+		return false
 	if role != &"primary":
 		snapshot.damage *= _derived_ratio(source, 0.45)
 	var proj_tint := Color.WHITE
 	if snapshot.attack_orb != null and snapshot.attack_orb.get(&"projectile_tint") != null:
 		proj_tint = snapshot.attack_orb.get(&"projectile_tint") as Color
-	var arrival = await SystemUtil.barrage_system.action(source, fire_pos, current_target, fire_pos_mark, attack_uid, true, proj_tint)
-	if arrival.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
+	var callback := _on_attack_arrived.bind(snapshot, on_hit, weakref(fire_pos_mark), session, rolled_atk, finished)
+	return SystemUtil.barrage_system.launch_flight(source, fire_pos, current_target, fire_pos_mark, callback, true, proj_tint)
+
+
+func _on_attack_arrived(position: Vector3, target: BaseUnit, snapshot: DamageCtx, on_hit: BuffDefinition, mark_ref: WeakRef, session: int, rolled_atk: float, finished: Callable) -> void:
+	if not is_instance_valid(target) or not _attack_session_active(session):
+		_complete_attack(finished)
 		return
-	_resolve_projectile_hit(snapshot, on_hit if role == &"primary" else null)
-	if role == &"primary" and is_instance_valid(current_target) and is_instance_valid(source) and source.is_alive() and source.is_inside_tree() and is_instance_valid(fire_pos_mark):
-		await process_bounce_chain(source, current_target, arrival[0], arrival[1], fire_pos_mark, attack_uid, rolled_atk)
+	var source := snapshot.source
+	var target_id := target.get_instance_id()
+	var attack_uid := snapshot.attack_uid
+	var primary := snapshot.hit_role == &"primary"
+	_resolve_projectile_hit(snapshot, on_hit if primary else null)
+	var mark := mark_ref.get_ref() as Marker3D
+	if primary and _attack_session_active(session) and _attack_node_attached(source) and source.is_alive() and source.bounce_times > 0 and _attack_node_attached(target) and _attack_node_attached(mark):
+		process_bounce_chain(source, target, position, target_id, mark, attack_uid, rolled_atk, finished)
+	else:
+		_complete_attack(finished)
+
+
+func _complete_attack(finished: Callable) -> void:
+	if finished.is_valid():
+		finished.call()
+
+
+func _attack_node_attached(node: Variant) -> bool:
+	return is_instance_valid(node) and node is Node and not node.is_queued_for_deletion() and node.is_inside_tree()
+
+
+func _attack_session_active(session: int) -> bool:
+	if not is_instance_valid(SOS.main):
+		return false
+	var controller := SOS.main.level_controller
+	return is_instance_valid(controller) and controller.battle_active and controller.session_id == session
 
 
 func _create_attack_snapshot(source: BaseUnit, target: BaseUnit, attack_uid: String, role: StringName, base_damage_override: float = -1.0) -> DamageCtx:
@@ -198,9 +290,10 @@ func _derived_ratio(source: BaseUnit, base_ratio: float, level_step: float = 0.1
 
 
 # 处理弹跳链
-func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "", base_damage_override: float = -1.0) -> void:
-	var current_dest_pos = dest_pos
-	var current_target_unit_id = target_unit_id
+func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: Vector3, target_unit_id: int, fire_pos_mark: Marker3D, attack_uid := "", base_damage_override: float = -1.0, finished := Callable()) -> void:
+	if not _attack_node_attached(source) or not source.is_alive() or source.bounce_times <= 0 or not _attack_node_attached(initial_target) or not _attack_node_attached(fire_pos_mark):
+		_complete_attack(finished)
+		return
 	var level := SOS.main.level_controller._cur_scene as Level
 	var retention := _derived_ratio(source, 0.60)
 	if is_instance_valid(level) and level.combat_context != null:
@@ -208,44 +301,55 @@ func process_bounce_chain(source: BaseUnit, _initial_target: BaseUnit, dest_pos:
 		if source.attack_element_type == 1 and int(level.combat_context.draft.affinity.get(1, 0)) > 0:
 			extra_retention = maxf(0.0, level.combat_context.draft.ranked_value(&"leizhenzi_chain", [0.0, 0.05, 0.10]))
 		retention *= clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)) + extra_retention, 0.0, 1.0)
-	var visited := {target_unit_id: true}
-	var landed := false
+	var state := {
+		"source": weakref(source), "mark": weakref(fire_pos_mark),
+		"session": SOS.main.level_controller.session_id, "uid": attack_uid,
+		"retention": retention, "damage": base_damage_override,
+		"remaining": source.bounce_times, "landed": 0, "visited": {target_unit_id: true},
+		"finished": finished,
+	}
+	_launch_next_bounce(dest_pos, target_unit_id, state)
 
-	# 弹跳处理
-	for bounce_count in range(source.bounce_times):
-		if not current_target_unit_id:
-			break
 
-		# 寻找下一个弹跳目标
-		var next_target = get_units_in_range_physics_3d(current_dest_pos, source.bounce_distance, current_target_unit_id, source.player_group, visited)
+func _launch_next_bounce(position: Vector3, target_id: int, state: Dictionary) -> void:
+	if not _attack_session_active(state["session"]):
+		_complete_attack(state["finished"])
+		return
+	var source := (state["source"] as WeakRef).get_ref() as BaseUnit
+	var mark := (state["mark"] as WeakRef).get_ref() as Marker3D
+	if not _attack_node_attached(source) or not source.is_alive() or not _attack_node_attached(mark):
+		_complete_attack(state["finished"])
+		return
+	var target: BaseUnit = null
+	if target_id != 0 and state["remaining"] > 0:
+		target = get_units_in_range_physics_3d(position, source.bounce_distance, target_id, source.player_group, state["visited"])
+	if target == null:
+		var level := SOS.main.level_controller._cur_scene as Level
+		if state["landed"] > 0 and is_instance_valid(level) and level.combat_context != null:
+			var payload := CombatEventPayload.create(&"on_bounce_chain_end", state["uid"], source)
+			payload.position = position
+			level.combat_context.emit_combat_event(&"on_bounce_chain_end", payload)
+		_complete_attack(state["finished"])
+		return
+	state["visited"][target.get_instance_id()] = true
+	state["remaining"] -= 1
+	var snapshot := _create_attack_snapshot(source, target, state["uid"], &"bounce", state["damage"])
+	if snapshot == null:
+		_complete_attack(state["finished"])
+		return
+	snapshot.damage *= pow(state["retention"], state["landed"] + 1)
+	if not SystemUtil.barrage_system.launch_flight(source, position, target, mark, _on_bounce_arrived.bind(snapshot, state), true):
+		_complete_attack(state["finished"])
 
-		if not next_target:
-			break
 
-		# 计算新的发射位置
-		visited[next_target.get_instance_id()] = true
-		var new_fire_pos: Vector3 = current_dest_pos
-
-		var controller := SOS.main.level_controller
-		var session := controller.session_id
-		var snapshot := _create_attack_snapshot(source, next_target, attack_uid, &"bounce", base_damage_override)
-		if snapshot == null:
-			return
-		snapshot.damage *= pow(retention, bounce_count + 1)
-		var bounce_result = await SystemUtil.barrage_system.action(source, new_fire_pos, next_target, fire_pos_mark, attack_uid, true)
-		if bounce_result.is_empty() or not is_instance_valid(controller) or not controller.battle_active or controller.session_id != session:
-			return
-		_resolve_projectile_hit(snapshot, null)
-		if not is_instance_valid(source) or not source.is_alive() or not source.is_inside_tree() or not is_instance_valid(fire_pos_mark):
-			return
-
-		current_dest_pos = bounce_result[0]
-		current_target_unit_id = bounce_result[1]
-		landed = true
-	if landed and is_instance_valid(level) and level.combat_context != null and is_instance_valid(source):
-		var payload := CombatEventPayload.create(&"on_bounce_chain_end", attack_uid, source)
-		payload.position = current_dest_pos
-		level.combat_context.emit_combat_event(&"on_bounce_chain_end", payload)
+func _on_bounce_arrived(position: Vector3, target: BaseUnit, snapshot: DamageCtx, state: Dictionary) -> void:
+	if not is_instance_valid(target) or not _attack_session_active(state["session"]):
+		_complete_attack(state["finished"])
+		return
+	var target_id := target.get_instance_id()
+	_resolve_projectile_hit(snapshot, null)
+	state["landed"] += 1
+	_launch_next_bounce(position, target_id, state)
 
 
 func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
@@ -352,34 +456,30 @@ func _apply_attack_orb_hit_effects(context: DamageCtx, primary_event_id: int) ->
 
 # 受击动画处理
 func _under_attack_anim(target: BaseUnit):
-	if not is_instance_valid(target) or not target is BaseUnit:
+	if not is_instance_valid(target) or not target is BaseUnit or not target.is_alive():
 		return
-
-	var mesh_standing = (target as BaseUnit).get_mesh_standing()
-	if mesh_standing == null:
+	var uid := target.get_instance_id()
+	if _active_hit_flashes.has(uid):
+		_active_hit_flashes[uid]["remaining"] = 0.1
 		return
-
-	if mesh_standing.visible:
-		return
-	mesh_standing.visible = true
-	# 延迟隐藏
-	CommonUtil.delay_execution(0.1, target,
-		func():
-			if mesh_standing and is_instance_valid(mesh_standing):
-				mesh_standing.visible = false
-	)
+	target.set_hit_flash(true, _hit_flash_mat)
+	_active_hit_flashes[uid] = {"ref": weakref(target), "remaining": 0.1}
+	set_process(true)
 
 
 # 弹丸销毁与击中火花特效
 func _vfx_projectile_destory(target: BaseUnit):
-	if not is_instance_valid(target) or not target is BaseUnit:
+	if not _attack_node_attached(target):
 		return
 	if is_instance_valid(SystemUtil.vfx_system):
-		var sparks = SystemUtil.vfx_system.create_vfx("hit_sparks", null)
+		if not SystemUtil.vfx_system.admit_repeated_cue(&"hit_sparks", 6):
+			return
+		var sparks = SystemUtil.vfx_system.create_vfx("hit_sparks", null, true)
 		if sparks:
-			var parent = target.get_parent() if target.get_parent() else target
-			parent.add_child(sparks)
-			var target_pos = target.global_position if "global_position" in target else Vector3.ZERO
+			if not sparks.is_inside_tree() or not target.is_inside_tree():
+				SystemUtil.vfx_system.recycle_vfx(sparks)
+				return
+			var target_pos: Vector3 = target.global_position
 			var height = target._height if "_height" in target else 1.0
 			sparks.global_position = target_pos + Vector3.UP * (height * 0.5)
 			if sparks.has_method("play"):
@@ -429,7 +529,8 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		return affected
 	var dmg_val: float = damage_override if damage_override >= 0.0 else skill.value
 	var visited: Dictionary = {}
-	for candidate in get_tree().get_nodes_in_group("enemy"):
+	var candidates := SystemUtil.skill_system.query_combat_units(&"enemy", target_position, affect_range + 3.0, true) if is_instance_valid(SystemUtil.skill_system) else get_tree().get_nodes_in_group("enemy")
+	for candidate in candidates:
 		var unit = candidate if candidate is BaseUnit else candidate.owner
 		if not is_instance_valid(unit) or not unit is BaseUnit or not unit.is_alive():
 			continue
@@ -468,6 +569,12 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 
 
 func reset_session() -> void:
+	for entry in _active_hit_flashes.values():
+		var unit: BaseUnit = (entry["ref"] as WeakRef).get_ref() as BaseUnit
+		if is_instance_valid(unit):
+			unit.set_hit_flash(false, null)
+	_active_hit_flashes.clear()
+	set_process(false)
 	_scheduled_attacks.clear()
 	_attack_clock = 0.0
 	attack_serial = 0

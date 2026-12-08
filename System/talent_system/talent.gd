@@ -152,6 +152,7 @@ func _ready() -> void:
     # SkillContext 上下文，保存 skill: Skill, target: BaseUnit, source: BaseUnit, position: Vector3 等信息
     talent_context = TalentContext.new(self, null, unit, Vector3.ZERO)
     current_state = TALENT_STATE.Idle
+    set_process_unhandled_input(false)
 
     # cool_down_timer 配置
     cool_down_timer = Timer.new()
@@ -313,6 +314,7 @@ func change_state(new_state: TALENT_STATE) -> void:
 
     # 旧状态
     current_state = new_state
+    set_process_unhandled_input(aiming)
     if was_indicating and not aiming and ui != null:
         ui.release(self)
 

@@ -62,7 +62,7 @@ func _process(delta: float) -> void:
 	if not _active or not is_instance_valid(plasma_light):
 		return
 	var flicker := 0.86 + 0.14 * sin(_clock * 52.0) * cos(_clock * 31.0)
-	plasma_light.light_energy = (2.8 + _current_radius * 0.22) * flicker
+	VFXSystem.update_effect_light(plasma_light, (2.8 + _current_radius * 0.22) * flicker)
 	plasma_light.omni_range = clampf(_current_radius * 1.45 + 4.5, 6.0, 24.0)
 
 
@@ -242,8 +242,7 @@ func reset_effect() -> void:
 	if is_instance_valid(afterglow_mesh):
 		afterglow_mesh.visible = false
 	if is_instance_valid(plasma_light):
-		plasma_light.visible = true
-		plasma_light.light_energy = 3.2
+		VFXSystem.update_effect_light(plasma_light, 3.2)
 	set_phase_state(0, 0.6, 13.0, 0.0, true)
 
 
@@ -258,5 +257,4 @@ func stop_and_fade() -> void:
 	if is_instance_valid(arc_ring):
 		arc_ring.visible = false
 	if is_instance_valid(plasma_light):
-		plasma_light.light_energy = 0.0
-		plasma_light.visible = false
+		VFXSystem.update_effect_light(plasma_light, 0.0)

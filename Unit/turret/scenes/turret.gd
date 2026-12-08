@@ -31,6 +31,7 @@ var _freeze_anim_handle: Dictionary = {}
 var _attack_cooldown: float = 0.0
 var _uses_spatial_targets := false
 var _dead_candidate_ids: Array[int] = []
+var _spatial_target_scratch: Array = []
 var _sim_tick: int = 0
 var _sim_order: int = 0
 
@@ -105,12 +106,26 @@ func _aim_turret_top_toward(target: Node3D, slerp_weight: float, snap: bool) -> 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	super._ready()
+	set_process(false)
 	_sim_order = int(get_meta(&"_sim_order", 0))
 	var definition := clazz as TurretResource
 	var scope := CommonUtil.get_first_node_by_node_name(self, "AttackingScope") as Area3D
 	_uses_spatial_targets = definition != null and definition.targeting_mode != TurretResource.TargetingMode.LEGACY
-	if _uses_spatial_targets and is_instance_valid(scope):
-		scope.set_deferred(&"monitoring", false)
+	if is_instance_valid(scope):
+		scope.monitoring = false
+		scope.monitorable = false
+		for ch in scope.get_children():
+			if ch is CollisionShape3D:
+				(ch as CollisionShape3D).disabled = true
+	var attacked_scope := get_node_or_null("AttackedScope") as Area3D
+	if attacked_scope == null:
+		attacked_scope = CommonUtil.get_first_node_by_node_name(self, "AttackedScope") as Area3D
+	if is_instance_valid(attacked_scope):
+		attacked_scope.monitoring = false
+		attacked_scope.monitorable = false
+		for ch in attacked_scope.get_children():
+			if ch is CollisionShape3D:
+				(ch as CollisionShape3D).disabled = true
 
 	# 塔防单位状态设置
 	current_state = TurretState.BUILDING
@@ -237,7 +252,6 @@ func _physics_process(delta: float) -> void:
 			if _should_search_for_target():
 				if current_enemy == null:
 					current_enemy = _first_target()
-					CommonUtil.debug_log([enemies])
 				if current_enemy != null:
 					pre_state = current_state
 					current_state = TurretState.AIMMING
@@ -315,55 +329,76 @@ func can_fire_at(candidate: Variant) -> bool:
 	var resource := clazz as TurretResource
 	if resource != null and resource.attack_damage_category == 1 and not target.is_targetable_by_magic(false):
 		return false
-	if resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY:
-		return target.player_group != player_group
 	return target.player_group != player_group and _horizontal_distance_squared(target) <= attack_range * attack_range
 
 
 func _should_search_for_target() -> bool:
-	if _uses_spatial_targets:
+	if _uses_spatial_targets or enemies.is_empty():
 		return _sim_tick % 3 == _sim_order % 3
-	return not enemies.is_empty()
+	return true
 
 
 func _target_candidates() -> Array:
-	if _uses_spatial_targets:
-		return SystemUtil.skill_system.query_combat_units(&"enemy", self.global_position, attack_range, true)
+	if _uses_spatial_targets or enemies.is_empty():
+		return SystemUtil.skill_system.query_combat_units(&"enemy", self.global_position, maxf(attack_range, 0.1), true)
 	return enemies.values()
 
 
+func _scored_target_candidates(legacy: bool) -> Array:
+	if not legacy and (_uses_spatial_targets or enemies.is_empty()):
+		return SystemUtil.skill_system.spatial_index.query_radius_unordered(
+			&"enemy", self.global_position, maxf(attack_range, 0.1), true, _spatial_target_scratch
+		)
+	return _target_candidates()
+
+
 func _first_target() -> BaseUnit:
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started: int = pressure.begin()
+	pressure.tower_event(self, "searches")
 	var resource := clazz as TurretResource
 	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
 	var first := not legacy and resource.targeting_mode == TurretResource.TargetingMode.FIRST
 	var best: BaseUnit
 	var best_score := INF
-	for candidate in _target_candidates():
+	var best_order := 0
+	for candidate in _scored_target_candidates(legacy):
 		if not can_fire_at(candidate):
 			continue
 		if legacy:
+			pressure.end("tower_targeting", started)
 			return candidate
-		var id := int(candidate.get_meta(&"_sim_order", candidate.get_instance_id()))
 		var score := _target_score(candidate, first)
-		if best == null or score < best_score or (score == best_score and id < int(best.get_meta(&"_sim_order", best.get_instance_id()))):
+		if best != null and score > best_score:
+			continue
+		var id := int(candidate.get_meta(&"_sim_order", candidate.get_instance_id()))
+		if best == null or score < best_score or id < best_order:
 			best = candidate
 			best_score = score
+			best_order = id
+	pressure.end("tower_targeting", started)
+	if best == null:
+		pressure.tower_event(self, "empty_searches")
 	return best
 
 
 func _ranked_targets() -> Array[BaseUnit]:
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started: int = pressure.begin()
 	var ranked: Array[BaseUnit] = []
 	var resource := clazz as TurretResource
-	for candidate in _target_candidates():
+	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
+	for candidate in _scored_target_candidates(legacy):
 		if can_fire_at(candidate):
 			ranked.append(candidate)
-	if resource != null and resource.targeting_mode != TurretResource.TargetingMode.LEGACY:
+	if not legacy:
 		var first := resource.targeting_mode == TurretResource.TargetingMode.FIRST
 		ranked.sort_custom(func(a: BaseUnit, b: BaseUnit) -> bool:
 			var score_a := _target_score(a, first)
 			var score_b := _target_score(b, first)
 			return int(a.get_meta(&"_sim_order", a.get_instance_id())) < int(b.get_meta(&"_sim_order", b.get_instance_id())) if score_a == score_b else score_a < score_b
 		)
+	pressure.end("tower_targeting", started)
 	return ranked
 
 
@@ -508,7 +543,8 @@ func change_state(new_state: TurretState) -> void:
 var is_upgrading: bool = false
 
 
-func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
+func _on_control_state_changed(capability: StringName, allowed: bool) -> void:
+	super._on_control_state_changed(capability, allowed)
 	if not is_alive():
 		return
 	if current_state == TurretState.BUILDING or is_upgrading:

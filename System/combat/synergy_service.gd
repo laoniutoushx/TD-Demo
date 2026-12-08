@@ -5,7 +5,8 @@ signal synergy_changed(synergy_id: StringName, active_tier_index: int, count: in
 
 var _definitions: Dictionary = {}       # synergy_id -> SynergyDefinition
 var _active_tiers: Dictionary = {}      # synergy_id -> int (-1 = inactive)
-var _active_scopes: Dictionary = {}     # synergy_id -> Array[CombatTypes.LeaseScope]
+var _active_scopes: Dictionary = {}     # synergy_id -> unit instance ID -> LeaseScope
+var _active_bundles: Dictionary = {}
 var _count_bonuses: Dictionary = {}     # synergy_id -> int (from SYNERGY_BOOST cards)
 var _external_counts: Dictionary = {}   # tag -> int (e.g. pantheon blessings taken)
 
@@ -57,26 +58,39 @@ func recompute(ally_units: Array, apply_bundle_fn: Callable) -> void:
 				best_req = req
 				best_tier = idx
 
-		# Release previous scopes before re-applying so new matching units also receive active tier.
-		_release_synergy(sid)
-		if best_tier >= 0:
-			var bundle: ModifierBundle = def.tiers[best_tier].get("bundle") as ModifierBundle
-			if bundle != null and apply_bundle_fn.is_valid():
-				var targets: Array = ally_units if def.apply_to_all_allies else matching_units
-				var scopes: Array[CombatTypes.LeaseScope] = []
-				for target in targets:
-					if is_instance_valid(target) and (not target.has_method(&"is_alive") or target.call(&"is_alive")):
-						var scope: CombatTypes.LeaseScope = apply_bundle_fn.call(
-							bundle, target, "synergy:%s:%d" % [String(sid), target.get_instance_id()]
-						)
-						if scope != null:
-							scopes.append(scope)
-				_active_scopes[sid] = scopes
-
 		var prev_tier: int = int(_active_tiers.get(sid, -1))
+		var bundle: ModifierBundle = def.tiers[best_tier].get("bundle") as ModifierBundle if best_tier >= 0 else null
+		if best_tier != prev_tier or _active_bundles.get(sid) != bundle:
+			_release_synergy(sid)
+		if bundle != null and apply_bundle_fn.is_valid():
+			_sync_synergy_targets(sid, bundle, ally_units if def.apply_to_all_allies else matching_units, apply_bundle_fn)
+		else:
+			_release_synergy(sid)
+
 		_active_tiers[sid] = best_tier
 		if prev_tier != best_tier:
 			synergy_changed.emit(sid, best_tier, total_count)
+
+
+func _sync_synergy_targets(sid: StringName, bundle: ModifierBundle, candidates: Array, apply_bundle_fn: Callable) -> void:
+	var targets: Dictionary = {}
+	for target in candidates:
+		if is_instance_valid(target) and (not target.has_method(&"is_alive") or target.call(&"is_alive")):
+			targets[target.get_instance_id()] = target
+
+	var scopes: Dictionary = _active_scopes.get_or_add(sid, {})
+	_active_bundles[sid] = bundle
+	for id in scopes.keys():
+		if not targets.has(id):
+			var scope: CombatTypes.LeaseScope = scopes[id]
+			scopes.erase(id)
+			scope.release_all()
+	for id in targets:
+		if scopes.has(id):
+			continue
+		var scope: CombatTypes.LeaseScope = apply_bundle_fn.call(bundle, targets[id], "synergy:%s:%d" % [String(sid), id])
+		if scope != null:
+			scopes[id] = scope
 
 
 func _unit_has_tag(unit: Object, tag: StringName) -> bool:
@@ -96,10 +110,11 @@ func _unit_has_tag(unit: Object, tag: StringName) -> bool:
 func _release_synergy(sid: StringName) -> void:
 	if not _active_scopes.has(sid):
 		return
-	for scope in _active_scopes[sid]:
+	for scope in _active_scopes[sid].values():
 		if scope != null:
 			(scope as CombatTypes.LeaseScope).release_all()
 	_active_scopes.erase(sid)
+	_active_bundles.erase(sid)
 
 
 func clear() -> void:

@@ -33,12 +33,14 @@ class _StormHammerRuntime extends EffectRuntime:
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var explicit_stun: BuffDefinition = _def.get(&"stun_buff") as BuffDefinition
 		for _i in maxi(1, skill.init_num):
-			var projectile = PROJECTILE.new()
+			var projectile = PROJECTILE.acquire_or_new()
 			parent_node.add_child(projectile)
 			var hammer_vfx = vfx_sys.call(&"create_vfx", "hammer", VFXSystem.VFX_TYPE.RUNNING) if is_instance_valid(vfx_sys) else null
 			projectile.configure(source_unit, target_unit, hammer_vfx, skill.projection_speed)
 			projectile.hit.connect(_StormHammerRuntime._on_hit.bind(skill, source_unit, explicit_stun), CONNECT_ONE_SHOT)
 			CommonUtil.play_audio(source_unit, "雷神之锤技巧(Leishenzhichui_SkillC)_爱给网_aigei_com")
+
+	static var _stun_def_cache: Dictionary = {}
 
 	static func _on_hit(target: BaseUnit, skill: Skill, source: BaseUnit, explicit_stun: BuffDefinition = null) -> void:
 		if not is_instance_valid(target):
@@ -66,14 +68,18 @@ class _StormHammerRuntime extends EffectRuntime:
 						if is_instance_valid(buff) and buff.cooldown > 0.0:
 							dur = buff.cooldown
 							break
-				stun_def = BuffDefinition.new()
-				stun_def.buff_id = &"storm_hammer_stun"
-				stun_def.group_id = &"stun"
-				stun_def.controls = [&"CanMove", &"CanAttack", &"CanCast"]
-				stun_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
-				stun_def.duration = dur
-				stun_def.stacking = CombatTypes.StackingPolicy.LONGEST_REMAINING
-				stun_def.tags = [&"control"]
+				var ckey := roundi(dur * 1000.0)
+				stun_def = _stun_def_cache.get(ckey) as BuffDefinition
+				if stun_def == null:
+					stun_def = BuffDefinition.new()
+					stun_def.buff_id = &"storm_hammer_stun"
+					stun_def.group_id = &"stun"
+					stun_def.controls = [&"CanMove", &"CanAttack", &"CanCast"]
+					stun_def.lifetime_mode = CombatTypes.LifetimeMode.TIMED
+					stun_def.duration = dur
+					stun_def.stacking = CombatTypes.StackingPolicy.LONGEST_REMAINING
+					stun_def.tags = [&"control"]
+					_stun_def_cache[ckey] = stun_def
 			var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService
 			if buff_svc != null:
 				buff_svc.acquire(stun_def, source if is_instance_valid(source) else target, target)

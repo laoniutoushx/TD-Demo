@@ -25,6 +25,8 @@ func _physics_process(delta: float) -> void:
 
 func _ready() -> void:
 	SystemUtil.buff_system = self
+	# This system presents one cue set per effective buff group.
+	buff_service.presents_lease_cues = false
 	# 在系统启动时，初始化所有 item template resource，将起保存在 container 当中
 	CommonUtil.load_resources_to_container_from_directory("res://System/buff_system/resources/", BuffManager.container())
 	if not buff_service.buff_applied.is_connected(_on_service_buff_applied):

@@ -64,9 +64,8 @@ class _ForkedLightningRuntime extends EffectRuntime:
 
 		var vfx: Node3D = null
 		if is_instance_valid(vfx_sys):
-			vfx = vfx_sys.call(&"create_vfx", eff_vfx_name, VFXSystem.VFX_TYPE.RUNNING)
+			vfx = vfx_sys.call(&"create_vfx", eff_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true)
 			if vfx != null:
-				(vfx_sys as Node).add_child(vfx)
 				if not eff_preset.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(eff_preset):
 					var preset_res = ResourceLoader.load(eff_preset)
 					if preset_res != null:

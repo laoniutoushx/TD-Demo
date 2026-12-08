@@ -25,7 +25,9 @@ const VARIANT_SCENE_PATHS = {
 	BloodVariant.DROPLET_SCATTER: "res://Asserts/shared/shader/3d/blood/blood_droplet_cluster.tscn",
 }
 
+const MAX_BLOOD_DECALS := 48
 static var _cached_scenes: Dictionary = {}
+static var _active_decals: Array[WeakRef] = []
 
 static func _get_common_util():
 	if ResourceLoader.exists("res://Scripts/utils/CommonUtil.gd"):
@@ -189,8 +191,16 @@ static func _spawn_single_decal(parent: Node3D, variant: BloodVariant, size_3d: 
 	var decal: Decal = sc.instantiate() as Decal
 	if not decal:
 		return null
-		
+
+	while _active_decals.size() >= MAX_BLOOD_DECALS:
+		var oldest_ref: WeakRef = _active_decals.pop_front()
+		var oldest: Variant = oldest_ref.get_ref() if oldest_ref != null else null
+		if is_instance_valid(oldest) and not (oldest as Node).is_queued_for_deletion():
+			(oldest as Node).queue_free()
+			break
+
 	parent.add_child(decal)
+	_active_decals.append(weakref(decal))
 	if decal.has_method("setup_blood"):
 		decal.setup_blood(size_3d, world_pos, yaw, tint)
 	else:

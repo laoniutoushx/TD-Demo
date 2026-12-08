@@ -282,9 +282,8 @@ class _MirrorImageZone extends RefCounted:
 	func _spawn_teleport_vfx(vfx_sys: Object, pos: Vector3) -> void:
 		if not is_instance_valid(vfx_sys):
 			return
-		var tp: Node3D = vfx_sys.call(&"create_vfx", "teleport", null)
+		var tp: Node3D = vfx_sys.call(&"create_vfx", "teleport", null, true)
 		if is_instance_valid(tp):
-			(vfx_sys as Node).add_child(tp)
 			tp.global_position = pos + Vector3.UP * 0.4
 			if tp.has_method(&"play"):
 				tp.call(&"play")

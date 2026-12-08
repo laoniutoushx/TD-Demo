@@ -49,6 +49,10 @@ var selected_ids: Dictionary = {}
 var _hovered_id: int = -1
 var _ally_group: int = 0
 var _bound_pc: PlayerController = null
+var _compact_enemy_numbers: bool = false
+var _enemy_draws: Array[Dictionary] = []
+var _friendly_draws: Array[Dictionary] = []
+var _cap_lines: Array[Dictionary] = []
 
 
 class UnitHudState:
@@ -68,6 +72,7 @@ class UnitHudState:
 	var is_selected: bool = false
 	var is_hovered: bool = false
 	var has_taken_damage: bool = false
+	var is_priority_enemy: bool = false
 
 	# Declaratively derived presentation state
 	var is_friendly: bool = true
@@ -81,6 +86,11 @@ class UnitHudState:
 	var level_text: String = "1"
 	var hp_text: String = "0 / 0"
 	var mp_text: String = "0 / 0"
+	var _last_level: int = -999999
+	var _last_hp_int: int = -999999
+	var _last_max_hp_int: int = -999999
+	var _last_mp_int: int = -999999
+	var _last_max_mp_int: int = -999999
 
 	func sync_snapshot(unit: BaseUnit) -> void:
 		level = unit.get_unit_level()
@@ -91,6 +101,8 @@ class UnitHudState:
 		player_group = unit.player_group
 		alive = unit.is_alive()
 		in_tree = unit.is_inside_tree()
+		var er := unit.clazz as EnemyResource
+		is_priority_enemy = er != null and (er.is_boss or er.population_weight >= 2)
 
 	func reconcile(ally_group: int, selected_count: int) -> void:
 		is_friendly = (player_group == ally_group)
@@ -101,9 +113,21 @@ class UnitHudState:
 		visible_in_hud = alive and in_tree and (is_friendly or is_damaged or is_selected or is_hovered)
 		# 友方悬停或单选时显数；敌方显示 HUD 时即同时显示内部数值
 		show_numbers = (not is_friendly) or is_hovered or (is_selected and selected_count <= 1)
-		level_text = str(level)
-		hp_text = "%d / %d" % [roundi(health), roundi(max_health)]
-		mp_text = "%d / %d" % [roundi(mana), roundi(max_mana)]
+		if level != _last_level:
+			_last_level = level
+			level_text = str(level)
+		var hp_int := roundi(health)
+		var max_hp_int := roundi(max_health)
+		if hp_int != _last_hp_int or max_hp_int != _last_max_hp_int:
+			_last_hp_int = hp_int
+			_last_max_hp_int = max_hp_int
+			hp_text = "%d / %d" % [hp_int, max_hp_int]
+		var mp_int := roundi(mana)
+		var max_mp_int := roundi(max_mana)
+		if mp_int != _last_mp_int or max_mp_int != _last_max_mp_int:
+			_last_mp_int = mp_int
+			_last_max_mp_int = max_mp_int
+			mp_text = "%d / %d" % [mp_int, max_mp_int]
 
 
 func _ready() -> void:
@@ -205,13 +229,14 @@ func _collect_and_hide_legacy_bars(unit: BaseUnit) -> Array:
 	return refs
 
 
-var _dirty_snapshots: Dictionary = {}
-
-
 func _on_unit_hud_state_changed(unit: BaseUnit, id: int) -> void:
 	if not states.has(id) or not is_instance_valid(unit):
 		return
-	_dirty_snapshots[id] = true
+	var state: UnitHudState = states[id]
+	state.sync_snapshot(unit)
+	state.reconcile(_ally_group, selected_ids.size())
+	if state.visible_in_hud:
+		queue_redraw()
 
 
 func _on_unit_level_changed(_unit: BaseUnit, new_level: int, id: int) -> void:
@@ -240,7 +265,6 @@ func _on_unit_removed(_arg = null, _arg2 = null, id: int = -1) -> void:
 	var resolved_id: int = id if id >= 0 else (_arg2 if _arg2 is int else -1)
 	if resolved_id >= 0 and states.has(resolved_id):
 		states.erase(resolved_id)
-		_dirty_snapshots.erase(resolved_id)
 		queue_redraw()
 
 
@@ -253,7 +277,9 @@ func _on_unit_take_damage(target_id: int, target: BaseUnit, damage: float) -> vo
 		return
 	var state: UnitHudState = states[target_id]
 	state.has_taken_damage = true
-	_dirty_snapshots[target_id] = true
+	state.sync_snapshot(target)
+	state.reconcile(_ally_group, selected_ids.size())
+	queue_redraw()
 
 
 func _on_selection(selected: Dictionary, _point: Vector3, _player: int) -> void:
@@ -298,15 +324,7 @@ func _process(delta: float) -> void:
 		var unit: BaseUnit = state.unit_ref.get_ref()
 		if not is_instance_valid(unit) or not unit.is_alive() or not unit.is_inside_tree():
 			states.erase(id)
-			_dirty_snapshots.erase(id)
 			continue
-		if _dirty_snapshots.erase(id):
-			state.sync_snapshot(unit)
-			state.reconcile(_ally_group, selected_ids.size())
-		for legacy_ref in state.legacy_nodes:
-			var legacy = legacy_ref.get_ref()
-			if is_instance_valid(legacy) and legacy.visible:
-				legacy.hide()
 		if state.visible_in_hud:
 			has_visible = true
 		state.trail_ratio = move_toward(state.trail_ratio, state.hp_ratio, delta * 0.7)
@@ -323,7 +341,12 @@ func _draw() -> void:
 	if camera == null:
 		return
 
+	_enemy_draws.clear()
+	_friendly_draws.clear()
+	_cap_lines.clear()
+
 	var view_rect := get_viewport_rect().grow(60.0)
+	var cam_pos := camera.global_position
 	for id in states:
 		var state: UnitHudState = states[id]
 		if not state.visible_in_hud:
@@ -339,93 +362,129 @@ func _draw() -> void:
 		if not view_rect.has_point(screen):
 			continue
 
-		var dist := camera.global_position.distance_to(anchor_point)
+		var dist := cam_pos.distance_to(anchor_point)
 		var hud_scale := clampf(21.0 / maxf(dist, 1.0), 0.78, 1.02)
+		var tint := Color(1.06, 1.04, 0.98, 1.0) if (state.is_selected or state.is_hovered) else Color.WHITE
 		if state.is_friendly:
-			_draw_friendly_hud(screen, state, hud_scale)
+			var hud_size := F_LOGICAL_SIZE * hud_scale
+			var origin := (screen - Vector2(hud_size.x * 0.5, hud_size.y)).round()
+			_friendly_draws.append({
+				"state": state,
+				"origin": origin,
+				"hud_size": hud_size,
+				"hud_scale": hud_scale,
+				"tint": tint,
+				"bar_x": origin.x + F_BAR_X0 * hud_scale,
+				"hp_y": origin.y + F_HP_Y0 * hud_scale,
+				"bar_w": F_BAR_W * hud_scale,
+				"hp_h": F_HP_H * hud_scale,
+				"mp_y": origin.y + F_MP_Y0 * hud_scale,
+				"mp_h": F_MP_H * hud_scale,
+			})
 		else:
-			_draw_enemy_hud(screen, state, hud_scale)
+			var hud_size := E_LOGICAL_SIZE * hud_scale
+			var origin := (screen - Vector2(hud_size.x * 0.5, hud_size.y)).round()
+			_enemy_draws.append({
+				"state": state,
+				"origin": origin,
+				"hud_size": hud_size,
+				"hud_scale": hud_scale,
+				"tint": tint,
+				"bar_x": origin.x + E_BAR_X0 * hud_scale,
+				"hp_y": origin.y + E_HP_Y0 * hud_scale,
+				"bar_w": E_BAR_W * hud_scale,
+				"hp_h": E_HP_H * hud_scale,
+			})
+
+	var visible_enemy_count := _enemy_draws.size()
+	if not _compact_enemy_numbers and visible_enemy_count > 36:
+		_compact_enemy_numbers = true
+	elif _compact_enemy_numbers and visible_enemy_count < 30:
+		_compact_enemy_numbers = false
+
+	# Pass 1: Enemy Base
+	for item in _enemy_draws:
+		draw_texture_rect(TEX_ENEMY_BASE, Rect2(item["origin"], item["hud_size"]), false, item["tint"])
+
+	# Pass 2: Enemy Trail
+	for item in _enemy_draws:
+		var st: UnitHudState = item["state"]
+		if st.trail_ratio > st.hp_ratio + 0.005:
+			_draw_bar_fill_tex_only(TEX_ENEMY_TRAIL, Vector2(item["bar_x"], item["hp_y"]), item["bar_w"], item["hp_h"], st.trail_ratio, E_BAR_TEX_W, E_HP_TEX_H, false, item["hud_scale"])
+
+	# Pass 3: Enemy HP
+	for item in _enemy_draws:
+		var st: UnitHudState = item["state"]
+		if st.hp_ratio > 0.001:
+			_draw_bar_fill_tex_only(TEX_ENEMY_HP, Vector2(item["bar_x"], item["hp_y"]), item["bar_w"], item["hp_h"], st.hp_ratio, E_BAR_TEX_W, E_HP_TEX_H, true, item["hud_scale"])
+
+	# Pass 4: Enemy Overlay
+	for item in _enemy_draws:
+		draw_texture_rect(TEX_ENEMY_OVERLAY, Rect2(item["origin"], item["hud_size"]), false, item["tint"])
+
+	# Pass 5: Friendly Base
+	for item in _friendly_draws:
+		draw_texture_rect(TEX_FRIENDLY_BASE, Rect2(item["origin"], item["hud_size"]), false, item["tint"])
+
+	# Pass 6: Friendly Trail
+	for item in _friendly_draws:
+		var st: UnitHudState = item["state"]
+		if st.trail_ratio > st.hp_ratio + 0.005:
+			_draw_bar_fill_tex_only(TEX_FRIENDLY_TRAIL, Vector2(item["bar_x"], item["hp_y"]), item["bar_w"], item["hp_h"], st.trail_ratio, F_BAR_TEX_W, F_HP_TEX_H, false, item["hud_scale"])
+
+	# Pass 7: Friendly HP
+	for item in _friendly_draws:
+		var st: UnitHudState = item["state"]
+		if st.hp_ratio > 0.001:
+			_draw_bar_fill_tex_only(TEX_FRIENDLY_HP, Vector2(item["bar_x"], item["hp_y"]), item["bar_w"], item["hp_h"], st.hp_ratio, F_BAR_TEX_W, F_HP_TEX_H, true, item["hud_scale"])
+
+	# Pass 8: Friendly MP
+	for item in _friendly_draws:
+		var st: UnitHudState = item["state"]
+		if st.max_mana > 0.0 and st.mp_smooth > 0.001:
+			_draw_bar_fill_tex_only(TEX_FRIENDLY_MP, Vector2(item["bar_x"], item["mp_y"]), item["bar_w"], item["mp_h"], st.mp_smooth, F_BAR_TEX_W, F_MP_TEX_H, true, item["hud_scale"])
+
+	# Pass 9: Friendly Overlay
+	for item in _friendly_draws:
+		draw_texture_rect(TEX_FRIENDLY_OVERLAY, Rect2(item["origin"], item["hud_size"]), false, item["tint"])
+
+	# Pass 10: Bevel cap lines (grouped together)
+	for cap in _cap_lines:
+		var x: float = cap["x"]
+		var y: float = cap["y"]
+		var h: float = cap["h"]
+		var bw: float = cap["w"]
+		draw_line(Vector2(x - bw, y + 0.5), Vector2(x - bw, y + h - 0.5), Color(1.0, 1.0, 1.0, 0.28), bw)
+		draw_line(Vector2(x, y + 0.5), Vector2(x, y + h - 0.5), Color(0.02, 0.04, 0.03, 0.72), bw)
+
+	# Pass 11: Text (Level badges & HP/MP numbers)
+	for item in _enemy_draws:
+		var st: UnitHudState = item["state"]
+		var hs: float = item["hud_scale"]
+		_draw_level_badge(item["origin"], E_TILE_CENTER * hs, st.level_text, maxi(8, roundi(10.8 * hs)))
+		if st.show_numbers and (not _compact_enemy_numbers or st.is_priority_enemy or st.is_hovered or st.is_selected):
+			var hp_font := maxi(7, roundi(7.2 * hs))
+			_draw_bar_text(st.hp_text, item["bar_x"], item["hp_y"], item["bar_w"], item["hp_h"], hp_font)
+
+	for item in _friendly_draws:
+		var st: UnitHudState = item["state"]
+		var hs: float = item["hud_scale"]
+		_draw_level_badge(item["origin"], F_TILE_CENTER * hs, st.level_text, maxi(9, roundi(12.5 * hs)))
+		if st.show_numbers:
+			var hp_font := maxi(7, roundi(7.0 * hs))
+			_draw_bar_text(st.hp_text, item["bar_x"], item["hp_y"], item["bar_w"], item["hp_h"], hp_font)
+			if st.max_mana > 0.0:
+				var mp_font := maxi(6, roundi(5.8 * hs))
+				_draw_bar_text(st.mp_text, item["bar_x"], item["mp_y"], item["bar_w"], item["mp_h"], mp_font)
 
 
 func _resolve_anchor_point(unit: BaseUnit) -> Vector3:
-	if not unit.health_anchor_path.is_empty():
-		var anchor := unit.get_node_or_null(unit.health_anchor_path)
-		if anchor is Node3D:
-			return anchor.global_position
-	var aabb := unit.get_selection_aabb()
-	if aabb.size.length_squared() > 0.001:
-		return Vector3(unit.global_position.x, aabb.end.y + 0.30, unit.global_position.z)
-	return unit.global_position + Vector3.UP * (unit._height + 0.30)
+	if is_instance_valid(unit._cached_health_anchor):
+		return unit._cached_health_anchor.global_position
+	return Vector3(unit.global_position.x, unit.global_position.y + unit._head_anchor_offset_y, unit.global_position.z)
 
 
-func _draw_friendly_hud(screen: Vector2, state: UnitHudState, hud_scale: float) -> void:
-	var hud_size := F_LOGICAL_SIZE * hud_scale
-	var origin := (screen - Vector2(hud_size.x * 0.5, hud_size.y)).round()
-	var tint := Color(1.06, 1.04, 0.98, 1.0) if (state.is_selected or state.is_hovered) else Color.WHITE
-
-	draw_texture_rect(TEX_FRIENDLY_BASE, Rect2(origin, hud_size), false, tint)
-
-	var bar_x := origin.x + F_BAR_X0 * hud_scale
-	var hp_y := origin.y + F_HP_Y0 * hud_scale
-	var bar_w := F_BAR_W * hud_scale
-	var hp_h := F_HP_H * hud_scale
-
-	if state.trail_ratio > state.hp_ratio + 0.005:
-		_draw_bar_fill(TEX_FRIENDLY_TRAIL, Vector2(bar_x, hp_y), bar_w, hp_h, state.trail_ratio, F_BAR_TEX_W, F_HP_TEX_H, false, hud_scale)
-	if state.hp_ratio > 0.001:
-		_draw_bar_fill(TEX_FRIENDLY_HP, Vector2(bar_x, hp_y), bar_w, hp_h, state.hp_ratio, F_BAR_TEX_W, F_HP_TEX_H, true, hud_scale)
-
-	var mp_y := origin.y + F_MP_Y0 * hud_scale
-	var mp_h := F_MP_H * hud_scale
-	if state.max_mana > 0.0 and state.mp_smooth > 0.001:
-		_draw_bar_fill(TEX_FRIENDLY_MP, Vector2(bar_x, mp_y), bar_w, mp_h, state.mp_smooth, F_BAR_TEX_W, F_MP_TEX_H, true, hud_scale)
-
-	draw_texture_rect(TEX_FRIENDLY_OVERLAY, Rect2(origin, hud_size), false, tint)
-	_draw_level_badge(origin, F_TILE_CENTER * hud_scale, state.level_text, maxi(9, roundi(12.5 * hud_scale)))
-
-	if state.show_numbers:
-		var hp_font := maxi(7, roundi(7.0 * hud_scale))
-		_draw_bar_text(state.hp_text, bar_x, hp_y, bar_w, hp_h, hp_font)
-		if state.max_mana > 0.0:
-			var mp_font := maxi(6, roundi(5.8 * hud_scale))
-			_draw_bar_text(state.mp_text, bar_x, mp_y, bar_w, mp_h, mp_font)
-
-
-func _draw_enemy_hud(screen: Vector2, state: UnitHudState, hud_scale: float) -> void:
-	var hud_size := E_LOGICAL_SIZE * hud_scale
-	var origin := (screen - Vector2(hud_size.x * 0.5, hud_size.y)).round()
-	var tint := Color(1.06, 1.04, 0.98, 1.0) if (state.is_selected or state.is_hovered) else Color.WHITE
-
-	draw_texture_rect(TEX_ENEMY_BASE, Rect2(origin, hud_size), false, tint)
-
-	var bar_x := origin.x + E_BAR_X0 * hud_scale
-	var hp_y := origin.y + E_HP_Y0 * hud_scale
-	var bar_w := E_BAR_W * hud_scale
-	var hp_h := E_HP_H * hud_scale
-
-	if state.trail_ratio > state.hp_ratio + 0.005:
-		_draw_bar_fill(TEX_ENEMY_TRAIL, Vector2(bar_x, hp_y), bar_w, hp_h, state.trail_ratio, E_BAR_TEX_W, E_HP_TEX_H, false, hud_scale)
-	if state.hp_ratio > 0.001:
-		_draw_bar_fill(TEX_ENEMY_HP, Vector2(bar_x, hp_y), bar_w, hp_h, state.hp_ratio, E_BAR_TEX_W, E_HP_TEX_H, true, hud_scale)
-
-	draw_texture_rect(TEX_ENEMY_OVERLAY, Rect2(origin, hud_size), false, tint)
-	_draw_level_badge(origin, E_TILE_CENTER * hud_scale, state.level_text, maxi(8, roundi(10.8 * hud_scale)))
-
-	# 敌方显示 HUD 时同时显示内部数值
-	if state.show_numbers:
-		var hp_font := maxi(7, roundi(7.2 * hud_scale))
-		_draw_bar_text(state.hp_text, bar_x, hp_y, bar_w, hp_h, hp_font)
-
-
-func _draw_level_badge(origin: Vector2, center_offset: Vector2, lvl_text: String, font_size: int) -> void:
-	var lvl_size := _font.get_string_size(lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-	var center := origin + center_offset
-	var pos := Vector2(center.x - lvl_size.x * 0.5, center.y + _font.get_ascent(font_size) * 0.36)
-	draw_string(_font, pos + Vector2(0.8, 1.0), lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.02, 0.02, 0.01, 0.94))
-	draw_string(_font, pos, lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("f0e5c9"))
-
-
-func _draw_bar_fill(
+func _draw_bar_fill_tex_only(
 	tex: Texture2D,
 	pos: Vector2,
 	full_w: float,
@@ -441,10 +500,20 @@ func _draw_bar_fill(
 	var src_w := maxf(tex_w * r, 1.0)
 	draw_texture_rect_region(tex, Rect2(pos, Vector2(dst_w, h)), Rect2(0.0, 0.0, src_w, tex_h))
 	if draw_bevel_cap and r > 0.02 and r < 0.96:
-		var cap_x := pos.x + dst_w
-		var bevel_w := maxf(1.0 * hud_scale, 1.0)
-		draw_line(Vector2(cap_x - bevel_w, pos.y + 0.5), Vector2(cap_x - bevel_w, pos.y + h - 0.5), Color(1.0, 1.0, 1.0, 0.28), bevel_w)
-		draw_line(Vector2(cap_x, pos.y + 0.5), Vector2(cap_x, pos.y + h - 0.5), Color(0.02, 0.04, 0.03, 0.72), bevel_w)
+		_cap_lines.append({
+			"x": pos.x + dst_w,
+			"y": pos.y,
+			"h": h,
+			"w": maxf(1.0 * hud_scale, 1.0),
+		})
+
+
+func _draw_level_badge(origin: Vector2, center_offset: Vector2, lvl_text: String, font_size: int) -> void:
+	var lvl_size := _font.get_string_size(lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var center := origin + center_offset
+	var pos := Vector2(center.x - lvl_size.x * 0.5, center.y + _font.get_ascent(font_size) * 0.36)
+	draw_string(_font, pos + Vector2(0.8, 1.0), lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.02, 0.02, 0.01, 0.94))
+	draw_string(_font, pos, lvl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("f0e5c9"))
 
 
 func _draw_bar_text(text: String, bar_x: float, bar_y: float, bar_w: float, bar_h: float, font_size: int) -> void:

@@ -217,7 +217,7 @@ func ranked_value(card_id: StringName, fallback: Array) -> float:
 	var rank := get_card_level(card_id)
 	if rank <= 0:
 		return 0.0
-	var ranks: Array = ItemSystem.Balance.section("deities").get("card_overrides", {}).get(String(card_id), {}).get("rank_values", fallback)
+	var ranks: Array = ItemSystem.Balance.card_rank_values(card_id, fallback)
 	return float(ranks[mini(rank - 1, ranks.size() - 1)])
 
 

@@ -25,15 +25,12 @@ class _PathPullRuntime extends EffectRuntime:
 
 	func start(ctx: ExecutionContext) -> void:
 		if _def.aoe_radius > 0.0:
-			var loop := Engine.get_main_loop()
-			if not (loop is SceneTree):
-				return
 			var origin: Vector3 = ctx.target_pos
 			var src := ctx.get_source()
 			if origin == Vector3.ZERO and is_instance_valid(src) and src is Node3D and (src as Node3D).is_inside_tree():
 				origin = (src as Node3D).global_position
 			var r_sq := _def.aoe_radius * _def.aoe_radius
-			for e in (loop as SceneTree).get_nodes_in_group("enemy"):
+			for e in SkillSystem.query_enemies_or_all(origin, _def.aoe_radius, true):
 				if not is_instance_valid(e) or not (e is Node3D) or not (e as Node3D).is_inside_tree():
 					continue
 				var pos: Vector3 = (e as Node3D).global_position

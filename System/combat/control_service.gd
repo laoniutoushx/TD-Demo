@@ -116,6 +116,8 @@ func clear_all() -> void:
 
 
 func _notify_target(target: Object, capability: StringName, allowed: bool) -> void:
+	if target.has_method(&"update_control_block_mask"):
+		target.call(&"update_control_block_mask", capability, allowed)
 	control_changed.emit(target, capability, allowed)
 	if target.has_method(&"_on_control_state_changed"):
 		target.call(&"_on_control_state_changed", capability, allowed)

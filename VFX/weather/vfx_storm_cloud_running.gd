@@ -22,6 +22,7 @@ var _arc_timer: float = 0.0
 var _dissipating: bool = false
 var _dissipate_elapsed: float = 0.0
 var _dissipate_duration: float = 1.1
+var _flash_tween: Tween
 
 
 static func _get_cloud_noise_3d() -> NoiseTexture3D:
@@ -35,9 +36,9 @@ static func _get_cloud_noise_3d() -> NoiseTexture3D:
 	fnl.fractal_gain = 0.56
 	fnl.seed = 4207
 	var tex := NoiseTexture3D.new()
-	tex.width = 64
-	tex.height = 64
-	tex.depth = 64
+	tex.width = 48
+	tex.height = 48
+	tex.depth = 48
 	tex.seamless = true
 	tex.noise = fnl
 	_shared_cloud_noise = tex
@@ -96,7 +97,10 @@ func _process(delta: float) -> void:
 		var sc := lerpf(1.0, 0.58, dt)
 		scale = Vector3(sc, sc * 0.85, sc)
 		if dt >= 1.0 and is_inside_tree():
-			queue_free()
+			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system) and has_meta(&"vfx_key"):
+				SystemUtil.vfx_system.recycle_vfx(self)
+			else:
+				queue_free()
 			return
 
 	if _flash_energy > 0.005:
@@ -165,14 +169,27 @@ func pulse_flash(local_origin: Vector3 = Vector3(0.0, -0.45, 0.0), strength: flo
 	_trigger_internal_arc(_internal_arc_b)
 	if is_instance_valid(flash_light) and is_inside_tree():
 		flash_light.position = local_origin + Vector3(0.0, -0.35, 0.0)
-		flash_light.light_energy = 7.5 * strength
-		var tw := create_tween()
-		tw.tween_property(flash_light, "light_energy", 2.0 * strength, 0.05)
-		tw.tween_property(flash_light, "light_energy", 5.8 * strength, 0.04)
-		tw.tween_property(flash_light, "light_energy", 0.25, 0.24)
+		VFXSystem.update_effect_light(flash_light, 7.5 * strength)
+		if flash_light.visible:
+			_stop_flash_tween()
+			_flash_tween = create_tween()
+			_flash_tween.tween_property(flash_light, "light_energy", 2.0 * strength, 0.05)
+			_flash_tween.tween_property(flash_light, "light_energy", 5.8 * strength, 0.04)
+			_flash_tween.tween_property(flash_light, "light_energy", 0.25, 0.24)
+
+
+func _stop_flash_tween() -> void:
+	if _flash_tween != null:
+		_flash_tween.kill()
+		_flash_tween = null
+
+
+func reset_for_pool() -> void:
+	_stop_flash_tween()
 
 
 func reset_effect() -> void:
+	_stop_flash_tween()
 	_init_volume_and_arcs()
 	_dissipating = false
 	_dissipate_elapsed = 0.0
@@ -188,7 +205,7 @@ func reset_effect() -> void:
 			p.restart()
 			p.emitting = true
 	if is_instance_valid(flash_light):
-		flash_light.light_energy = 2.0
+		VFXSystem.update_effect_light(flash_light, 2.0)
 	_sync_volume_uniforms()
 
 
@@ -201,9 +218,11 @@ func begin_dissipate(duration: float = 1.1) -> void:
 	for p: GPUParticles3D in [outer_wisps, rain_particles]:
 		if is_instance_valid(p):
 			p.emitting = false
-	if is_instance_valid(flash_light) and is_inside_tree():
-		var tw := create_tween()
-		tw.tween_property(flash_light, "light_energy", 0.0, _dissipate_duration * 0.6)
+	if is_instance_valid(flash_light) and flash_light.visible and is_inside_tree():
+		_stop_flash_tween()
+		_flash_tween = create_tween()
+		_flash_tween.tween_property(flash_light, "light_energy", 0.0, _dissipate_duration * 0.6)
+		_flash_tween.tween_callback(VFXSystem.update_effect_light.bind(flash_light, 0.0))
 
 
 func stop_and_fade() -> void:

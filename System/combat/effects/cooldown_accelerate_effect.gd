@@ -46,21 +46,16 @@ class _CooldownAccelerateRuntime extends EffectRuntime:
 		var loop := Engine.get_main_loop()
 		if loop is SceneTree:
 			var tree := loop as SceneTree
-			for grp in ["selectable_units", "turret"]:
-				for n in tree.get_nodes_in_group(grp):
-					candidates.append(n)
 			var sos := tree.root.get_node_or_null(^"SOS")
+			var bctx: Object = null
 			if is_instance_valid(sos) and sos.get(&"main") != null:
 				var lc: Variant = sos.get(&"main").get(&"level_controller")
 				var lvl: Variant = lc.get(&"_cur_scene") if is_instance_valid(lc) else null
-				var tm: Variant = lvl.get(&"turret_manager") if is_instance_valid(lvl) else null
-				if is_instance_valid(tm) and tm is Node:
-					for ch in (tm as Node).get_children():
-						candidates.append(ch)
-		var p_node := (source as Node).get_parent()
-		if is_instance_valid(p_node):
-			for ch in p_node.get_children():
-				candidates.append(ch)
+				bctx = lvl.get(&"combat_context") as Object if is_instance_valid(lvl) else null
+			if is_instance_valid(bctx) and bctx.has_method(&"get_active_allies"):
+				candidates = bctx.call(&"get_active_allies")
+			else:
+				candidates = tree.get_nodes_in_group(&"turret")
 		for u in candidates:
 			if not is_instance_valid(u) or not (u is BaseUnit) or not (u is Node3D):
 				continue

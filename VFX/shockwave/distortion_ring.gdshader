@@ -1,12 +1,11 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
 
 // 原有的 fragment uniforms
 uniform float distortionView : hint_range(0.0, 0.3, 0.005) = 0.03;
 uniform float speedView : hint_range(0.0, 1.0, 0.005) = 0.5;
 uniform sampler2D noiseViewX;
 uniform sampler2D noiseViewY;
-uniform sampler2D screenTexture : hint_screen_texture;
 uniform vec3 tintColor : source_color;
 uniform float fesnelAmount : hint_range(0.0, 5.0, 0.1);
 
@@ -52,17 +51,15 @@ void fragment() {
     float noiseValueX = (texture(noiseViewX, UV + (TIME * speedView)).r * 2.0) - 1.0;
     float noiseValueY = (texture(noiseViewY, UV + (TIME * speedView)).r * 2.0) - 1.0;
 
-    vec2 noiseDistort = vec2(noiseValueX, noiseValueY) * distortionView * ringFactor;
-    vec3 distortedScreenTexture = texture(screenTexture, SCREEN_UV + noiseDistort).rgb;
-
     float fres = fresnel(max(fesnelAmount, 0.5), NORMAL, VIEW);
-    vec3 fesnelTint = tintColor * (0.35 + 0.65 * fres) * ringFactor;
+    float energyBand = 0.75 + 0.55 * abs(noiseValueX + noiseValueY) + distortionView * 2.0;
+    vec3 fesnelTint = tintColor * (0.35 + 0.85 * fres) * energyBand * ringFactor;
 
-    float out_alpha = clamp(ringFactor * (0.55 + 0.45 * abs(noiseValueX)), 0.0, 1.0);
+    float out_alpha = clamp(ringFactor * (0.42 + 0.58 * abs(noiseValueX)) * (0.45 + 0.55 * fres), 0.0, 1.0);
     if (out_alpha < 0.005) {
         discard;
     }
 
-    ALBEDO = distortedScreenTexture + fesnelTint;
+    ALBEDO = fesnelTint;
     ALPHA = out_alpha;
 }

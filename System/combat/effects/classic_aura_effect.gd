@@ -82,36 +82,31 @@ class _ClassicAuraRuntime extends EffectRuntime:
 		var r_sq := _def.radius * _def.radius
 		var current_ids: Dictionary = {}
 
-		# Collect all friendly units (sibling turrets/units, player, turret, enemy groups) within aura radius
+		# Collect all friendly units via BattleContext.get_active_allies() (or spatial/group fallback)
 		var friendly_nodes: Array[Node] = []
 		var seen_nodes: Dictionary = {}
-		var add_candidate := func(n: Node) -> void:
+		var add_candidate := func(n: Variant) -> void:
 			if is_instance_valid(n) and n is BaseUnit:
-				var nid := n.get_instance_id()
+				var nid := (n as Node).get_instance_id()
 				if not seen_nodes.has(nid):
 					seen_nodes[nid] = true
-					friendly_nodes.append(n)
+					friendly_nodes.append(n as Node)
 		add_candidate.call(_source)
-		var parent_node := _source.get_parent()
-		if is_instance_valid(parent_node):
-			for child in parent_node.get_children():
-				add_candidate.call(child)
-		var tree := loop as SceneTree
-		for grp_name in ["turret", "turrets", "player", "enemy", "unit", "selectable_units"]:
-			for n in tree.get_nodes_in_group(grp_name):
-				add_candidate.call(n)
 		var sos := _get_autoload(^"SOS")
+		var bctx: Object = null
 		if is_instance_valid(sos):
 			var main_node: Object = sos.get(&"main") as Object
 			if is_instance_valid(main_node):
 				var lc: Object = main_node.get(&"level_controller") as Object
-				var cur_lvl: Object = null
-				if is_instance_valid(lc):
-					cur_lvl = (lc.get(&"_cur_scene") if lc.get(&"_cur_scene") != null else lc.get(&"cur_level")) as Object
-				var tm: Node = cur_lvl.get(&"turret_manager") as Node if is_instance_valid(cur_lvl) else null
-				if is_instance_valid(tm):
-					for child in tm.get_children():
-						add_candidate.call(child)
+				var cur_lvl: Object = (lc.get(&"_cur_scene") if lc.get(&"_cur_scene") != null else lc.get(&"cur_level")) as Object if is_instance_valid(lc) else null
+				bctx = cur_lvl.get(&"combat_context") as Object if is_instance_valid(cur_lvl) else null
+		if is_instance_valid(bctx) and bctx.has_method(&"get_active_allies"):
+			for ally in bctx.call(&"get_active_allies"):
+				add_candidate.call(ally)
+		else:
+			var tree := loop as SceneTree
+			for n in tree.get_nodes_in_group(&"turret"):
+				add_candidate.call(n)
 
 		for node in friendly_nodes:
 			if not is_instance_valid(node) or not (node is BaseUnit):
@@ -134,13 +129,17 @@ class _ClassicAuraRuntime extends EffectRuntime:
 				if _def.ally_buff != null and buff_svc != null:
 					lease = buff_svc.acquire(_def.ally_buff, _source, u)
 				var ally_vfx: Node3D = null
-				if u != _source and is_instance_valid(vfx_sys):
+				var kind_key: int = int(_def.aura_kind)
+				var active_kinds: Dictionary = u.get_meta(&"_aura_vfx_kinds") if u.has_meta(&"_aura_vfx_kinds") else {}
+				if u != _source and is_instance_valid(vfx_sys) and not active_kinds.has(kind_key):
 					ally_vfx = vfx_sys.call(&"create_vfx", "classic_aura", VFXSystem.VFX_TYPE.RUNNING) as Node3D
 					if is_instance_valid(ally_vfx):
 						u.add_child(ally_vfx)
 						if ally_vfx.has_method(&"configure"):
-							ally_vfx.call(&"configure", int(_def.aura_kind), 1.75, true)
-				_ally_entries[uid] = {"unit": weakref(u), "lease": lease, "vfx": ally_vfx}
+							ally_vfx.call(&"configure", kind_key, 1.75, true)
+						active_kinds[kind_key] = ally_vfx
+						u.set_meta(&"_aura_vfx_kinds", active_kinds)
+				_ally_entries[uid] = {"unit": weakref(u), "lease": lease, "vfx": ally_vfx, "kind": kind_key}
 
 		# Release buffs & markers for allies who left range or died
 		for uid in _ally_entries.keys():
@@ -156,6 +155,13 @@ class _ClassicAuraRuntime extends EffectRuntime:
 			buff_svc.release(lease)
 		var raw_vfx: Variant = entry.get("vfx")
 		if is_instance_valid(raw_vfx):
+			var unit_ref: Variant = entry.get("unit")
+			var u_obj: Variant = (unit_ref as WeakRef).get_ref() if unit_ref is WeakRef else null
+			if is_instance_valid(u_obj) and u_obj is Node and (u_obj as Node).has_meta(&"_aura_vfx_kinds"):
+				var kinds: Dictionary = (u_obj as Node).get_meta(&"_aura_vfx_kinds")
+				var k: int = int(entry.get("kind", -1))
+				if kinds.get(k) == raw_vfx:
+					kinds.erase(k)
 			var avfx: Node3D = raw_vfx as Node3D
 			if avfx.has_method(&"stop_and_fade"):
 				avfx.call(&"stop_and_fade")

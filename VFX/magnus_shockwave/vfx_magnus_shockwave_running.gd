@@ -175,7 +175,7 @@ func set_stage_state(elapsed: float) -> void:
 			wave_dust.position = Vector3(0.0, 0.35, 1.5)
 		if is_instance_valid(wave_light):
 			wave_light.position = Vector3(0.0, 1.6, 1.4)
-			wave_light.light_energy = lerpf(1.5, 3.8, t)
+			VFXSystem.update_effect_light(wave_light, lerpf(1.5, 3.8, t))
 		return
 
 	if is_instance_valid(charge_core):
@@ -208,7 +208,7 @@ func set_stage_state(elapsed: float) -> void:
 			wave_dust.emitting = true
 		if is_instance_valid(wave_light):
 			wave_light.position = Vector3(0.0, 1.8, z_pos)
-			wave_light.light_energy = 4.6
+			VFXSystem.update_effect_light(wave_light, 4.6)
 	else:
 		# Stage 4 (1.30 - 1.80s): Wavefront dissolves, glowing violet-blue ground crack scar fades
 		var t := clampf((elapsed - s3) / maxf(0.1, total - s3), 0.0, 1.0)
@@ -226,7 +226,7 @@ func set_stage_state(elapsed: float) -> void:
 		if is_instance_valid(wave_dust):
 			wave_dust.emitting = false
 		if is_instance_valid(wave_light):
-			wave_light.light_energy = lerpf(3.2, 0.0, t)
+			VFXSystem.update_effect_light(wave_light, lerpf(3.2, 0.0, t))
 
 
 func seek_preview(elapsed: float) -> void:
@@ -246,4 +246,4 @@ func stop_and_fade() -> void:
 		if is_instance_valid(m):
 			m.visible = false
 	if is_instance_valid(wave_light):
-		wave_light.light_energy = 0.0
+		VFXSystem.update_effect_light(wave_light, 0.0)

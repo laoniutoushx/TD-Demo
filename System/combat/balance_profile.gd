@@ -5,6 +5,7 @@ const PROFILE_PATH := "user://balance_profiles/active.json"
 static var scenario_options: Dictionary = {}
 static var scenario_override: Dictionary = {}
 static var _active: Dictionary = {}
+static var _card_rank_values: Dictionary = {}
 
 
 static func defaults() -> Dictionary:
@@ -28,6 +29,19 @@ static func load_saved() -> Dictionary:
 
 static func capture(profile: Dictionary = {}) -> void:
 	_active = (profile if not profile.is_empty() else scenario_override if not scenario_override.is_empty() else load_saved()).duplicate(true)
+
+	_card_rank_values.clear()
+	var overrides: Dictionary = _active.get("deities", {}).get("card_overrides", {})
+	for id in overrides:
+		var ranks: Variant = overrides[id].get("rank_values") if overrides[id] is Dictionary else null
+		if ranks is Array and not ranks.is_empty():
+			_card_rank_values[StringName(id)] = ranks
+
+
+static func card_rank_values(card_id: StringName, fallback: Array) -> Array:
+	if _active.is_empty():
+		capture()
+	return _card_rank_values.get(card_id, fallback)
 
 
 static func snapshot() -> Dictionary:

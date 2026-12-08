@@ -81,18 +81,23 @@ class _MagnusShockwaveRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+
 	func _check_line_hits(z_prev: float, z_cur: float) -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
 		var sys_util := _get_autoload(^"SystemUtil")
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
 		var right := Vector3(-_dir.z, 0.0, _dir.x)
 		var half_w := _def.wave_width * 0.65
+		var seg_center := _origin + _dir * ((z_prev + z_cur) * 0.5)
+		var seg_radius := absf(z_cur - z_prev) * 0.5 + half_w + 2.0
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(seg_center, seg_radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

@@ -16,6 +16,7 @@ buff_id = &"pantheon_stun"
 group_id = &"stun"
 controls = Array[StringName]([&"CanMove"])
 duration = 1.0
+stacking = 1
 
 [sub_resource type="Resource" id="Resource_p37e4"]
 script = ExtResource("9_0rovt")

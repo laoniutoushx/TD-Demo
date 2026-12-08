@@ -40,9 +40,9 @@ curve = SubResource("Curve_bnrvo")
 script = ExtResource("1_classic")
 
 [node name="GPUParticles3D" type="GPUParticles3D" parent="."]
-amount = 35
+amount = 18
 lifetime = 6.0
-preprocess = 5.0
+preprocess = 0.0
 fixed_fps = 24
 local_coords = true
 trail_enabled = true
@@ -55,4 +55,4 @@ stream = ExtResource("4_5swh3")
 volume_db = -12.0
 unit_size = 8.0
 max_distance = 48.0
-autoplay = true
+autoplay = false

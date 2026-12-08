@@ -328,7 +328,7 @@ func _update(time: float) -> void:
   var fade := maxf(0.0,1.0-time/0.10) if mat.get_shader_parameter("shape") == 1 else (1.0-dissolve)
   mat.set_shader_parameter("opacity",float(mat.get_meta("base_opacity"))*fade)
  if _light:
-  _light.light_energy = maxf(0.0,1.0-time/0.12)*0.8 if impact else 0.32
+  VFXSystem.update_effect_light(_light, maxf(0.0,1.0-time/0.12)*0.8 if impact else 0.32)
  _update_fragments(time)
 
 func _update_fragments(time: float) -> void:

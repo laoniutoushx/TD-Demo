@@ -30,6 +30,10 @@ func create_runtime(ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _DamageRuntime extends EffectRuntime:
+	static var _dmg_ctx_cls: Script = null
+	static var _base_unit_cls: Script = null
+	static var _dmg_resolver_cls: Script = null
+
 	var _def: DamageEffect
 	var _ctx: ExecutionContext
 
@@ -78,10 +82,15 @@ class _DamageRuntime extends EffectRuntime:
 		if target.has_method(&"apply_snapshot_damage"):
 			target.call(&"apply_snapshot_damage", base_dmg)
 		elif target.has_method(&"take_damage"):
-			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+			if _dmg_ctx_cls == null:
+				_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+			if _base_unit_cls == null:
+				_base_unit_cls = load("res://Scripts/base/BaseUnit.gd")
+			if _dmg_resolver_cls == null:
+				_dmg_resolver_cls = load("res://System/damage_system/damage_resolver.gd")
+			var dmg_ctx_cls := _dmg_ctx_cls
 			var src_type: int = dmg_ctx_cls.DamageSourceType.SKILL if _def.force_skill_source else dmg_ctx_cls.DamageSourceType.UNIT
-			var base_unit_cls := load("res://Scripts/base/BaseUnit.gd")
-			var valid_src: Variant = source if (is_instance_valid(source) and is_instance_of(source, base_unit_cls)) else null
+			var valid_src: Variant = source if (is_instance_valid(source) and is_instance_of(source, _base_unit_cls)) else null
 			var dmg_ctx: Variant = dmg_ctx_cls.new(valid_src, target, base_dmg, dmg_ctx_cls.DamageType.NORMAL, src_type)
 			dmg_ctx.shell_multiplier = _def.shell_multiplier
 			dmg_ctx.is_secondary = _def.is_secondary
@@ -99,10 +108,10 @@ class _DamageRuntime extends EffectRuntime:
 			ctx.apply_lineage_to_damage(dmg_ctx)
 			if not _def.apply_source_modifiers and target.has_method(&"receive_damage"):
 				dmg_ctx.damage_source_type = dmg_ctx_cls.DamageSourceType.SKILL
-				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dmg_ctx, source)
+				_dmg_resolver_cls.apply_combat_context_defaults(dmg_ctx, source)
 				target.call(&"receive_damage", dmg_ctx, false, true)
 			else:
-				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(dmg_ctx, source)
+				_dmg_resolver_cls.apply_combat_context_defaults(dmg_ctx, source)
 				target.call(&"take_damage", dmg_ctx)
 
 	func _resolve_buff_service(ctx: ExecutionContext) -> BuffService:

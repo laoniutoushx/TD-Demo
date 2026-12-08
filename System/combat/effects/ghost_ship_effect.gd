@@ -85,19 +85,25 @@ class _GhostShipRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+	static var _dmg_res_cls: Script = null
+
 	func _crash_impact() -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
 		var buff_svc := _get_buff_service()
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
-		var dmg_res_cls := load("res://System/damage_system/damage_resolver.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_res_cls == null:
+			_dmg_res_cls = load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
+		var dmg_res_cls := _dmg_res_cls
 		var r_sq := _def.impact_radius * _def.impact_radius
 		var src_group: int = int(_source.get(&"player_group")) if _source.get(&"player_group") != null else 0
 		var src_atk: float = float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
 		var total_dmg := _def.flat_damage + src_atk * _def.attack_multiplier
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(_impact_pos, _def.impact_radius, true):
 			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
 				continue
 			if not bool(node.call(&"is_alive")):

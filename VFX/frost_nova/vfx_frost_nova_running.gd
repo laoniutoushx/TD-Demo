@@ -29,6 +29,11 @@ var _target_marker_mat: ShaderMaterial = null
 var _wave_mat: ShaderMaterial = null
 var _flash_mat: ShaderMaterial = null
 var _crystal_mat: ShaderMaterial = null
+var _center_mm: MultiMeshInstance3D = null
+var _ring_mm: MultiMeshInstance3D = null
+var _ring_dirs: Array[Vector3] = []
+var _ring_bases: Array[Basis] = []
+var _last_ring_radius: float = -1.0
 
 
 static func _get_faceted_spike_mesh() -> ArrayMesh:
@@ -100,7 +105,7 @@ func _init_all() -> void:
 			_flash_mat = m.duplicate() as ShaderMaterial
 			nova_flash.set_surface_override_material(0, _flash_mat)
 
-	if is_instance_valid(center_spikes) and center_spikes.get_child_count() == 0:
+	if is_instance_valid(center_spikes) and _center_mm == null:
 		_build_spike_clusters()
 
 
@@ -109,54 +114,86 @@ func _build_spike_clusters() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 918273
 
-	# 1. Dramatic central glacial crystal prison cluster erupting around primary target (18 tall multi-tiered spires!)
+	# 1. Central glacial crystal prison cluster (18 spires in 1 MultiMeshInstance3D)
+	var c_mm := MultiMesh.new()
+	c_mm.transform_format = MultiMesh.TRANSFORM_3D
+	c_mm.mesh = mesh
+	c_mm.instance_count = 18
 	for i in range(18):
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = _crystal_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var ang := (float(i) / 18.0) * TAU + rng.randf_range(-0.15, 0.15)
 		var is_tall := (i % 2 == 0)
 		var dist := rng.randf_range(1.15, 2.35) if is_tall else rng.randf_range(0.65, 1.55)
-		mi.position = Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
+		var pos := Vector3(cos(ang) * dist, 0.0, sin(ang) * dist)
 		var tilt := rng.randf_range(0.24, 0.58) if is_tall else rng.randf_range(0.42, 0.78)
-		mi.rotation = Vector3(0.0, -ang, 0.0)
-		mi.rotate_object_local(Vector3.FORWARD, -tilt)
 		var w := rng.randf_range(1.25, 2.05) if is_tall else rng.randf_range(0.85, 1.45)
 		var h := rng.randf_range(3.0, 4.9) if is_tall else rng.randf_range(1.7, 2.9)
-		mi.scale = Vector3(w, h, w)
-		center_spikes.add_child(mi)
+		var b := Basis(Vector3.UP, -ang) * Basis(Vector3.FORWARD, -tilt)
+		b = b.scaled(Vector3(w, h, w))
+		c_mm.set_instance_transform(i, Transform3D(b, pos))
+	_center_mm = MultiMeshInstance3D.new()
+	_center_mm.multimesh = c_mm
+	_center_mm.material_override = _crystal_mat
+	_center_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	center_spikes.add_child(_center_mm)
 
-	# 2. Organic clustered perimeter glacial outcrops (10 multi-shard clusters along shattered frost rim!)
+	# 2. Perimeter glacial outcrops (30 shards in 1 MultiMeshInstance3D)
+	_ring_dirs.clear()
+	_ring_bases.clear()
+	var r_mm := MultiMesh.new()
+	r_mm.transform_format = MultiMesh.TRANSFORM_3D
+	r_mm.mesh = mesh
+	r_mm.instance_count = 30
+	var idx := 0
 	for c in range(10):
 		var base_ang := (float(c) / 10.0) * TAU + rng.randf_range(-0.14, 0.14)
 		for sub in range(3):
-			var mi := MeshInstance3D.new()
-			mi.mesh = mesh
-			mi.material_override = _crystal_mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var ang := base_ang + (float(sub) - 1.0) * rng.randf_range(0.08, 0.14)
 			var r_jitter := rng.randf_range(0.86, 1.04)
-			mi.set_meta(&"ring_dir", Vector3(cos(ang), 0.0, sin(ang)) * r_jitter)
-			mi.position = Vector3(cos(ang), 0.0, sin(ang))
+			var dir := Vector3(cos(ang), 0.0, sin(ang)) * r_jitter
 			var is_main := (sub == 1)
 			var tilt := rng.randf_range(0.22, 0.48) if is_main else rng.randf_range(0.45, 0.78)
-			mi.rotation = Vector3(0.0, -ang, 0.0)
-			mi.rotate_object_local(Vector3.FORWARD, -tilt)
 			var w := rng.randf_range(1.05, 1.65) if is_main else rng.randf_range(0.55, 1.05)
 			var h := rng.randf_range(2.2, 3.6) if is_main else rng.randf_range(1.0, 2.0)
-			mi.scale = Vector3(w, h, w)
-			ring_spikes.add_child(mi)
+			var b := Basis(Vector3.UP, -ang) * Basis(Vector3.FORWARD, -tilt)
+			b = b.scaled(Vector3(w, h, w))
+			_ring_dirs.append(dir)
+			_ring_bases.append(b)
+			r_mm.set_instance_transform(idx, Transform3D(b, dir))
+			idx += 1
+	_ring_mm = MultiMeshInstance3D.new()
+	_ring_mm.multimesh = r_mm
+	_ring_mm.material_override = _crystal_mat
+	_ring_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring_spikes.add_child(_ring_mm)
+	_last_ring_radius = -1.0
 
 
 func _position_ring_spikes(radius: float, height_mult: float) -> void:
 	if not is_instance_valid(ring_spikes):
 		return
 	ring_spikes.scale = Vector3(1.0, maxf(0.01, height_mult), 1.0)
-	for child in ring_spikes.get_children():
-		if child is MeshInstance3D and child.has_meta(&"ring_dir"):
-			var dir: Vector3 = child.get_meta(&"ring_dir")
-			child.position = dir * radius
+	if _ring_mm == null or _ring_mm.multimesh == null or is_equal_approx(radius, _last_ring_radius):
+		return
+	_last_ring_radius = radius
+	var mm := _ring_mm.multimesh
+	for i in range(_ring_dirs.size()):
+		mm.set_instance_transform(i, Transform3D(_ring_bases[i], _ring_dirs[i] * radius))
+
+
+func _set_frost_light_energy(energy: float) -> void:
+	if not is_instance_valid(frost_light):
+		return
+	if energy <= 0.005:
+		if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+			SystemUtil.vfx_system.release_light_slot(frost_light)
+		else:
+			frost_light.light_energy = 0.0
+			frost_light.visible = false
+	elif is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+		SystemUtil.vfx_system.request_light_slot(frost_light, energy)
+	else:
+		frost_light.visible = true
+		frost_light.light_energy = energy
 
 
 func configure(caster_world: Vector3, target_world: Vector3, max_radius: float = 7.5) -> void:
@@ -214,7 +251,7 @@ func set_stage_state(elapsed: float) -> void:
 			frost_mist.emitting = true
 		if is_instance_valid(frost_light):
 			frost_light.position = _caster_local + Vector3(0.0, 1.9, 0.0)
-			frost_light.light_energy = lerpf(1.2, 3.8, t)
+			_set_frost_light_energy(lerpf(1.2, 3.8, t))
 		return
 
 	# Hide Stage 1 caster gather elements after detonation
@@ -261,7 +298,7 @@ func set_stage_state(elapsed: float) -> void:
 				_flash_mat.set_shader_parameter(&"clock", elapsed)
 		if is_instance_valid(frost_light):
 			frost_light.position = Vector3(0.0, 2.0, 0.0)
-			frost_light.light_energy = lerpf(8.5, 4.5, t)
+			_set_frost_light_energy(lerpf(8.5, 4.5, t))
 	elif elapsed < s3_end:
 		# Stage 3 (0.9 - 1.6s): Peak frost ring + full ice spikes + snowfall
 		var t := clampf((elapsed - s2_end) / (s3_end - s2_end), 0.0, 1.0)
@@ -279,7 +316,7 @@ func set_stage_state(elapsed: float) -> void:
 			nova_flash.visible = false
 		if is_instance_valid(frost_light):
 			frost_light.position = Vector3(0.0, 2.0, 0.0)
-			frost_light.light_energy = lerpf(4.2, 2.2, t)
+			_set_frost_light_energy(lerpf(4.2, 2.2, t))
 	else:
 		# Stage 4 (1.6 - 3.0s): Crystals melt & shrink, lingering frost mist & ground frost fade
 		var t := clampf((elapsed - s3_end) / maxf(0.1, total - s3_end), 0.0, 1.0)
@@ -301,7 +338,7 @@ func set_stage_state(elapsed: float) -> void:
 		if is_instance_valid(frost_mist):
 			frost_mist.emitting = t < 0.45
 		if is_instance_valid(frost_light):
-			frost_light.light_energy = lerpf(2.0, 0.0, t)
+			_set_frost_light_energy(lerpf(2.0, 0.0, t))
 
 
 func seek_preview(elapsed: float) -> void:
@@ -329,4 +366,4 @@ func stop_and_fade() -> void:
 		if is_instance_valid(n):
 			n.visible = false
 	if is_instance_valid(frost_light):
-		frost_light.light_energy = 0.0
+		_set_frost_light_energy(0.0)

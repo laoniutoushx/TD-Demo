@@ -28,7 +28,8 @@ class _MoonStarfallRuntime extends EffectRuntime:
 
 	func _init(p_def: MoonStarfallEffect) -> void:
 		_def = p_def
-		_rng.randomize()
+		var combat_rng := preload("res://System/combat/combat_rng.gd")
+		_rng.seed = combat_rng.current.randi() if combat_rng.current != null else randi()
 
 	func is_sustained() -> bool:
 		return true
@@ -107,13 +108,12 @@ class _MoonStarfallRuntime extends EffectRuntime:
 			_cleanup_channel_vfx()
 
 	func _try_spawn_random_strike() -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
 		var center: Vector3 = _source.global_position
 		var r_sq := _def.radius * _def.radius
 		var candidates: Array[BaseUnit] = []
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(center, _def.radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

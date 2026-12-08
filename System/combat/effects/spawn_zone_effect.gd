@@ -136,20 +136,25 @@ class _ActiveZone extends EffectRuntime:
 		_occupants.clear()
 
 	func _collect_inside_nodes() -> Array:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return []
 		var src: Object = _source_ref.get_ref() if _source_ref != null else null
-		var radius_sq := _def.radius * _def.radius
 		var raw_candidates: Array = []
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
-			if not is_instance_valid(node) or not (node is Node3D):
-				continue
-			if node.has_method(&"is_alive") and not node.call(&"is_alive"):
-				continue
-			var pos: Vector3 = (node as Node3D).global_position
-			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= radius_sq:
-				raw_candidates.append(node)
+		var loop := Engine.get_main_loop()
+		var sys_util := (loop as SceneTree).root.get_node_or_null(^"SystemUtil") if loop is SceneTree else null
+		var skill_sys: Object = sys_util.get(&"skill_system") if is_instance_valid(sys_util) else null
+		if is_instance_valid(skill_sys) and skill_sys.has_method(&"query_combat_units"):
+			for node in skill_sys.call(&"query_combat_units", &"enemy", _center, _def.radius, true):
+				if is_instance_valid(node) and (not node.has_method(&"is_alive") or node.call(&"is_alive")):
+					raw_candidates.append(node)
+		elif loop is SceneTree:
+			var radius_sq := _def.radius * _def.radius
+			for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+				if not is_instance_valid(node) or not (node is Node3D):
+					continue
+				if node.has_method(&"is_alive") and not node.call(&"is_alive"):
+					continue
+				var pos: Vector3 = (node as Node3D).global_position
+				if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= radius_sq:
+					raw_candidates.append(node)
 		return _def.target_selector.select(src, raw_candidates) if _def.target_selector != null else raw_candidates
 
 	func _sync_occupants(inside_nodes: Array) -> void:

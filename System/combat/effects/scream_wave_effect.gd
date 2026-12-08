@@ -47,10 +47,9 @@ class _ScreamWaveRuntime extends EffectRuntime:
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		if not is_instance_valid(vfx_sys):
 			return
-		var vfx: Node3D = vfx_sys.call(&"create_vfx", "scream_wave_dota2", VFXSystem.VFX_TYPE.RUNNING)
+		var vfx: Node3D = vfx_sys.call(&"create_vfx", "scream_wave_dota2", VFXSystem.VFX_TYPE.RUNNING, true)
 		if vfx == null:
 			return
-		parent_node.add_child(vfx)
 		vfx.global_position = Vector3(_source.global_position.x, _source.global_position.y + 0.15, _source.global_position.z)
 		if "max_distance" in vfx and _skill.range > 4.0:
 			vfx.set(&"max_distance", clampf(_skill.range + 1.5, 10.0, 32.0))
@@ -63,23 +62,28 @@ class _ScreamWaveRuntime extends EffectRuntime:
 			vfx.global_rotation = Vector3(0.0, _source.global_rotation.y, 0.0)
 
 		var hit_ids: Dictionary = {}
-		var area: Area3D = vfx.find_child("Area3D") as Area3D
-		if is_instance_valid(area):
-			var skill_ref: WeakRef = weakref(_skill)
-			var src_ref: WeakRef = weakref(_source)
-			var on_hit := func(a: Area3D) -> void:
-				_on_area_hit(a, hit_ids, skill_ref, src_ref)
-			area.area_entered.connect(on_hit)
-			vfx.tree_exiting.connect(func() -> void:
-				if is_instance_valid(area) and area.area_entered.is_connected(on_hit):
-					area.area_entered.disconnect(on_hit)
-			, CONNECT_ONE_SHOT)
+		var skill_ref: WeakRef = weakref(_skill)
+		var src_ref: WeakRef = weakref(_source)
+		if "hit_callback" in vfx:
+			var on_hit := func(unit: BaseUnit) -> void:
+				_on_unit_hit(unit, hit_ids, skill_ref, src_ref)
+			vfx.set(&"hit_callback", on_hit)
+		else:
+			var area: Area3D = vfx.find_child("Area3D") as Area3D
+			if is_instance_valid(area):
+				var on_area_hit := func(a: Area3D) -> void:
+					if is_instance_valid(a) and a.owner is BaseUnit:
+						_on_unit_hit(a.owner as BaseUnit, hit_ids, skill_ref, src_ref)
+				area.area_entered.connect(on_area_hit)
+				vfx.tree_exiting.connect(func() -> void:
+					if is_instance_valid(area) and area.area_entered.is_connected(on_area_hit):
+						area.area_entered.disconnect(on_area_hit)
+				, CONNECT_ONE_SHOT)
 
-	func _on_area_hit(area: Area3D, hit_ids: Dictionary, skill_ref: WeakRef, src_ref: WeakRef) -> void:
-		var target_unit = area.owner
+	func _on_unit_hit(target_unit: BaseUnit, hit_ids: Dictionary, skill_ref: WeakRef, src_ref: WeakRef) -> void:
 		var src := src_ref.get_ref() as BaseUnit
 		var sk := skill_ref.get_ref() as Skill
-		if not (target_unit is BaseUnit) or not target_unit.is_alive() or not is_instance_valid(sk):
+		if not is_instance_valid(target_unit) or not target_unit.is_alive() or not is_instance_valid(sk):
 			return
 		if is_instance_valid(src) and target_unit.player_group == src.player_group:
 			return
@@ -93,9 +97,8 @@ class _ScreamWaveRuntime extends EffectRuntime:
 		if is_instance_valid(dmg_sys):
 			dmg_sys.call(&"skill_damage", sk, src, target_unit)
 		if is_instance_valid(vfx_sys):
-			var impact: Node3D = vfx_sys.call(&"create_vfx", "scream_ball", VFXSystem.VFX_TYPE.DESTORY)
+			var impact: Node3D = vfx_sys.call(&"create_vfx", "scream_ball", VFXSystem.VFX_TYPE.DESTORY, true)
 			if impact == null:
-				impact = vfx_sys.call(&"create_vfx", "hit_sparks", null)
+				impact = vfx_sys.call(&"create_vfx", "hit_sparks", null, true)
 			if is_instance_valid(impact) and is_instance_valid(target_unit.get_parent()):
-				target_unit.get_parent().add_child(impact)
 				impact.global_position = target_unit.global_position + Vector3.UP * maxf(0.8, target_unit._height * 0.5)

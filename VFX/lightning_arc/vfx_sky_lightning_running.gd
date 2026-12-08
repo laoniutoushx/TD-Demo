@@ -85,9 +85,8 @@ func play() -> void:
 		_scorch_mat.set_shader_parameter(&"progress", 0.0)
 
 	if is_instance_valid(impact_light):
-		impact_light.light_energy = 1.2
+		VFXSystem.update_effect_light(impact_light, 1.2)
 		impact_light.omni_range = 20.0 if _is_ultimate else 15.0
-		impact_light.visible = true
 
 	for p in [impact_sparks, impact_smoke]:
 		if is_instance_valid(p):
@@ -119,7 +118,7 @@ func _process(delta: float) -> void:
 			_bolt_mat.set_shader_parameter(&"channel_thickness", lerpf(0.35, 0.55, lead_t))
 			_bolt_mat.set_shader_parameter(&"intensity", 0.85 + 0.35 * sin(_elapsed * 110.0))
 		if is_instance_valid(impact_light):
-			impact_light.light_energy = lerpf(0.8, 3.2, lead_t)
+			VFXSystem.update_effect_light(impact_light, lerpf(0.8, 3.2, lead_t))
 		return
 
 	# Stage 2 -> 4: Circuit attached! Instant blinding Return Stroke -> Restrike -> Cooling
@@ -158,9 +157,9 @@ func _process(delta: float) -> void:
 
 	if is_instance_valid(impact_light):
 		var peak := 19.0 if _is_ultimate else 13.5
-		impact_light.light_energy = peak * clampf(bolt_intensity / 2.8, 0.0, 1.15)
+		VFXSystem.update_effect_light(impact_light, peak * clampf(bolt_intensity / 2.8, 0.0, 1.15))
 		if impact_light.light_energy < 0.05:
-			impact_light.visible = false
+			VFXSystem.update_effect_light(impact_light, 0.0)
 
 	# Ground shockwave & cooling Lichtenberg scorch starts strictly AFTER attachment
 	var scorch_t := clampf(post_t / 1.15, 0.0, 1.0)

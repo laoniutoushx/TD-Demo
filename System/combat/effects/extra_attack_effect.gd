@@ -76,15 +76,12 @@ class _ExtraAttackRuntime extends EffectRuntime:
 		return result
 
 	func _pick_enemy_for_attacker(attacker: Object, excluded: Object) -> Object:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return null
 		var origin: Vector3 = (attacker as Node3D).global_position if (attacker is Node3D and (attacker as Node3D).is_inside_tree()) else Vector3.ZERO
 		var atk_range: float = float(attacker.get(&"attack_range")) if attacker.get(&"attack_range") != null else 18.0
 		var range_sq := atk_range * atk_range
 		var best: Object = null
 		var best_dist_sq := INF
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(origin, atk_range, true):
 			if not is_instance_valid(node) or node == excluded or not (node is Node3D):
 				continue
 			if node.has_method(&"is_alive") and not node.call(&"is_alive"):

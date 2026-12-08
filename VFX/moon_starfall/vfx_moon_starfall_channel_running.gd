@@ -68,7 +68,7 @@ func set_channel_state(elapsed: float, total_duration: float = 20.0) -> void:
 		star_motes.emitting = elapsed < total_duration - 0.65
 
 	if is_instance_valid(channel_light):
-		channel_light.light_energy = (1.9 + 0.35 * sin(elapsed * 4.5)) * env
+		VFXSystem.update_effect_light(channel_light, (1.9 + 0.35 * sin(elapsed * 4.5)) * env)
 
 
 func reset_effect() -> void:
@@ -86,4 +86,4 @@ func stop_and_fade() -> void:
 		if is_instance_valid(m):
 			m.visible = false
 	if is_instance_valid(channel_light):
-		channel_light.light_energy = 0.0
+		VFXSystem.update_effect_light(channel_light, 0.0)

@@ -8,7 +8,7 @@ uniform float effect_time = 0.0;
 uniform vec3 box_half_size = vec3(5.6, 2.6, 5.6);
 uniform float formation : hint_range(0.0, 1.0) = 1.0;
 uniform float optical_density : hint_range(0.5, 10.0) = 5.6;
-uniform int march_steps = 36;
+uniform int march_steps = 16;
 
 uniform vec4 cloud_belly_color : source_color = vec4(0.032, 0.038, 0.052, 1.0);
 uniform vec4 cloud_crown_color : source_color = vec4(0.24, 0.27, 0.34, 1.0);
@@ -110,25 +110,24 @@ void fragment() {
 	vec3 accum_color = vec3(0.0);
 	float transmittance = 1.0;
 
-	for (int i = 0; i < 48; i++) {
+	for (int i = 0; i < 24; i++) {
 		if (i >= march_steps || transmittance < 0.02) {
 			break;
 		}
 		vec3 p = camera_local + direction * (start + (float(i) + jitter) * step_size);
 		float d = cloud_density(p);
 		if (d > 0.004) {
-			// 1. Directional moonlight & Beer-Lambert top-down self-shadowing
-			float up_shadow = cloud_density(p + moon_dir * 0.95) * 0.65 + cloud_density(p + moon_dir * 2.0) * 0.35;
+			// 1. Analytical top-down Beer-Lambert self-shadowing (zero extra 3D noise taps)
 			float height_grad = smoothstep(-1.3, 1.5, p.y);
+			float up_shadow = (1.0 - height_grad) * d * 0.85;
 			float lit_top = exp(-up_shadow * optical_density * 1.35);
 			vec3 base_cloud = mix(cloud_belly_color.rgb, cloud_crown_color.rgb, height_grad * 0.72 + lit_top * 0.35);
 			base_cloud += moon_rim_color.rgb * lit_top * height_grad * 0.22;
 
-			// 2. Dramatic localized 3D internal volumetric lightning scattering through dark cloud crevices
+			// 2. Analytical localized 3D internal volumetric lightning scattering
 			vec3 to_flash = internal_flash_pos - p;
 			float flash_dist = length(to_flash);
-			vec3 flash_dir = to_flash / max(flash_dist, 0.001);
-			float flash_shadow = cloud_density(p + flash_dir * min(flash_dist * 0.45, 0.85));
+			float flash_shadow = d * clamp(flash_dist * 0.45, 0.0, 1.0);
 			float flash_att = exp(-flash_dist * 0.72) * exp(-flash_shadow * 1.45);
 			vec3 strike_light = mix(lightning_scatter_color.rgb, lightning_core_color.rgb, exp(-flash_dist * 1.1)) * internal_flash_energy * flash_att;
 

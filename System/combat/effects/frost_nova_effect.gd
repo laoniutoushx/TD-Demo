@@ -83,19 +83,25 @@ class _FrostNovaRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+	static var _resolver_cls: Script = null
+
 	func _apply_nova_damage() -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree) or not is_instance_valid(_source):
+		if not is_instance_valid(_source):
 			return
 		var sys_util := _get_autoload(^"SystemUtil")
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
-		var resolver := load("res://System/damage_system/damage_resolver.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		if _resolver_cls == null:
+			_resolver_cls = load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
+		var resolver := _resolver_cls
 		var attack_value := _source.attack_value
 		var r_sq := _def.radius * _def.radius
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(_target_pos, _def.radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

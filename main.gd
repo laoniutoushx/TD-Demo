@@ -43,7 +43,7 @@ var cursor_policy: Node
 	"bg_volume": 0.5,
 	"sound_volume": 0.5,
 	"language": "en",
-	"graphics_quality": "high",
+	"graphics_quality": "medium",
 	"screen_shake": true
 }
 
@@ -65,6 +65,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(request_quit)
 	load_config()
+	vfx_system.set_graphics_quality(config.graphics_quality)
 	for bus_name in ["Music", "SFX"]:
 		if AudioServer.get_bus_index(bus_name) < 0:
 			AudioServer.add_bus()
@@ -93,7 +94,7 @@ func load_config() -> void:
 	for key in ["bg_volume", "sound_volume"]:
 		var value = file.get_value("settings", key, config[key])
 		if value is float or value is int: config[key] = clampf(float(value), 0.0, 1.0)
-	var quality = file.get_value("settings", "graphics_quality", "high")
+	var quality = file.get_value("settings", "graphics_quality", "medium")
 	if quality in ["low", "medium", "high"]: config.graphics_quality = quality
 
 func save_config() -> Error:
@@ -118,11 +119,15 @@ func apply_audio_settings() -> void:
 		if index >= 0: AudioServer.set_bus_volume_db(index, linear_to_db(maxf(config[entry[1]], 0.00001)))
 
 func apply_graphics(scene: Node) -> void:
+	vfx_system.set_graphics_quality(config.graphics_quality)
 	if not is_instance_valid(scene): return
 	for world in scene.find_children("*", "WorldEnvironment", true, false):
 		if world.environment == null: continue
 		if not world.has_meta("quality_baseline"): world.set_meta("quality_baseline", world.environment)
 		var environment: Environment = world.get_meta("quality_baseline").duplicate(true)
+		if environment.volumetric_fog_density <= 0.0001:
+			environment.volumetric_fog_enabled = false
+		environment.ssil_enabled = (config.graphics_quality == "high")
 		if config.graphics_quality != "high":
 			environment.sdfgi_enabled = false
 			environment.volumetric_fog_enabled = false
@@ -156,6 +161,7 @@ func register_session_module(module: Node) -> void:
 		session_modules.append(module)
 
 func reset_session_modules() -> void:
+	CommonUtil.reset_sfx_voices()
 	Constants.SELECTION_START = false
 	PlayerController.PlayerSelect._selecting = false
 	PlayerController.PlayerSelect.clear_candidate()

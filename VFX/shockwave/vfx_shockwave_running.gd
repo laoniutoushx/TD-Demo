@@ -68,9 +68,8 @@ func _advance_effect(t: float) -> void:
 	# 4. Dynamic OmniLight3D Pulse
 	if is_instance_valid(_flash_light):
 		var light_env := smoothstep(0.0, 0.06, u) * pow(1.0 - smoothstep(0.06, 0.78, u), 1.5)
-		_flash_light.visible = light_env > 0.005
 		_flash_light.light_color = PULSE_COLOR
-		_flash_light.light_energy = 5.2 * light_env
+		VFXSystem.update_effect_light(_flash_light, 5.2 * light_env)
 		_flash_light.omni_range = maxf(6.5, MAX_DIAMETER * 0.75)
 
 

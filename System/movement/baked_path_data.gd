@@ -141,6 +141,63 @@ func sample_steer_direction(
 	return fallback.normalized() if fallback.length_squared() > 0.0001 else Vector3.FORWARD
 
 
+func sample_pose_into(distance: float, hint_seg: int, lane_offset: float, look_ahead: float, out_mover: Object) -> int:
+	if not is_valid_path():
+		out_mover._sampled_pos = Vector3.ZERO
+		out_mover._sampled_steer = Vector3.FORWARD
+		return 0
+
+	var max_seg: int = points.size() - 2
+	var d: float = clampf(distance, 0.0, total_length)
+	var idx: int = clampi(hint_seg, 0, max_seg)
+
+	while idx < max_seg and cum_lengths[idx + 1] < d:
+		idx += 1
+	while idx > 0 and cum_lengths[idx] > d:
+		idx -= 1
+
+	var start_d: float = cum_lengths[idx]
+	var end_d: float = cum_lengths[idx + 1]
+	var seg_len: float = end_d - start_d
+	var t: float = clampf((d - start_d) / seg_len, 0.0, 1.0) if seg_len > 0.0001 else 0.0
+
+	var center: Vector3 = points[idx].lerp(points[idx + 1], t)
+	var right_vec: Vector3 = rights[idx].lerp(rights[idx + 1], t)
+	if right_vec.length_squared() > 0.0001:
+		right_vec = right_vec.normalized()
+	else:
+		right_vec = rights[idx]
+	var pos: Vector3 = center + right_vec * lane_offset
+	out_mover._sampled_pos = pos
+
+	var ahead_d: float = minf(d + maxf(look_ahead, 0.25), total_length)
+	var a_idx: int = idx
+	while a_idx < max_seg and cum_lengths[a_idx + 1] < ahead_d:
+		a_idx += 1
+	while a_idx > 0 and cum_lengths[a_idx] > ahead_d:
+		a_idx -= 1
+	var a_start: float = cum_lengths[a_idx]
+	var a_len: float = cum_lengths[a_idx + 1] - a_start
+	var a_t: float = clampf((ahead_d - a_start) / a_len, 0.0, 1.0) if a_len > 0.0001 else 0.0
+	var a_center: Vector3 = points[a_idx].lerp(points[a_idx + 1], a_t)
+	var a_right: Vector3 = rights[a_idx].lerp(rights[a_idx + 1], a_t)
+	if a_right.length_squared() > 0.0001:
+		a_right = a_right.normalized()
+	else:
+		a_right = rights[a_idx]
+	var ahead_pos: Vector3 = a_center + a_right * lane_offset
+
+	var delta: Vector3 = ahead_pos - pos
+	delta.y = 0.0
+	if delta.length_squared() > 0.0004:
+		out_mover._sampled_steer = delta.normalized()
+	else:
+		var fallback: Vector3 = tangents[clampi(a_idx, 0, tangents.size() - 1)]
+		fallback.y = 0.0
+		out_mover._sampled_steer = fallback.normalized() if fallback.length_squared() > 0.0001 else Vector3.FORWARD
+	return idx
+
+
 func get_closest_distance(world_pos: Vector3) -> float:
 	if not is_valid_path():
 		return 0.0

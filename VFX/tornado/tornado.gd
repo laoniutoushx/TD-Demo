@@ -4,7 +4,7 @@ extends Node3D
 @export_range(0.3, 6.0) var funnel_radius: float = 2.65
 @export_range(0.0, 8.0) var rotation_speed: float = 1.0
 @export_range(0.2, 6.0) var optical_density: float = 3.8
-@export_range(24, 72, 8) var volume_steps: int = 56
+@export_range(16, 72, 4) var volume_steps: int = 16
 @export_range(0.0,8.0) var flow_speed: float = 1.0
 @export_range(0.1,3.0) var growth_duration: float = 0.8
 @export_range(0.05,1.0) var growth_start_scale: float = 1.0
@@ -22,6 +22,8 @@ var _sun: DirectionalLight3D
 var _lighting_clock: float = 0.0
 const DEBRIS_COUNT := 64
 static var _noise: NoiseTexture3D
+static var _cached_sun_ref: WeakRef = null
+var _debris_accum: float = 0.0
 
 func _ready() -> void:
  if _noise == null:
@@ -30,9 +32,9 @@ func _ready() -> void:
   noise.frequency = 0.075
   noise.fractal_octaves = 4
   _noise = NoiseTexture3D.new()
-  _noise.width = 96
-  _noise.height = 96
-  _noise.depth = 96
+  _noise.width = 48
+  _noise.height = 48
+  _noise.depth = 48
   _noise.seamless = true
   _noise.normalize = true
   _noise.noise = noise
@@ -59,12 +61,22 @@ func _ready() -> void:
  add_child(volume)
  _create_debris()
  _create_dust()
- _create_ground_occlusion()
+ var _q := "high"
+ var _sos := get_tree().root.get_node_or_null(^"SOS") if is_inside_tree() else null
+ if is_instance_valid(_sos) and _sos.get(&"main") != null and _sos.get(&"main").get(&"config") != null:
+  _q = str(_sos.get(&"main").get(&"config").get(&"graphics_quality"))
+ if _q == "high":
+  _create_ground_occlusion()
  if wind_band_strength>0.0: _create_wind_bands()
- for node in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
-  if node.get_world_3d() == get_world_3d():
-   _sun = node
-   break
+ var cached_sun: DirectionalLight3D = _cached_sun_ref.get_ref() as DirectionalLight3D if _cached_sun_ref != null else null
+ if is_instance_valid(cached_sun) and cached_sun.get_world_3d() == get_world_3d():
+  _sun = cached_sun
+ else:
+  for node in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+   if node.get_world_3d() == get_world_3d():
+    _sun = node
+    _cached_sun_ref = weakref(node)
+    break
  _update_lighting()
  reset_effect()
 
@@ -120,18 +132,21 @@ func _update_visuals() -> void:
   _contact.albedo_mix=formed*fade
   _contact.size=Vector3(funnel_radius*3.0*visible_scale,0.35,funnel_radius*3.0*visible_scale)
  var audio:=get_node_or_null("WindAudio") as AudioStreamPlayer3D
- if audio:
+ if is_instance_valid(audio):
   audio.pitch_scale=lerpf(0.85,1.1,formed) if growth_start_scale<0.999 else 1.0
   audio.volume_db=-12.0-_dissipation*28.0
- for i in DEBRIS_COUNT:
-  var seed_value: float = float(i)*2.399963
-  var phase: float = fposmod(float(i)/DEBRIS_COUNT+_age*(0.13+float(i%5)*0.017), 1.0)
-  var y: float = phase*funnel_height*0.68
-  var r: float = funnel_radius*(0.18+pow(phase,1.2)*0.7)*(0.75+float(i%7)*0.06)
-  var angle: float = seed_value+_age*rotation_speed*(3.8-phase*1.5)
-  var size: float = funnel_radius*(0.012+float(i%4)*0.004)*sin(phase*PI)*smoothstep(0.0,growth_duration,_age)*fade*vortex_power
-  var basis_value := Basis.from_euler(Vector3(angle*1.3,angle,seed_value)).scaled(Vector3(size,size*0.45,size*0.7))
-  _debris.multimesh.set_instance_transform(i,Transform3D(basis_value,Vector3(cos(angle)*r,y,sin(angle)*r)))
+ _debris_accum += get_process_delta_time()
+ if _debris_accum >= 0.033 or _age <= 0.05:
+  _debris_accum = 0.0
+  for i in DEBRIS_COUNT:
+   var seed_value: float = float(i)*2.399963
+   var phase: float = fposmod(float(i)/DEBRIS_COUNT+_age*(0.13+float(i%5)*0.017), 1.0)
+   var y: float = phase*funnel_height*0.68
+   var r: float = funnel_radius*(0.18+pow(phase,1.2)*0.7)*(0.75+float(i%7)*0.06)
+   var angle: float = seed_value+_age*rotation_speed*(3.8-phase*1.5)
+   var size: float = funnel_radius*(0.012+float(i%4)*0.004)*sin(phase*PI)*smoothstep(0.0,growth_duration,_age)*fade*vortex_power
+   var basis_value := Basis.from_euler(Vector3(angle*1.3,angle,seed_value)).scaled(Vector3(size,size*0.45,size*0.7))
+   _debris.multimesh.set_instance_transform(i,Transform3D(basis_value,Vector3(cos(angle)*r,y,sin(angle)*r)))
 
 func _create_debris() -> void:
  _debris = MultiMeshInstance3D.new()

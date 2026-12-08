@@ -173,14 +173,11 @@ class _MulticastRepeatZone extends RefCounted:
 		return bool(u.call(&"is_alive"))
 
 	static func _find_nearest_enemy(origin: Vector3, radius: float, source: Object) -> Object:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return null
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else 0
 		var r_sq := radius * radius
 		var best: Object = null
 		var best_dsq := INF
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(origin, radius, true):
 			if not _is_alive_enemy(node):
 				continue
 			if src_group != null and node.get(&"player_group") == src_group:

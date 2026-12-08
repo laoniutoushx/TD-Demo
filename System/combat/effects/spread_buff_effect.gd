@@ -37,8 +37,7 @@ class _SpreadBuffRuntime extends EffectRuntime:
 		if bdef == null:
 			return
 		var bs := _resolve_buff_service(ctx)
-		var loop := Engine.get_main_loop()
-		if bs == null or not (loop is SceneTree):
+		if bs == null:
 			return
 		var target := ctx.get_target()
 		var origin: Vector3 = ctx.target_pos
@@ -46,7 +45,7 @@ class _SpreadBuffRuntime extends EffectRuntime:
 			origin = (target as Node3D).global_position
 		var source := ctx.get_source()
 		var applied := 0
-		for e in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for e in SkillSystem.query_enemies_or_all(origin, _def.radius, false):
 			if applied >= _def.max_targets:
 				break
 			if not is_instance_valid(e) or e == target or not (e is BaseUnit):

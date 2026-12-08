@@ -7,6 +7,21 @@ const UuidUtil = preload("res://Scripts/utils/uuid.gd")
 const CombatRng = preload("res://System/combat/combat_rng.gd")
 static var _uid_rng := RandomNumberGenerator.new()
 
+const CTRL_NO_DAMAGE := 1
+const CTRL_NO_PHYS_DAMAGE := 2
+const CTRL_NO_MAGIC_DAMAGE := 4
+const CTRL_NO_TARGET := 8
+const CTRL_NO_MAGIC_TARGET := 16
+const CTRL_NO_MOVE := 32
+const CTRL_NO_CAST := 64
+const CTRL_NO_ATTACK := 128
+
+var _control_block_mask: int = 0
+var _head_anchor_offset_y: float = 1.5
+var _cached_health_anchor: Node3D = null
+var _hit_flash_active: bool = false
+var _hit_flash_prev_overlays: Array[Material] = []
+
 
 @export_group("Unit Steup")
 # ref resource
@@ -516,14 +531,6 @@ func _ready() -> void:
 	if is_mesh_outline:
 		_create_mesh_outline()
 		
-	# 是否创建 mesh_standing
-	if is_mesh_standing:
-		_create_mesh_standing()
-		
-	# 是否创建 Selected Circle
-	#if is_selected_circle:
-		#_create_selected_circle()
-	
 	# hide select circle
 	var select_circle = CommonUtil.get_first_node_by_node_name(self, Constants.FadedCircle3D_CLZ)
 	if select_circle:
@@ -597,6 +604,10 @@ func activate_combat(battle_ctx: Object = null) -> bool:
 	lifecycle_scope.track_signal(level_up, _on_runtime_level_up_feedback)
 	if battle_ctx != null and battle_ctx.has_method(&"register_unit"):
 		battle_ctx.call(&"register_unit", self)
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+		var s_group := &"enemy" if is_in_group(&"enemy") else (&"ally" if player_group == 0 else &"")
+		if s_group != &"":
+			SystemUtil.skill_system.spatial_index.register_unit(s_group, self)
 	return true
 
 
@@ -605,8 +616,81 @@ func deactivate_combat() -> void:
 		return
 	if lifecycle_phase == LifecyclePhase.ACTIVE:
 		lifecycle_phase = LifecyclePhase.DYING
-	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system) and SystemUtil.skill_system.has_method(&"unregister_unit_auto_release"):
-		SystemUtil.skill_system.unregister_unit_auto_release(self)
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+		if SystemUtil.skill_system.has_method(&"unregister_unit_auto_release"):
+			SystemUtil.skill_system.unregister_unit_auto_release(self)
+		var s_group := &"enemy" if is_in_group(&"enemy") else (&"ally" if player_group == 0 else &"")
+		if s_group != &"":
+			SystemUtil.skill_system.spatial_index.unregister_unit(s_group, self)
+
+
+var _cached_body_meshes: Array[MeshInstance3D] = []
+var _body_meshes_cached: bool = false
+var _cached_head_anchor_y: float = -1.0
+
+
+static func _is_body_mesh_candidate(unit: Node, mi: MeshInstance3D) -> bool:
+	if not is_instance_valid(mi) or mi.mesh == null:
+		return false
+	if mi.mesh is QuadMesh or mi.mesh is PlaneMesh:
+		return false
+	if mi.is_in_group("range_indicator") or mi.is_in_group("vfx"):
+		return false
+	var cur: Node = mi
+	while is_instance_valid(cur) and cur != unit:
+		var scr: Variant = cur.get_script()
+		if scr is Script:
+			var spath: String = (scr as Script).resource_path
+			if spath.begins_with("res://VFX/") or spath.begins_with("res://Components/") or spath.begins_with("res://generic-scenes-and-nodes/"):
+				return false
+		var lower := cur.name.to_lower()
+		for bad_kw in [
+			"rangeindicator", "projectionvolume", "fadedcircle", "foundationbase",
+			"skirtmesh", "debugdraw", "hud", "healthbar", "indicator", "selection",
+			"aura", "berserk", "electro", "shock", "stun", "vfx", "firepos",
+		]:
+			if lower.contains(bad_kw):
+				return false
+		cur = cur.get_parent()
+	var aabb := mi.get_aabb()
+	var gs := mi.global_basis.get_scale() if mi.is_inside_tree() else Vector3.ONE
+	var sx := absf(aabb.size.x * gs.x)
+	var sy := absf(aabb.size.y * gs.y)
+	var sz := absf(aabb.size.z * gs.z)
+	if maxf(sx, maxf(sy, sz)) > 12.0:
+		return false
+	if sy < 0.05 and maxf(sx, sz) > 2.0:
+		return false
+	return true
+
+
+func get_body_meshes() -> Array[MeshInstance3D]:
+	if not _body_meshes_cached:
+		_body_meshes_cached = true
+		_cached_body_meshes.clear()
+		for node in find_children("*", "MeshInstance3D", true, false):
+			if node is MeshInstance3D and _is_body_mesh_candidate(self, node as MeshInstance3D):
+				_cached_body_meshes.append(node as MeshInstance3D)
+	return _cached_body_meshes
+
+
+func get_head_anchor_offset_y() -> float:
+	if _cached_head_anchor_y >= 0.0:
+		return _cached_head_anchor_y
+	var best_y: float = maxf(1.75, float(_height))
+	var base_pos_v: Variant = get(&"global_position")
+	var base_y: float = (base_pos_v as Vector3).y if (is_inside_tree() and base_pos_v is Vector3) else 0.0
+	for mi in get_body_meshes():
+		if not is_instance_valid(mi):
+			continue
+		var aabb := mi.get_aabb()
+		var top_local := aabb.position.y + aabb.size.y
+		if mi.is_inside_tree():
+			best_y = maxf(best_y, (mi.global_transform * Vector3(0.0, top_local, 0.0)).y - base_y)
+		else:
+			best_y = maxf(best_y, top_local)
+	_cached_head_anchor_y = clampf(best_y, 1.5, 4.4)
+	return _cached_head_anchor_y
 
 
 func _exit_tree() -> void:
@@ -729,8 +813,34 @@ func roll_attack_damage(rng: RandomNumberGenerator = null) -> float:
 	return randf_range(bounds.x, bounds.y)
 
 	
-func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
-	pass
+func update_control_block_mask(capability: StringName, allowed: bool) -> void:
+	var bit := 0
+	match capability:
+		&"CanTakeDamage":
+			bit = CTRL_NO_DAMAGE
+		&"CanTakePhysicalDamage":
+			bit = CTRL_NO_PHYS_DAMAGE
+		&"CanTakeMagicDamage":
+			bit = CTRL_NO_MAGIC_DAMAGE
+		&"CanBeTargeted":
+			bit = CTRL_NO_TARGET
+		&"CanBeTargetedByMagic":
+			bit = CTRL_NO_MAGIC_TARGET
+		&"CanMove":
+			bit = CTRL_NO_MOVE
+		&"CanCast":
+			bit = CTRL_NO_CAST
+		&"CanAttack":
+			bit = CTRL_NO_ATTACK
+	if bit != 0:
+		if allowed:
+			_control_block_mask &= ~bit
+		else:
+			_control_block_mask |= bit
+
+
+func _on_control_state_changed(capability: StringName, allowed: bool) -> void:
+	update_control_block_mask(capability, allowed)
 
 
 func is_alive() -> bool:
@@ -738,35 +848,27 @@ func is_alive() -> bool:
 
 
 func is_invulnerable() -> bool:
-	if has_meta(&"invulnerable") and bool(get_meta(&"invulnerable")):
+	if (_control_block_mask & CTRL_NO_DAMAGE) != 0:
 		return true
-	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
-	return ctrl != null and not ctrl.is_allowed(self, &"CanTakeDamage")
+	return has_meta(&"invulnerable") and bool(get_meta(&"invulnerable"))
 
 
 func is_physical_immune() -> bool:
-	if is_invulnerable():
+	if is_invulnerable() or (_control_block_mask & CTRL_NO_PHYS_DAMAGE) != 0:
 		return true
-	if has_meta(&"physical_immune") and bool(get_meta(&"physical_immune")):
-		return true
-	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
-	return ctrl != null and not ctrl.is_allowed(self, &"CanTakePhysicalDamage")
+	return has_meta(&"physical_immune") and bool(get_meta(&"physical_immune"))
 
 
 func is_magic_immune() -> bool:
-	if is_invulnerable():
+	if is_invulnerable() or (_control_block_mask & CTRL_NO_MAGIC_DAMAGE) != 0:
 		return true
-	if has_meta(&"magic_immune") and bool(get_meta(&"magic_immune")):
-		return true
-	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
-	return ctrl != null and not ctrl.is_allowed(self, &"CanTakeMagicDamage")
+	return has_meta(&"magic_immune") and bool(get_meta(&"magic_immune"))
 
 
 func is_targetable() -> bool:
 	if not is_alive() or is_invulnerable():
 		return false
-	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
-	return ctrl == null or ctrl.is_allowed(self, &"CanBeTargeted")
+	return (_control_block_mask & CTRL_NO_TARGET) == 0
 
 
 func is_targetable_by_magic(pierces_magic_immune: bool = false) -> bool:
@@ -776,8 +878,7 @@ func is_targetable_by_magic(pierces_magic_immune: bool = false) -> bool:
 		return true
 	if is_magic_immune():
 		return false
-	var ctrl: ControlService = SystemUtil.buff_system.control_service if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system) else null
-	return ctrl == null or ctrl.is_allowed(self, &"CanBeTargetedByMagic")
+	return (_control_block_mask & CTRL_NO_MAGIC_TARGET) == 0
 
 
 func is_targetable_by_skill(skill: Variant = null) -> bool:
@@ -808,6 +909,22 @@ func do_after_logic_dead() -> void:
 	# stop moving
 	set_process(false)
 	set_physics_process(false)
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+		var s_group := &"enemy" if is_in_group(&"enemy") else (&"ally" if player_group == 0 else &"")
+		if s_group != &"":
+			SystemUtil.skill_system.spatial_index.unregister_unit(s_group, self)
+	if _hit_flash_active:
+		set_hit_flash(false, null)
+
+	var attacked_scope := get_node_or_null("AttackedScope") as Area3D
+	if attacked_scope == null:
+		attacked_scope = CommonUtil.get_first_node_by_node_name(self, "AttackedScope") as Area3D
+	if attacked_scope != null:
+		attacked_scope.monitoring = false
+		attacked_scope.monitorable = false
+		for child in attacked_scope.get_children():
+			if child is CollisionShape3D:
+				(child as CollisionShape3D).disabled = true
 	
 	# 移出 health bar
 	var health_bar = CommonUtil.get_first_node_by_node_name(self, "HealthBar3D")
@@ -851,9 +968,12 @@ func death_effect():
 
 # 物理死亡
 func _on_physic_dead(unit: BaseUnit) -> void:
+	if is_instance_valid(unit._ap):
+		unit._ap.stop()
 	unit.hide()
-	await CommonUtil.await_timer(10)	# waiting 5 second for everything is over
-	unit.queue_free()
+	await CommonUtil.await_timer(0.25)
+	if is_instance_valid(unit):
+		unit.queue_free()
 
 
 # 逻辑死亡
@@ -1058,6 +1178,35 @@ func get_visual_meshes() -> Array[MeshInstance3D]:
 	return get_outline_meshes()
 
 
+func set_cast_shadows_enabled(enabled: bool) -> void:
+	var mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if enabled else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for m in get_outline_meshes():
+		if is_instance_valid(m):
+			m.cast_shadow = mode
+
+
+func set_hit_flash(active: bool, flash_mat: Material) -> void:
+	var meshes := get_outline_meshes()
+	if active:
+		if not _hit_flash_active:
+			_hit_flash_prev_overlays.clear()
+			for m in meshes:
+				_hit_flash_prev_overlays.append(m.material_overlay if is_instance_valid(m) else null)
+			_hit_flash_active = true
+		for m in meshes:
+			if is_instance_valid(m):
+				m.material_overlay = flash_mat
+	else:
+		if not _hit_flash_active:
+			return
+		_hit_flash_active = false
+		for i in meshes.size():
+			var m := meshes[i]
+			if is_instance_valid(m):
+				m.material_overlay = _hit_flash_prev_overlays[i] if i < _hit_flash_prev_overlays.size() else null
+		_hit_flash_prev_overlays.clear()
+
+
 func _create_selected_circle() -> Node3D:
 	if is_instance_valid(_selected_circle_node):
 		return _selected_circle_node
@@ -1126,6 +1275,11 @@ func refresh_selection_bounds() -> void:
 	if _height <= 0.0:
 		_height = 2.0
 	_transformed_aabb = _selection_local_aabb.grow(aabb_scale)
+	_cached_health_anchor = get_node_or_null(health_anchor_path) as Node3D if not health_anchor_path.is_empty() else null
+	if _selection_local_aabb.size.length_squared() > 0.001:
+		_head_anchor_offset_y = maxf(_height, _selection_local_aabb.end.y) + 0.30
+	else:
+		_head_anchor_offset_y = _height + 0.30
 	if _anim_controller != null:
 		_anim_controller.refresh_visual_scale()
 

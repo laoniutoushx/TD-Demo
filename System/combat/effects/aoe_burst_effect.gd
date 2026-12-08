@@ -59,11 +59,10 @@ class _AoeBurstRuntime extends EffectRuntime:
 		if origin == Vector3.ZERO and not is_instance_valid(target):
 			return
 		var targets: Array = []
-		var loop := Engine.get_main_loop()
 		var rad := float(_def.get(&"radius")) * float(ctx.source_snapshot.get("element_area_multiplier", 1.0))
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else null
-		if loop is SceneTree and origin != Vector3.ZERO:
-			for e in (loop as SceneTree).get_nodes_in_group("enemy"):
+		if origin != Vector3.ZERO:
+			for e in SkillSystem.query_enemies_or_all(origin, rad, false):
 				if is_instance_valid(e) and e is BaseUnit and e.is_alive() and (e as Node3D).is_inside_tree():
 					if src_group != null and e.get(&"player_group") == src_group:
 						continue

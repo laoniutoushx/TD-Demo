@@ -77,7 +77,7 @@ func _ready() -> void:
   _light.position.y=1.0
   _light.light_color=HIGHLIGHTS[style]
   _light.omni_range=5.0 if style==8 else 3.6
-  _light.light_energy=0.0
+  VFXSystem.update_effect_light(_light, 0.0)
   _visual.add_child(_light)
  reset_effect()
 
@@ -340,7 +340,7 @@ func seek_preview(seconds: float) -> void:
   _volume.set_shader_parameter("formation",formed)
  _contact.albedo_mix=formed
  if is_instance_valid(_light):
-  _light.light_energy=formed*(1.7 if style==8 else 0.55)*(0.9+sin(age*13.0)*0.1)
+  VFXSystem.update_effect_light(_light, formed*(1.7 if style==8 else 0.55)*(0.9+sin(age*13.0)*0.1))
  _update_instances(_debris,false,formed)
  _update_instances(_motes,true,formed)
  _update_smoke(formed)

@@ -128,10 +128,9 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
+	static var _dmg_ctx_cls: Script = null
+
 	func _check_ring_hits(center: Vector3, r_prev: float, r_cur: float, is_expanding: bool) -> void:
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return
 		var hit_map: Dictionary = _expanding_hits if is_expanding else _contracting_hits
 		var lo := minf(r_prev, r_cur) - _def.ring_thickness * 0.5
 		var hi := maxf(r_prev, r_cur) + _def.ring_thickness * 0.5
@@ -140,9 +139,11 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(center, hi, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

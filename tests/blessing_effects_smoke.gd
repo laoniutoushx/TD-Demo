@@ -95,9 +95,36 @@ func _run() -> void:
 	var far = _add_enemy(Vector3(30, 0, 0))
 	_check(tower.bounce_times == 1, "opening blessing reaches newly built tower")
 	_check(tower.attack_range > 0.0, "formal tower has positive attack range")
+	var opening_hits: Array[Dictionary] = []
+	var resolver := load("res://System/damage_system/damage_resolver.gd")
+	var shot_id := "audit-shot-%d" % (event_serial + 1)
+	var tower_id: int = tower.get_instance_id()
+	var first_id: int = first.get_instance_id()
+	var second_id: int = second.get_instance_id()
+	resolver.damage_trace = func(entry: Dictionary) -> void:
+		opening_hits.append(entry)
+		if "--damage-trace" in OS.get_cmdline_user_args():
+			print("BLESSING_DAMAGE_TRACE ", JSON.stringify(entry))
 	await _shoot(first)
-	_check(first.health < 1000.0 and second.health < 1000.0, "real primary and bounce projectiles resolve damage")
-	_check(is_equal_approx((1000.0 - second.health) / (1000.0 - first.health), 0.39), "campaign bounce retains 39% damage (0.60 * 0.65)")
+	resolver.damage_trace = Callable()
+	var primary := 0.0
+	var bounce := 0.0
+	var shot_hits := 0
+	var health_loss := {first_id: 0.0, second_id: 0.0}
+	for hit in opening_hits:
+		var target_id: int = hit["target"]
+		if health_loss.has(target_id):
+			health_loss[target_id] += hit["health_damage"]
+		if hit["attack_id"] != shot_id or hit["source"] != tower_id:
+			continue
+		shot_hits += 1
+		if hit["role"] == "primary" and target_id == first_id:
+			primary = hit["health_damage"]
+		if hit["role"] == "bounce" and target_id == second_id:
+			bounce = hit["health_damage"]
+	_check(shot_hits == 2 and primary > 0.0 and bounce > 0.0, "one primary and one bounce resolve for the tested attack")
+	_check(is_equal_approx(bounce, primary * 0.39), "campaign bounce retains 39% damage (0.60 * 0.65)")
+	_check(is_equal_approx(1000.0 - first.health, health_loss[first_id]) and is_equal_approx(1000.0 - second.health, health_loss[second_id]), "total health loss matches all resolved hits")
 	print("BLESSING_PROJECTILE_DAMAGE primary=", 1000.0 - first.health, " bounce=", 1000.0 - second.health)
 	_check(far.health == 1000.0, "bounce excludes enemies beyond range")
 

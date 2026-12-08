@@ -5,7 +5,7 @@ const ARC_SHADER := preload("res://VFX/lightning_arc/vfx_lightning_nextgen.gdsha
 
 var _mesh_node: MeshInstance3D
 var _mesh: ArrayMesh
-var _mat: ShaderMaterial
+static var _mat: ShaderMaterial
 var _rng := RandomNumberGenerator.new()
 var _seed_base: int = 1337
 var _last_tick: int = -1
@@ -28,12 +28,6 @@ func _ensure_nodes() -> void:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = ARC_SHADER
-		_mat.set_shader_parameter(&"core_color", Color(3.6, 5.2, 7.8, 1.0))
-		_mat.set_shader_parameter(&"glow_color", Color(0.32, 0.72, 3.8, 1.0))
-		_mat.set_shader_parameter(&"emission_energy", 3.4)
-		_mat.set_shader_parameter(&"bolt_width", 0.36)
-		_mat.set_shader_parameter(&"leader_progress", 1.3)
-		_mat.set_shader_parameter(&"uv_scroll_speed", 9.0)
 	if _mesh_node == null:
 		_mesh_node = get_node_or_null("ArcMesh") as MeshInstance3D
 		if _mesh_node == null:
@@ -43,6 +37,12 @@ func _ensure_nodes() -> void:
 		_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mesh_node.mesh = _mesh
 		_mesh_node.material_override = _mat
+		_mesh_node.set_instance_shader_parameter(&"core_color", Color(3.6, 5.2, 7.8, 1.0))
+		_mesh_node.set_instance_shader_parameter(&"glow_color", Color(0.32, 0.72, 3.8, 1.0))
+		_mesh_node.set_instance_shader_parameter(&"emission_energy", 3.4)
+		_mesh_node.set_instance_shader_parameter(&"bolt_width", 0.36)
+		_mesh_node.set_instance_shader_parameter(&"leader_progress", 1.3)
+		_mesh_node.set_instance_shader_parameter(&"uv_scroll_speed", 9.0)
 
 
 func reset_seed() -> void:
@@ -94,13 +94,13 @@ func update_state(
 			core_c = Color(1.6, 2.1, 3.2, 1.0).lerp(Color(1.2, 0.75, 2.8, 1.0), phase_t)
 			glow_c = Color(0.52, 0.30, 2.6, 1.0).lerp(Color(0.72, 0.22, 2.4, 1.0), phase_t)
 
-	_mat.set_shader_parameter(&"core_color", core_c)
-	_mat.set_shader_parameter(&"glow_color", glow_c)
-	_mat.set_shader_parameter(&"emission_energy", energy)
-	_mat.set_shader_parameter(&"bolt_width", base_width)
-	_mat.set_shader_parameter(&"intensity", intensity)
-	_mat.set_shader_parameter(&"clock", clock)
-	_mat.set_shader_parameter(&"arc_length", maxf(6.0, radius * TAU))
+	_mesh_node.set_instance_shader_parameter(&"core_color", core_c)
+	_mesh_node.set_instance_shader_parameter(&"glow_color", glow_c)
+	_mesh_node.set_instance_shader_parameter(&"emission_energy", energy)
+	_mesh_node.set_instance_shader_parameter(&"bolt_width", base_width)
+	_mesh_node.set_instance_shader_parameter(&"intensity", intensity)
+	_mesh_node.set_instance_shader_parameter(&"clock", clock)
+	_mesh_node.set_instance_shader_parameter(&"arc_length", maxf(6.0, radius * TAU))
 
 	if should_rebuild:
 		_rebuild_geometry(phase_mode, radius, phase_t, tick)

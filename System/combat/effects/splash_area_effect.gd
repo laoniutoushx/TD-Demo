@@ -59,12 +59,9 @@ class _SplashAreaRuntime extends EffectRuntime:
 
 	func _collect_candidates(source: Object, primary_target: Object, center: Vector3, effective_radius: float) -> Array:
 		var result: Array = []
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return result
 		var radius_sq := effective_radius * effective_radius
 		var source_group: int = int(source.get(&"player_group")) if is_instance_valid(source) and source.get(&"player_group") != null else 0
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(center, effective_radius, true):
 			if not is_instance_valid(node) or not (node is Node3D):
 				continue
 			if _def.exclude_primary_target and node == primary_target:

@@ -1,6 +1,11 @@
 class_name CommonUtil extends RefCounted
 
+const SFX_VOICE_LIMIT := 24
+const SFX_PER_SOUND_LIMIT := 4
 static var _sfx_throttle: Dictionary = {}
+static var _sfx_players: Array[AudioStreamPlayer] = []
+static var _sfx_active: Dictionary = {}
+static var _sfx_counts: Dictionary = {}
 
 # ===============================
 # 场景树相关方法
@@ -769,7 +774,10 @@ static func debug_log(values: Array) -> void:
 	print(" ".join(parts))
 
 static func play_audio(place: Variant, audio_name: String, volume_db: float = 0.0):
-	if not is_instance_valid(place) or SOS.main.config.sound_volume <= 0.0: return
+	if not is_instance_valid(place) or not place is Node or place.is_queued_for_deletion() or not place.is_inside_tree():
+		return
+	if not is_instance_valid(SOS.main) or not SOS.main.is_inside_tree() or SOS.main.config.sound_volume <= 0.0:
+		return
 	var now := Time.get_ticks_msec()
 	var last_time: int = _sfx_throttle.get(audio_name, 0)
 	if now - last_time < 35:
@@ -777,18 +785,52 @@ static func play_audio(place: Variant, audio_name: String, volume_db: float = 0.
 	_sfx_throttle[audio_name] = now
 	var sound_effect = get_resource(audio_name)
 	if not sound_effect is AudioStream: return
-	var group := "sfx_" + str(audio_name.hash())
-	if place.get_tree().get_nodes_in_group(group).size() >= 4: return
-	if place.get_tree().get_nodes_in_group("active_sfx").size() >= 24: return
-	var audio_player := AudioStreamPlayer.new()
-	audio_player.stream = sound_effect
-	audio_player.bus = "SFX"
-	audio_player.volume_db = volume_db
-	place.add_child(audio_player)
-	audio_player.add_to_group(group)
-	audio_player.add_to_group("active_sfx")
-	audio_player.finished.connect(audio_player.queue_free)
-	audio_player.play()
+	if _sfx_active.size() >= SFX_VOICE_LIMIT or int(_sfx_counts.get(audio_name, 0)) >= SFX_PER_SOUND_LIMIT:
+		return
+	var player: AudioStreamPlayer = null
+	for candidate in _sfx_players:
+		if is_instance_valid(candidate) and not _sfx_active.has(candidate):
+			player = candidate
+			break
+	if player == null:
+		player = AudioStreamPlayer.new()
+		player.bus = "SFX"
+		SOS.main.add_child(player)
+		_sfx_players.append(player)
+		player.finished.connect(_release_sfx_voice.bind(player))
+	var exit_callback := func(): _release_sfx_voice(player)
+	place.tree_exiting.connect(exit_callback)
+	_sfx_active[player] = {"name": audio_name, "owner": weakref(place), "exit_callback": exit_callback}
+	_sfx_counts[audio_name] = int(_sfx_counts.get(audio_name, 0)) + 1
+	player.stream = sound_effect
+	player.volume_db = volume_db
+	player.play()
+
+
+static func _release_sfx_voice(player: AudioStreamPlayer) -> void:
+	if not _sfx_active.has(player):
+		return
+	var voice: Dictionary = _sfx_active[player]
+	_sfx_active.erase(player)
+	var owner: Node = voice["owner"].get_ref()
+	if is_instance_valid(owner):
+		owner.tree_exiting.disconnect(voice["exit_callback"])
+	var audio_name: String = voice["name"]
+	var count := int(_sfx_counts.get(audio_name, 1)) - 1
+	if count <= 0:
+		_sfx_counts.erase(audio_name)
+	else:
+		_sfx_counts[audio_name] = count
+	if is_instance_valid(player):
+		player.stop()
+		player.stream = null
+
+
+static func reset_sfx_voices() -> void:
+	for player in _sfx_active.keys():
+		_release_sfx_voice(player)
+	_sfx_throttle.clear()
+
 
 # ===============================
 # 火力点相关方法

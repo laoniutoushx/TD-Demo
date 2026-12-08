@@ -67,8 +67,8 @@ alpha_curve = SubResource("CurveTexture_uvsj8")
 [sub_resource type="TorusMesh" id="TorusMesh_bcpbx"]
 inner_radius = 1.5
 outer_radius = 2.0
-rings = 32
-ring_segments = 16
+rings = 10
+ring_segments = 8
 
 [sub_resource type="Curve" id="Curve_84m0v"]
 _data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]

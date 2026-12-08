@@ -8,6 +8,8 @@ var _active: bool = false
 
 
 func _estimate_unit_top_y(target: Node3D) -> float:
+	if is_instance_valid(target) and target.has_method(&"get_head_anchor_offset_y"):
+		return float(target.call(&"get_head_anchor_offset_y"))
 	var best_y := 1.75
 	if is_instance_valid(target):
 		if "_height" in target:

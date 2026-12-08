@@ -10,4 +10,5 @@ title = "时间锁定"
 desc = "被虚空时间幻影击中并定身眩晕。"
 controls = Array[StringName]([&"CanMove", &"CanCast"])
 duration = 0.75
+stacking = 1
 tags = Array[StringName]([&"stun", &"control"])

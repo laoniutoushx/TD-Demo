@@ -18,6 +18,8 @@ const WarehouseTowerScript = preload("res://Unit/turret/scenes/warehouse_tower.g
 const ItemTransferControllerScript = preload("res://Components/hud/item_transfer_controller.gd")
 const CampaignSessionCoordinatorScript = preload("res://System/combat/campaign_session_coordinator.gd")
 const PrototypeSandboxBootstrapScript = preload("res://Levels/level_1/prototype_sandbox_bootstrap.gd")
+const CrowdVisualDirectorScript = preload("res://System/unit_system/crowd_visual_director.gd")
+const EnemySimulationManagerScript = preload("res://System/unit_system/enemy_simulation_manager.gd")
 
 @export var enable_pantheon_blessings: bool = false
 var combat_context: BattleContext
@@ -75,7 +77,19 @@ func _ready() -> void:
 	health_bars.set_script(preload("res://Components/health_bar/screen_health_bars.gd"))
 	health_layer.add_child(health_bars)
 
+	var crowd_director := CrowdVisualDirectorScript.new()
+	crowd_director.name = "CrowdVisualDirector"
+	add_child(crowd_director)
+
+	var enemy_sim_mgr := EnemySimulationManagerScript.new()
+	enemy_sim_mgr.name = "EnemySimulationManager"
+	add_child(enemy_sim_mgr)
+
 	SOS.main.apply_graphics(self)
+	var hterrain := get_node_or_null("Ground/HTerrain")
+	if is_instance_valid(hterrain) and not hterrain.visible:
+		hterrain.set_process(false)
+		hterrain.set_physics_process(false)
 	SignalBus.bgm_volume_changed.connect(self._on_bgm_volume_changed)
 
 	# Inject domain service ports into BattleContext so combat rules stay decoupled from scene tree globals.

@@ -202,6 +202,7 @@ func register_unit(unit: BaseUnit) -> void:
 	var is_illu: bool = unit.get(&"is_illusion") == true
 	if unit.player_group == 0 and not is_illu:
 		_ally_units[id] = weakref(unit)
+		_allies_cache_dirty = true
 	unit.runtime.session_id = session_id
 	unit.runtime.instance_id = id
 	unit.set_meta(&"_combat_context_ref", weakref(self))
@@ -272,6 +273,8 @@ func _unregister_unit(id: int, unit: BaseUnit) -> void:
 	if not _units.erase(id):
 		return
 	var was_ally := _ally_units.erase(id)
+	if was_ally:
+		_allies_cache_dirty = true
 	if is_instance_valid(unit) and unit.has_method(&"on_removed_from_battle_context"):
 		unit.call(&"on_removed_from_battle_context")
 	_release_unit_bundles(id)
@@ -347,14 +350,27 @@ func transfer_unit_state(old_unit: BaseUnit, new_unit: BaseUnit) -> void:
 				apply_unit_bundle(b, new_unit, k)
 
 
+var _active_allies_cache: Array = []
+var _allies_cache_dirty: bool = true
+
+
 func get_active_allies() -> Array:
-	var result: Array = []
+	if not _allies_cache_dirty:
+		var all_valid := true
+		for u in _active_allies_cache:
+			if not is_instance_valid(u) or (u.has_method(&"is_alive") and not u.call(&"is_alive")):
+				all_valid = false
+				break
+		if all_valid:
+			return _active_allies_cache
+	_active_allies_cache.clear()
 	for id in _ally_units.keys():
 		var wr: WeakRef = _ally_units[id]
 		var u = wr.get_ref() if wr != null else null
 		if is_instance_valid(u) and (not u.has_method(&"is_alive") or u.call(&"is_alive")):
-			result.append(u)
-	return result
+			_active_allies_cache.append(u)
+	_allies_cache_dirty = false
+	return _active_allies_cache
 
 
 func recompute_synergies() -> void:
@@ -440,6 +456,7 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 		var emitter := AreaEffectEmitter.new()
 		emitter.radius = bundle.aura_radius if bundle.aura_radius > 0.0 else 4.0
 		emitter.reconcile_interval = 0.25
+		emitter.unordered_overlap_query = true
 		emitter.on_enter_damage_once = false
 		emitter.on_enter_buff = bundle.aura_buff
 		if bundle.aura_selector != null:
@@ -654,8 +671,6 @@ func _grant_unit_kill_exp(u: Object, base_exp: float, share_ratio: float, global
 			u.level_changed.emit(u, u.runtime.unit_level)
 		if u.has_signal(&"hud_state_changed"):
 			u.hud_state_changed.emit(u)
-	elif u.has_signal(&"hud_state_changed"):
-		u.hud_state_changed.emit(u)
 	return gained
 
 
@@ -713,6 +728,11 @@ func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
 		performance_ticks += 1
 		performance_total_usec += elapsed
 		performance_peak_usec = performance_peak_usec.max(elapsed)
+		var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+		if pressure.enabled:
+			pressure.step_usec["skills"] = elapsed.x
+			pressure.step_usec["buffs"] = elapsed.y
+			pressure.step_usec["rules"] = elapsed.z
 
 
 func advance_rules_only(delta: float) -> void:
@@ -770,6 +790,8 @@ func clear() -> void:
 			u.call(&"on_removed_from_battle_context")
 	_units.clear()
 	_ally_units.clear()
+	_active_allies_cache.clear()
+	_allies_cache_dirty = true
 	_wave_streak_reached.clear()
 	free_build_vouchers.clear()
 	kill_streak = 0

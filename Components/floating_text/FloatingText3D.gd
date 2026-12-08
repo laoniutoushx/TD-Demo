@@ -2,9 +2,6 @@ extends Node3D
 
 signal recycled(instance: Node3D)
 
-var _animation_tween: Tween
-var _flash_tween: Tween
-
 @export_group("基本设置")
 @export var float_speed: float = 4.2
 @export var gravity: float = 8.0
@@ -48,14 +45,20 @@ var _peak_scale: float = 1.32
 var _stable_scale: float = 1.0
 var _merge_elapsed: float = 0.0
 var _is_damage_mode: bool = false
+var _anim_elapsed: float = 0.0
+var _anim_total_life: float = 0.95
+var _anim_is_repunch: bool = false
+var _repunch_start_scale: float = 1.0
+var _flash_remaining: float = 0.0
+var _is_active: bool = false
 
 @onready var label: Label3D = $Label3D
 
 
 func setup(text: String, color: Color = Color.WHITE, damage_type: int = DamageCtx.DamageType.NORMAL, direction: Vector2 = Vector2.ZERO) -> void:
 	reset_for_pool()
-	set_physics_process(true)
 	visible = true
+	_is_active = true
 	_is_damage_mode = false
 	_prefix = ""
 	_suffix = ""
@@ -69,7 +72,7 @@ func setup(text: String, color: Color = Color.WHITE, damage_type: int = DamageCt
 		_base_outline = Color(0.18, 0.03, 0.26, 0.96)
 	_apply_label_visual(text)
 	_launch_motion(direction)
-	_play_lifecycle_tween(lifetime)
+	_start_analytic_anim(lifetime, false)
 
 
 func setup_damage_bucket(
@@ -81,8 +84,8 @@ func setup_damage_bucket(
 	fan_offset: Vector3 = Vector3.ZERO
 ) -> void:
 	reset_for_pool()
-	set_physics_process(true)
 	visible = true
+	_is_active = true
 	_is_damage_mode = true
 	bucket_key = p_bucket_key
 	channel = p_channel
@@ -95,7 +98,7 @@ func setup_damage_bucket(
 	var dir := Vector2(fan_offset.x, fan_offset.z)
 	_launch_motion(dir)
 	global_position += fan_offset
-	_play_lifecycle_tween(_effective_lifetime())
+	_start_analytic_anim(_effective_lifetime(), false)
 
 
 func accumulate_hit(delta_amount: float, new_world_pos: Vector3 = Vector3.INF) -> void:
@@ -111,7 +114,7 @@ func accumulate_hit(delta_amount: float, new_world_pos: Vector3 = Vector3.INF) -
 	_trigger_repunch_and_flash()
 	var remaining_cap := maxf(0.28, max_merge_duration - _merge_elapsed)
 	var next_life := minf(_effective_lifetime(), remaining_cap)
-	_play_lifecycle_tween(next_life, true)
+	_start_analytic_anim(next_life, true)
 
 
 func _apply_type_flags(damage_type: int) -> void:
@@ -181,9 +184,12 @@ func _effective_lifetime() -> float:
 
 func _apply_label_visual(text: String) -> void:
 	if is_instance_valid(label):
-		label.text = text
-		label.modulate = _base_color
-		label.outline_modulate = _base_outline
+		if label.text != text:
+			label.text = text
+		if label.modulate != _base_color:
+			label.modulate = _base_color
+		if label.outline_modulate != _base_outline:
+			label.outline_modulate = _base_outline
 
 
 func _launch_motion(direction: Vector2) -> void:
@@ -212,57 +218,86 @@ func _launch_motion(direction: Vector2) -> void:
 
 
 func _trigger_repunch_and_flash() -> void:
-	if _flash_tween and _flash_tween.is_valid():
-		_flash_tween.kill()
+	_flash_remaining = 0.07
 	if is_instance_valid(label):
 		label.modulate = Color.WHITE
-		_flash_tween = create_tween()
-		_flash_tween.tween_property(label, "modulate", _base_color, 0.07)
-	scale = Vector3.ONE * (_peak_scale * 1.08)
+	_repunch_start_scale = _peak_scale * 1.08
+	scale = Vector3.ONE * _repunch_start_scale
 
 
-func _play_lifecycle_tween(total_life: float, is_repunch: bool = false) -> void:
-	if _animation_tween and _animation_tween.is_valid():
-		_animation_tween.kill()
-	_animation_tween = create_tween()
-	var tween := _animation_tween
-	var up_t := crit_scale_up_time if is_critical else scale_up_time
+func _start_analytic_anim(total_life: float, is_repunch: bool) -> void:
+	_anim_elapsed = 0.0
+	_anim_total_life = maxf(0.25, total_life)
+	_anim_is_repunch = is_repunch
 	if not is_repunch:
-		tween.tween_property(self, "scale", Vector3.ONE * _peak_scale, up_t).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		if is_critical and is_instance_valid(label):
-			for _i in range(crit_flash_count):
-				tween.tween_property(label, "modulate", Color.WHITE, 0.035)
-				tween.tween_property(label, "modulate", _base_color, 0.045)
-	tween.tween_property(self, "scale", Vector3.ONE * _stable_scale, scale_down_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	var fade_t := maxf(0.18, total_life - up_t - scale_down_time)
-	tween.tween_property(label, "modulate:a", 0.0, fade_t).set_delay(fade_t * 0.35)
-	tween.tween_callback(_finish_animation)
+		_repunch_start_scale = initial_scale
 
 
-func _physics_process(delta: float) -> void:
+func step_analytic(delta: float) -> bool:
+	if not _is_active:
+		return false
 	time_passed += delta
 	_merge_elapsed += delta
+	_anim_elapsed += delta
+
 	velocity.y -= gravity * delta
-	var current_wobble_strength = crit_wobble_strength if is_critical else wobble_strength
-	var wobble = Vector3(
+	var current_wobble_strength := crit_wobble_strength if is_critical else wobble_strength
+	var wobble := Vector3(
 		sin(time_passed * wobble_speed) * current_wobble_strength,
 		0.0,
 		cos(time_passed * wobble_speed * 1.3) * current_wobble_strength
 	) * delta
 	global_translate(velocity * delta + wobble)
 
+	var up_t := crit_scale_up_time if is_critical else scale_up_time
+	var cur_scale := _stable_scale
+	if _anim_is_repunch:
+		var t_down := clampf(_anim_elapsed / maxf(scale_down_time, 0.001), 0.0, 1.0)
+		cur_scale = lerpf(_repunch_start_scale, _stable_scale, t_down * (2.0 - t_down))
+	elif _anim_elapsed < up_t:
+		var t_up := clampf(_anim_elapsed / maxf(up_t, 0.001), 0.0, 1.0)
+		var back := 1.0 + 2.7 * pow(t_up - 1.0, 3.0) + 1.7 * pow(t_up - 1.0, 2.0)
+		cur_scale = lerpf(initial_scale, _peak_scale, back)
+	else:
+		var down_elapsed := _anim_elapsed - up_t
+		var t_down := clampf(down_elapsed / maxf(scale_down_time, 0.001), 0.0, 1.0)
+		cur_scale = lerpf(_peak_scale, _stable_scale, t_down * (2.0 - t_down))
+	scale = Vector3.ONE * maxf(0.05, cur_scale)
+
+	if is_instance_valid(label):
+		var col := _base_color
+		if _flash_remaining > 0.0:
+			_flash_remaining = maxf(0.0, _flash_remaining - delta)
+			var f := _flash_remaining / 0.07
+			col = _base_color.lerp(Color.WHITE, f)
+		elif not _anim_is_repunch and is_critical:
+			var flash_end := up_t + float(crit_flash_count) * 0.08
+			if _anim_elapsed >= up_t and _anim_elapsed < flash_end:
+				var phase := fmod(_anim_elapsed - up_t, 0.08)
+				col = Color.WHITE if phase < 0.035 else _base_color
+
+		var fade_t := maxf(0.18, _anim_total_life - up_t - scale_down_time)
+		var fade_start := maxf(0.0, _anim_total_life - fade_t * 0.65)
+		if _anim_elapsed >= fade_start:
+			var alpha_t := clampf((_anim_elapsed - fade_start) / maxf(fade_t * 0.65, 0.001), 0.0, 1.0)
+			col.a *= (1.0 - alpha_t)
+		label.modulate = col
+
+	if _anim_elapsed >= _anim_total_life:
+		_finish_animation()
+		return false
+	return true
+
 
 func _ready() -> void:
+	set_physics_process(false)
 	reset_for_pool()
 
 
 func reset_for_pool() -> void:
-	if _animation_tween and _animation_tween.is_valid():
-		_animation_tween.kill()
-	_animation_tween = null
-	if _flash_tween and _flash_tween.is_valid():
-		_flash_tween.kill()
-	_flash_tween = null
+	_is_active = false
+	_anim_elapsed = 0.0
+	_flash_remaining = 0.0
 	time_passed = 0.0
 	_merge_elapsed = 0.0
 	velocity = Vector3.ZERO
@@ -275,6 +310,7 @@ func reset_for_pool() -> void:
 
 
 func _finish_animation() -> void:
+	_is_active = false
 	visible = false
 	set_physics_process(false)
 	recycled.emit(self)

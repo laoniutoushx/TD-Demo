@@ -28,6 +28,11 @@ var _applying_semantic: bool = false
 
 func _ready() -> void:
 	if visible:
+		call_deferred("_init_if_visible")
+
+
+func _init_if_visible() -> void:
+	if visible and is_inside_tree():
 		_ensure_volume()
 		if not _color_overridden_runtime:
 			_apply_semantic_color()

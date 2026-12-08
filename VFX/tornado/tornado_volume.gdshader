@@ -11,7 +11,7 @@ uniform float optical_density = 3.8;
 uniform vec4 smoke_color : source_color = vec4(0.42,0.44,0.46,1.0);
 uniform vec4 dust_color : source_color = vec4(0.34,0.27,0.18,1.0);
 uniform float formation = 1.0;
-uniform int march_steps = 48;
+uniform int march_steps = 20;
 uniform vec3 light_direction = vec3(0.5,0.8,0.3);
 uniform vec3 sun_color = vec3(1.0);
 uniform float sun_strength = 0.8;
@@ -62,12 +62,12 @@ void fragment(){
  vec3 ray_light=normalize((world_to_local*vec4(light_direction,0.0)).xyz);
  vec3 color=vec3(0.0);
  float transmittance=1.0;
- for(int i=0;i<72;i++){
+ for(int i=0;i<28;i++){
   if(i>=march_steps || transmittance<0.015) break;
   vec3 p=camera_local+direction*(start+(float(i)+jitter)*step_size);
   float d=field(p);
   if(d>0.002){
-   float shadow=field(p+ray_light*radius*0.22)*0.6+field(p+ray_light*radius*0.6)*0.4;
+   float shadow=clamp(0.5-0.5*dot(normalize(vec3(p.x,0.001,p.z)),ray_light),0.0,1.0)*d*0.75+(1.0-smoothstep(0.0,height,p.y))*0.25*d;
    vec3 lighting=vec3(ambient_strength)+sun_color*sun_strength*exp(-shadow*optical_density*1.8);
    vec3 pigment=mix(dust_color.rgb,smoke_color.rgb,smoothstep(0.0,0.45,p.y/height));
    float alpha=1.0-exp(-d*step_size*optical_density);

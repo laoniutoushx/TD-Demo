@@ -1,8 +1,11 @@
 extends Node3D
 class_name VFXSystem
 
+signal pressure_vfx_acquired(node: Node3D, key: String, pool_hit: bool)
+signal pressure_vfx_recycled(node: Node3D, key: String)
+
 const m_hit_flash: Material = preload("res://Asserts/materials/hit_flash.tres")
-const MAX_POOL_CAPACITY: int = 32
+const MAX_POOL_CAPACITY: int = 16
 
 enum VFX_TYPE {
 	BURNING,
@@ -15,6 +18,15 @@ var _pool: Dictionary = {}  # VFX key -> instance IDs
 var session_active: bool = true
 var _session_generation: int = 1
 var _vfx_generations: Dictionary = {}  # instance_id -> int
+var _pending_recycles: Array[Dictionary] = []
+var _recycle_clock: float = 0.0
+var _leased_lights: Dictionary = {}  # light_id -> WeakRef
+var _active_vfx_counts: Dictionary = {}  # vfx_key -> int
+var _scorch_mm: MultiMeshInstance3D = null
+var _scorch_slots: Array[Dictionary] = []
+var _scorch_cursor: int = 0
+var _scorch_active_count := 0
+const MAX_SCORCH_SLOTS := 96
 
 func _ready() -> void:
 	SystemUtil.vfx_system = self
@@ -23,18 +35,43 @@ func _ready() -> void:
 		call_deferred("_warmup_vfx_shaders")
 
 
+func _process(delta: float) -> void:
+	_recycle_clock += delta
+	_update_scorch_batch(delta)
+	if _pending_recycles.is_empty():
+		return
+	for i in range(_pending_recycles.size() - 1, -1, -1):
+		var item: Dictionary = _pending_recycles[i]
+		if float(item["due"]) > _recycle_clock:
+			continue
+		var last := _pending_recycles.size() - 1
+		if i != last:
+			_pending_recycles[i] = _pending_recycles[last]
+		_pending_recycles.pop_back()
+		if not session_active or _session_generation != int(item["sess"]):
+			continue
+		var n_raw: Variant = (item["ref"] as WeakRef).get_ref()
+		if is_instance_valid(n_raw) and n_raw is Node3D and int(_vfx_generations.get(int(item["id"]), -1)) == int(item["gen"]):
+			recycle_vfx(n_raw as Node3D)
+
+
 func play_electro_shock(target: Node3D, duration: float = 0.4) -> void:
-	if not is_instance_valid(target):
+	if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree():
 		return
 	if target.has_meta(&"_electro_shock_vfx"):
 		var existing: Variant = target.get_meta(&"_electro_shock_vfx")
 		if is_instance_valid(existing) and existing is Node3D and not existing.is_queued_for_deletion() and existing.get_parent() == target and existing.has_method(&"apply_to_unit"):
 			existing.call(&"apply_to_unit", target, duration)
 			return
+	if not admit_repeated_cue(&"electro_shock", 10):
+		return
 	var shock := create_vfx("electro_shock", VFX_TYPE.RUNNING)
 	if not is_instance_valid(shock):
 		return
 	target.add_child(shock)
+	if not shock.is_inside_tree():
+		recycle_vfx(shock)
+		return
 	target.set_meta(&"_electro_shock_vfx", shock)
 	if shock.has_method(&"apply_to_unit"):
 		shock.call(&"apply_to_unit", target, duration)
@@ -72,6 +109,11 @@ func _warmup_vfx_shaders() -> void:
 		["starfall", VFX_TYPE.RUNNING],
 		["moon_starfall_channel", VFX_TYPE.RUNNING],
 		["moon_starfall_strike", VFX_TYPE.RUNNING],
+		["tornado", null],
+		["funnel_tornado", VFX_TYPE.RUNNING],
+		["burn_decal", null],
+		["scream_wave_dota2", VFX_TYPE.RUNNING],
+		["ice_storm_area", null],
 		["hit_sparks", null],
 	]
 	var warmup_root := Node3D.new()
@@ -138,8 +180,263 @@ func admit_repeated_cue(cue: StringName, limit: int) -> bool:
 	return true
 
 
-func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
+func _ensure_scorch_batcher() -> void:
+	if is_instance_valid(_scorch_mm):
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.instance_count = MAX_SCORCH_SLOTS
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	qm.orientation = PlaneMesh.FACE_Y
+	mm.mesh = qm
+	for i in range(MAX_SCORCH_SLOTS):
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+		mm.set_instance_custom_data(i, Color(0.0, 0.0, 0.0, 0.0))
+
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled, unshaded;
+varying float v_fade;
+varying float v_seed;
+void vertex() {
+	v_fade = INSTANCE_CUSTOM.r;
+	v_seed = INSTANCE_CUSTOM.g;
+}
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float ang = atan(p.y, p.x);
+	float jag = sin(ang * 7.0 + v_seed * 6.28) * 0.08 + cos(ang * 13.0 - v_seed * 11.0) * 0.05;
+	float edge = smoothstep(0.95, 0.25, r + jag);
+	float ember = smoothstep(0.55, 0.0, r) * max(0.0, v_fade * 2.0 - 1.0);
+	ALBEDO = mix(vec3(0.04, 0.03, 0.03), vec3(1.1, 0.35, 0.06), ember * 0.85);
+	ALPHA = edge * clamp(v_fade, 0.0, 1.0) * 0.72;
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	_scorch_mm = MultiMeshInstance3D.new()
+	_scorch_mm.name = "_ScorchDecalBatcher"
+	_scorch_mm.multimesh = mm
+	_scorch_mm.material_override = sm
+	_scorch_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_scorch_mm.extra_cull_margin = 500.0
+	add_child(_scorch_mm)
+	_scorch_slots.resize(MAX_SCORCH_SLOTS)
+	for i in range(MAX_SCORCH_SLOTS):
+		_scorch_slots[i] = {"active": false, "age": 0.0, "dur": 1.0, "seed": 0.0}
+
+
+func spawn_burn_scorch(world_pos: Vector3, radius: float = 2.6, duration: float = 4.5) -> void:
+	if not session_active or not is_inside_tree():
+		return
+	_ensure_scorch_batcher()
+	var idx := _scorch_cursor
+	_scorch_cursor = (_scorch_cursor + 1) % MAX_SCORCH_SLOTS
+	var sd := randf()
+	var s := radius * 2.0
+	var b := Basis(Vector3.UP, sd * TAU).scaled(Vector3(s, 1.0, s))
+	_scorch_mm.multimesh.set_instance_transform(idx, Transform3D(b, world_pos + Vector3(0.0, 0.04, 0.0)))
+	_scorch_mm.multimesh.set_instance_custom_data(idx, Color(1.0, sd, 0.0, 1.0))
+	if not bool(_scorch_slots[idx]["active"]):
+		_scorch_active_count += 1
+	_scorch_slots[idx] = {"active": true, "age": 0.0, "dur": maxf(0.5, duration), "seed": sd}
+
+
+func _update_scorch_batch(delta: float) -> void:
+	if _scorch_active_count == 0 or not is_instance_valid(_scorch_mm) or _scorch_mm.multimesh == null:
+		return
+	var mm := _scorch_mm.multimesh
+	for i in range(MAX_SCORCH_SLOTS):
+		var slot: Dictionary = _scorch_slots[i]
+		if not bool(slot["active"]):
+			continue
+		var age: float = float(slot["age"]) + delta
+		var dur: float = float(slot["dur"])
+		slot["age"] = age
+		if age >= dur:
+			slot["active"] = false
+			_scorch_active_count -= 1
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3.ZERO))
+			mm.set_instance_custom_data(i, Color(0.0, 0.0, 0.0, 0.0))
+		else:
+			var fade := clampf(1.0 - (age / dur), 0.0, 1.0)
+			mm.set_instance_custom_data(i, Color(fade, float(slot["seed"]), 0.0, 1.0))
+
+
+var _particle_quality_ratio := 1.0
+var _light_budget := 4
+
+
+func set_graphics_quality(quality: String) -> void:
+	match quality:
+		"low":
+			_particle_quality_ratio = 0.35
+			_light_budget = 0
+		"medium":
+			_particle_quality_ratio = 0.65
+			_light_budget = 3
+		"high":
+			_particle_quality_ratio = 1.0
+			_light_budget = 6
+	for id in _leased_lights.keys().slice(_light_budget):
+		var light: Light3D = _leased_lights[id].get_ref()
+		_leased_lights.erase(id)
+		if is_instance_valid(light):
+			light.hide()
+			light.light_energy = 0.0
+
+
+func request_light_slot(light: Light3D, base_energy: float) -> bool:
+	if not is_instance_valid(light):
+		return false
+	var lid := light.get_instance_id()
+	if not _leased_lights.has(lid) and _leased_lights.size() >= _light_budget and _light_budget > 0:
+		# Prune stale/invisible leases first
+		for k in _leased_lights.keys():
+			var l_raw: Variant = (_leased_lights[k] as WeakRef).get_ref()
+			if not is_instance_valid(l_raw) or not (l_raw is Light3D) or not (l_raw as Light3D).visible or not (l_raw as Light3D).is_inside_tree():
+				_leased_lights.erase(k)
+	var budget := _light_budget
+	if _leased_lights.has(lid) or _leased_lights.size() < budget:
+		if not _leased_lights.has(lid):
+			_leased_lights[lid] = weakref(light)
+		light.visible = true
+		light.light_energy = base_energy
+		return true
+	light.visible = false
+	light.light_energy = 0.0
+	return false
+
+
+static func update_effect_light(light: Light3D, energy: float) -> void:
+	if not is_instance_valid(light):
+		return
+	var system := SystemUtil.vfx_system
+	if not light.has_meta(&"_vfx_scripted_light"):
+		light.set_meta(&"_vfx_scripted_light", true)
+	if not is_instance_valid(system):
+		light.light_energy = energy
+		light.visible = energy > 0.0
+	elif energy <= 0.0:
+		system.release_light_slot(light)
+	elif light.is_inside_tree():
+		system.request_light_slot(light, energy)
+
+
+func release_light_slot(light: Light3D) -> void:
+	if is_instance_valid(light):
+		_leased_lights.erase(light.get_instance_id())
+		light.light_energy = 0.0
+		light.visible = false
+
+
+func active_vfx_light_count() -> int:
+	return _leased_lights.size()
+
+
+func _cache_vfx_children(inst: Node3D) -> void:
+	if not is_instance_valid(inst) or inst.has_meta(&"_vfx_cached"):
+		return
+	var gpu_parts: Array = []
+	var cpu_parts: Array = []
+	var lights: Array = []
+	var ap: AnimationPlayer = null
+	for ch in inst.find_children("*", "", true, false):
+		if ch is GPUParticles3D:
+			var gp := ch as GPUParticles3D
+			gp.set_meta(&"_orig_amount_ratio", gp.amount_ratio)
+			gp.amount_ratio = minf(gp.amount_ratio, _particle_quality_ratio)
+			gpu_parts.append(gp)
+		elif ch is CPUParticles3D:
+			cpu_parts.append(ch)
+		elif ch is Light3D and not (ch is DirectionalLight3D):
+			var l := ch as Light3D
+			lights.append({"light": l, "energy": l.light_energy})
+		elif ap == null and ch is AnimationPlayer:
+			ap = ch as AnimationPlayer
+	inst.set_meta(&"_vfx_gpu_parts", gpu_parts)
+	inst.set_meta(&"_vfx_cpu_parts", cpu_parts)
+	inst.set_meta(&"_vfx_lights", lights)
+	inst.set_meta(&"_vfx_ap", ap)
+	inst.set_meta(&"_vfx_cached", true)
+
+
+func _lease_vfx_lights(inst: Node3D) -> void:
+	if not inst.has_meta(&"_vfx_lights"):
+		return
+	for item in inst.get_meta(&"_vfx_lights"):
+		var l: Light3D = item["light"] as Light3D
+		if is_instance_valid(l) and not l.has_meta(&"_vfx_scripted_light"):
+			request_light_slot(l, float(item["energy"]))
+
+
+func _release_vfx_lights(inst: Node3D) -> void:
+	if not inst.has_meta(&"_vfx_lights"):
+		return
+	for item in inst.get_meta(&"_vfx_lights"):
+		var l: Light3D = item["light"] as Light3D
+		if is_instance_valid(l):
+			release_light_slot(l)
+
+
+func _is_burst_capped(key: String) -> bool:
+	if key.ends_with("_destory") or key == "vfx_hit_sparks":
+		return int(_active_vfx_counts.get(key, 0)) >= 16
+	return false
+
+
+func acquire_scene_vfx(scene: PackedScene, world_space := false) -> Node3D:
+	if scene == null:
+		return null
+	var key := scene.resource_path if not scene.resource_path.is_empty() else "scene_%d" % scene.get_instance_id()
+	return _acquire_vfx(scene, key, world_space)
+
+
+func _acquire_vfx(scene: PackedScene, key: String, world_space: bool) -> Node3D:
+	if world_space and (not is_inside_tree() or is_queued_for_deletion()):
+		return null
 	session_active = true
+	if _is_burst_capped(key):
+		return null
+	var pool_list: Array = _pool.get(key, [])
+	while not pool_list.is_empty():
+		var raw_rec: Variant = instance_from_id(pool_list.pop_back())
+		if is_instance_valid(raw_rec) and raw_rec is Node3D and not (raw_rec as Node3D).is_queued_for_deletion():
+			var recycled := raw_rec as Node3D
+			recycled.remove_meta(&"vfx_pooled")
+			if recycled.get_parent() and (not world_space or recycled.get_parent() != self):
+				recycled.get_parent().remove_child(recycled)
+			recycled.set_meta(&"vfx_world_pool", world_space)
+			if world_space and recycled.get_parent() == null:
+				add_child(recycled)
+				if not recycled.is_inside_tree():
+					recycled.queue_free()
+					return null
+			_prepare_vfx_for_reuse(recycled)
+			_active_vfx_counts[key] = int(_active_vfx_counts.get(key, 0)) + 1
+			pressure_vfx_acquired.emit(recycled, key, true)
+			return recycled
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst != null:
+		inst.set_meta(&"vfx_key", key)
+		inst.set_meta(&"vfx_world_pool", world_space)
+		_cache_vfx_children(inst)
+		_bump_vfx_generation(inst)
+		if world_space:
+			add_child(inst)
+			if not inst.is_inside_tree():
+				inst.queue_free()
+				return null
+		_lease_vfx_lights(inst)
+		_active_vfx_counts[key] = int(_active_vfx_counts.get(key, 0)) + 1
+		pressure_vfx_acquired.emit(inst, key, false)
+	return inst
+
+
+func create_vfx(vfx_name: String, vfx_type: Variant, world_space := false) -> Node3D:
 	var path := ""
 	if vfx_type == null or (vfx_type is String and vfx_type.is_empty()):
 		path = "vfx_%s" % vfx_name
@@ -151,31 +448,12 @@ func create_vfx(vfx_name: String, vfx_type: Variant) -> Node3D:
 			type_str = str(vfx_type).to_lower()
 		path = "vfx_%s_%s" % [vfx_name, type_str]
 
-	# 1. Check object pool
-	var pool_list: Array = _pool.get(path, [])
-	while not pool_list.is_empty():
-		var recycled := instance_from_id(pool_list.pop_back()) as Node3D
-		if is_instance_valid(recycled) and not recycled.is_queued_for_deletion():
-			recycled.remove_meta(&"vfx_pooled")
-			if recycled.get_parent():
-				recycled.get_parent().remove_child(recycled)
-			_prepare_vfx_for_reuse(recycled)
-			return recycled
-
-	# 2. Instantiate from cached resources
-	var vfx_scene: PackedScene = vfx_res_map.get(path)
-	if vfx_scene == null:
-		vfx_scene = vfx_res_map.get(path.to_lower())
-	if vfx_scene == null and vfx_type != null:
-		vfx_scene = vfx_res_map.get("vfx_%s" % vfx_name)
-	if vfx_scene == null:
-		return null
-
-	var inst: Node3D = vfx_scene.instantiate()
-	if inst:
-		inst.set_meta(&"vfx_key", path)
-		_bump_vfx_generation(inst)
-	return inst
+	var scene: PackedScene = vfx_res_map.get(path)
+	if scene == null:
+		scene = vfx_res_map.get(path.to_lower())
+	if scene == null and vfx_type != null:
+		scene = vfx_res_map.get("vfx_%s" % vfx_name)
+	return _acquire_vfx(scene, path, world_space) if scene != null else null
 
 
 func _bump_vfx_generation(vfx_node: Node3D) -> int:
@@ -185,29 +463,35 @@ func _bump_vfx_generation(vfx_node: Node3D) -> int:
 	return next_gen
 
 
+func vfx_generation(vfx_node: Node3D) -> int:
+	return int(_vfx_generations.get(vfx_node.get_instance_id(), -1))
+
+
 func schedule_recycle(vfx_node: Node3D, delay: float) -> void:
 	if not is_instance_valid(vfx_node):
 		return
-	var loop := Engine.get_main_loop()
-	if not (loop is SceneTree):
-		return
-	var expected_sess: int = _session_generation
 	var node_id: int = vfx_node.get_instance_id()
 	var expected_gen: int = int(_vfx_generations.get(node_id, 0))
-	var n_ref: WeakRef = weakref(vfx_node)
-	(loop as SceneTree).create_timer(maxf(0.01, delay)).timeout.connect(func() -> void:
-		if not session_active or _session_generation != expected_sess:
-			return
-		var n: Node3D = n_ref.get_ref() as Node3D
-		if is_instance_valid(n) and int(_vfx_generations.get(node_id, -1)) == expected_gen:
-			recycle_vfx(n)
-	)
+	_pending_recycles.append({
+		"due": _recycle_clock + maxf(0.01, delay),
+		"ref": weakref(vfx_node),
+		"id": node_id,
+		"gen": expected_gen,
+		"sess": _session_generation,
+	})
 
 func recycle_vfx(vfx_node: Node3D) -> void:
 	if not is_instance_valid(vfx_node) or vfx_node.is_queued_for_deletion():
 		return
 	if vfx_node.has_meta(&"vfx_pooled"):
 		return
+	if vfx_node.has_method(&"reset_for_pool"):
+		vfx_node.call(&"reset_for_pool")
+	_release_vfx_lights(vfx_node)
+	if vfx_node.has_meta(&"vfx_key"):
+		var dec_key: String = str(vfx_node.get_meta(&"vfx_key"))
+		_active_vfx_counts[dec_key] = maxi(0, int(_active_vfx_counts.get(dec_key, 0)) - 1)
+		pressure_vfx_recycled.emit(vfx_node, dec_key)
 	if not session_active:
 		vfx_node.queue_free()
 		return
@@ -217,17 +501,20 @@ func recycle_vfx(vfx_node: Node3D) -> void:
 		if pool_list.size() < MAX_POOL_CAPACITY:
 			vfx_node.set_meta(&"vfx_pooled", true)
 			_bump_vfx_generation(vfx_node)
+			vfx_node.process_mode = Node.PROCESS_MODE_DISABLED
 			vfx_node.set_process(false)
 			vfx_node.set_physics_process(false)
 			vfx_node.visible = false
-			for p in vfx_node.find_children("*", "GPUParticles3D", true, false):
-				if p is GPUParticles3D: p.emitting = false
-			for p in vfx_node.find_children("*", "CPUParticles3D", true, false):
-				if p is CPUParticles3D: p.emitting = false
-			if vfx_node.get_parent() != self:
-				if vfx_node.get_parent():
-					vfx_node.get_parent().remove_child(vfx_node)
-				add_child(vfx_node)
+			if vfx_node.has_meta(&"_vfx_gpu_parts"):
+				for p in vfx_node.get_meta(&"_vfx_gpu_parts"):
+					if is_instance_valid(p):
+						(p as GPUParticles3D).emitting = false
+			if vfx_node.has_meta(&"_vfx_cpu_parts"):
+				for p in vfx_node.get_meta(&"_vfx_cpu_parts"):
+					if is_instance_valid(p):
+						(p as CPUParticles3D).emitting = false
+			if vfx_node.get_parent() and not bool(vfx_node.get_meta(&"vfx_world_pool", false)):
+				vfx_node.get_parent().remove_child(vfx_node)
 			pool_list.push_back(vfx_node.get_instance_id())
 			return
 
@@ -235,33 +522,54 @@ func recycle_vfx(vfx_node: Node3D) -> void:
 
 func _prepare_vfx_for_reuse(inst: Node3D) -> void:
 	_bump_vfx_generation(inst)
+	inst.process_mode = Node.PROCESS_MODE_INHERIT
 	inst.visible = true
 	inst.transform = Transform3D.IDENTITY
 	inst.set_process(true)
 	inst.set_physics_process(true)
+	_lease_vfx_lights(inst)
 	if inst.has_method(&"reset_effect"):
 		inst.call(&"reset_effect")
 	if "transparency" in inst:
 		inst.transparency = 0.0
-	for p in inst.find_children("*", "GPUParticles3D", true, false):
-		if p is GPUParticles3D:
-			p.restart()
-			p.emitting = true
-	for p in inst.find_children("*", "CPUParticles3D", true, false):
-		if p is CPUParticles3D:
-			p.restart()
-			p.emitting = true
-	var ap = CommonUtil.get_first_node_by_node_type(inst, "AnimationPlayer")
-	if ap:
-		if ap.has_animation(Constants.ANIM_RUN):
-			ap.play(Constants.ANIM_RUN)
-		elif ap.has_animation("burning"):
-			ap.play("burning")
+	if inst.has_meta(&"_vfx_gpu_parts"):
+		var q_ratio := _particle_quality_ratio
+		for p in inst.get_meta(&"_vfx_gpu_parts"):
+			if is_instance_valid(p):
+				var gp := p as GPUParticles3D
+				var orig_r: float = float(gp.get_meta(&"_orig_amount_ratio")) if gp.has_meta(&"_orig_amount_ratio") else 1.0
+				gp.amount_ratio = minf(orig_r, q_ratio)
+				gp.restart()
+				gp.emitting = true
+	if inst.has_meta(&"_vfx_cpu_parts"):
+		for p in inst.get_meta(&"_vfx_cpu_parts"):
+			if is_instance_valid(p):
+				(p as CPUParticles3D).restart()
+				(p as CPUParticles3D).emitting = true
+	var ap: Variant = inst.get_meta(&"_vfx_ap") if inst.has_meta(&"_vfx_ap") else null
+	if is_instance_valid(ap):
+		var anim_p := ap as AnimationPlayer
+		if anim_p.has_animation(Constants.ANIM_RUN):
+			anim_p.play(Constants.ANIM_RUN)
+		elif anim_p.has_animation("burning"):
+			anim_p.play("burning")
 
 func reset_session() -> void:
 	session_active = false
 	_session_generation += 1
 	_vfx_generations.clear()
+	_pending_recycles.clear()
+	_leased_lights.clear()
+	_active_vfx_counts.clear()
+	_scorch_slots.clear()
+	_scorch_cursor = 0
+	_scorch_active_count = 0
+	_scorch_mm = null
+	for pool_list in _pool.values():
+		for id in pool_list:
+			var raw_n: Variant = instance_from_id(id)
+			if is_instance_valid(raw_n) and raw_n is Node and not (raw_n as Node).is_queued_for_deletion():
+				(raw_n as Node).queue_free()
 	_pool.clear()
 	for effect in get_children():
 		effect.queue_free()

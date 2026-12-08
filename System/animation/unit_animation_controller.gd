@@ -39,6 +39,29 @@ var _active_entry: Dictionary = {}
 var _active_play_token: int = 0
 var _dead_locked: bool = false
 
+# Cached locomotion properties (populated on bind_unit / refresh_locomotion_cache)
+var _cache_valid: bool = false
+var _has_tree: bool = false
+var _cached_idle_clip: StringName = &""
+var _cached_walk_clip: StringName = &""
+var _cached_run_clip: StringName = &""
+var _has_idle: bool = false
+var _has_walk: bool = false
+var _has_run: bool = false
+var _distinct_gaits: bool = false
+var _cached_blend_time: float = 0.15
+var _cached_use_scale: bool = true
+var _cached_anim_speed_factor: float = 1.0
+var _cached_min_loco_scale: float = 0.15
+var _cached_max_loco_scale: float = 0.0
+var _cached_ref_speeds: Vector3 = Vector3(3.0, 5.0, 3.6)
+
+# Pure-locomotion animation LOD state
+var _loco_lod_interval: int = 1
+var _loco_lod_phase: int = 0
+var _loco_lod_accum: float = 0.0
+var _in_manual_lod: bool = false
+
 
 func bind_unit(unit: Object, ap: AnimationPlayer, at: AnimationTree = null) -> void:
 	if is_instance_valid(_ap) and _ap.animation_finished.is_connected(_on_ap_animation_finished):
@@ -53,11 +76,91 @@ func bind_unit(unit: Object, ap: AnimationPlayer, at: AnimationTree = null) -> v
 	_action_stack.clear()
 	_active_entry = {}
 	_active_play_token = 0
+	_loco_lod_accum = 0.0
+	_in_manual_lod = false
 
 	refresh_visual_scale()
+	refresh_locomotion_cache()
+	_sync_lod_mode()
 
 	if is_instance_valid(_ap) and not _ap.animation_finished.is_connected(_on_ap_animation_finished):
 		_ap.animation_finished.connect(_on_ap_animation_finished)
+
+
+func refresh_locomotion_cache() -> void:
+	var unit := _get_unit()
+	if not is_instance_valid(unit):
+		_cache_valid = false
+		return
+	_has_tree = _has_state_machine_tree()
+	_cached_idle_clip = _strname_prop(unit, &"anim_idle")
+	_cached_walk_clip = _strname_prop(unit, &"anim_walk")
+	_cached_run_clip = _strname_prop(unit, &"anim_run")
+	var ap_valid := is_instance_valid(_ap)
+	_has_idle = _cached_idle_clip != &"" and ap_valid and _ap.has_animation(_cached_idle_clip)
+	_has_walk = _cached_walk_clip != &"" and ap_valid and _ap.has_animation(_cached_walk_clip)
+	_has_run = _cached_run_clip != &"" and ap_valid and _ap.has_animation(_cached_run_clip)
+	_distinct_gaits = _has_walk and _has_run and _cached_walk_clip != _cached_run_clip
+	_cached_blend_time = maxf(0.0, _read_unit_float(unit, &"locomotion_blend_time", 0.15))
+	_cached_use_scale = _read_unit_bool(unit, &"locomotion_scale_compensate", true)
+	_cached_anim_speed_factor = maxf(0.01, _read_unit_float(unit, &"anim_speed_factor", 1.0))
+	_cached_min_loco_scale = maxf(0.05, _read_unit_float(unit, &"min_loco_speed_scale", 0.15))
+	_cached_max_loco_scale = _read_unit_float(unit, &"max_loco_speed_scale", 0.0)
+	_cached_ref_speeds = _compute_ref_speeds(unit, _distinct_gaits or _has_tree)
+	_cache_valid = true
+
+
+func set_locomotion_lod_interval(step_frames: int, phase: int = 0) -> void:
+	var clamped := maxi(1, step_frames)
+	if _loco_lod_interval == clamped and _loco_lod_phase == phase:
+		return
+	_loco_lod_interval = clamped
+	_loco_lod_phase = phase
+	_sync_lod_mode()
+
+
+func tick_locomotion_lod(delta: float, frame_idx: int) -> void:
+	if not _in_manual_lod or not is_instance_valid(_ap):
+		return
+	_loco_lod_accum += delta
+	if (frame_idx + _loco_lod_phase) % _loco_lod_interval == 0:
+		var adv := _loco_lod_accum
+		_loco_lod_accum = 0.0
+		if adv > 0.0:
+			_advance_lod_animation(adv)
+
+
+func _advance_lod_animation(delta: float) -> void:
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	if not pressure.profile_native_animation:
+		_ap.advance(delta)
+		return
+	var started := Time.get_ticks_usec()
+	_ap.advance(delta)
+	pressure.native_animation_ms.append((Time.get_ticks_usec() - started) / 1000.0)
+
+
+func _sync_lod_mode() -> void:
+	if not is_instance_valid(_ap):
+		_in_manual_lod = false
+		_loco_lod_accum = 0.0
+		return
+	var should_manual := (
+		_loco_lod_interval > 1
+		and not _has_tree
+		and not _dead_locked
+		and _top_override_priority() <= PRIORITY_MOVE
+	)
+	if should_manual == _in_manual_lod:
+		return
+	_in_manual_lod = should_manual
+	if should_manual:
+		_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	else:
+		if _loco_lod_accum > 0.0:
+			_advance_lod_animation(_loco_lod_accum)
+			_loco_lod_accum = 0.0
+		_ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 
 
 func dispose() -> void:
@@ -176,6 +279,7 @@ func acquire_action(semantic: StringName, params: Dictionary = {}) -> Dictionary
 	_action_stack.append(entry)
 
 	_arbitrate(entry)
+	_sync_lod_mode()
 
 	return {
 		"id": hid,
@@ -215,6 +319,7 @@ func release_action(handle: Dictionary, reason: StringName = &"released") -> boo
 		_active_entry = {}
 		_active_play_token = 0
 		_arbitrate()
+	_sync_lod_mode()
 	return true
 
 
@@ -224,6 +329,7 @@ func clear_actions(reason: StringName = &"cleared") -> void:
 	_action_stack.clear()
 	_active_entry = {}
 	_active_play_token = 0
+	_sync_lod_mode()
 	if not _dead_locked:
 		_apply_base_pose()
 
@@ -321,9 +427,10 @@ func _apply_base_pose() -> void:
 	var unit := _get_unit()
 	if not is_instance_valid(unit) or _dead_locked:
 		return
+	if not _cache_valid:
+		refresh_locomotion_cache()
 
-	var has_tree := _has_state_machine_tree()
-	if has_tree:
+	if _has_tree:
 		_restore_tree_if_needed()
 		_apply_base_pose_tree(unit)
 		return
@@ -331,27 +438,24 @@ func _apply_base_pose() -> void:
 	if not is_instance_valid(_ap):
 		return
 
-	var idle_clip := _strname_prop(unit, &"anim_idle")
-	var walk_clip := _strname_prop(unit, &"anim_walk")
-	var run_clip := _strname_prop(unit, &"anim_run")
-	var blend_time := maxf(0.0, _read_unit_float(unit, &"locomotion_blend_time", 0.15))
+	var idle_clip := _cached_idle_clip
+	var walk_clip := _cached_walk_clip
+	var run_clip := _cached_run_clip
+	var blend_time := _cached_blend_time
 
 	if not _loco_can_move or not _loco_is_moving or _loco_actual_speed < STOP_SPEED_THRESHOLD:
 		_loco_clip_mode = &"idle"
-		if idle_clip != &"" and _ap.has_animation(idle_clip):
-			_ap.speed_scale = 1.0
+		if _has_idle:
+			if absf(_ap.speed_scale - 1.0) > 0.02:
+				_ap.speed_scale = 1.0
 			if not _ap.is_playing() or _ap.current_animation != idle_clip:
 				_ap.play(idle_clip, blend_time)
 		return
 
-	var has_walk := walk_clip != &"" and _ap.has_animation(walk_clip)
-	var has_run := run_clip != &"" and _ap.has_animation(run_clip)
-	var distinct_gaits := has_walk and has_run and walk_clip != run_clip
-
-	var ref_speeds := _compute_ref_speeds(unit, distinct_gaits)
-	var walk_ref: float = ref_speeds.x
-	var run_ref: float = ref_speeds.y
-	var switch_speed: float = ref_speeds.z
+	var distinct_gaits := _distinct_gaits
+	var walk_ref: float = _cached_ref_speeds.x
+	var run_ref: float = _cached_ref_speeds.y
+	var switch_speed: float = _cached_ref_speeds.z
 
 	var next_mode: StringName = _loco_clip_mode
 	if distinct_gaits:
@@ -364,28 +468,38 @@ func _apply_base_pose() -> void:
 				next_mode = &"walk"
 		else:
 			next_mode = &"run" if _loco_actual_speed >= switch_speed else &"walk"
-	elif has_run:
+	elif _has_run:
 		next_mode = &"run"
-	elif has_walk:
+	elif _has_walk:
 		next_mode = &"walk"
 	else:
 		next_mode = &"idle"
 
 	_loco_clip_mode = next_mode
 	if next_mode == &"idle":
-		if idle_clip != &"" and _ap.has_animation(idle_clip):
-			_ap.speed_scale = 1.0
+		if _has_idle:
+			if absf(_ap.speed_scale - 1.0) > 0.02:
+				_ap.speed_scale = 1.0
 			if not _ap.is_playing() or _ap.current_animation != idle_clip:
 				_ap.play(idle_clip, blend_time)
 		return
 
 	var target_clip: StringName = walk_clip if next_mode == &"walk" else run_clip
 	var ref_speed: float = walk_ref if next_mode == &"walk" else run_ref
-	var computed_scale := _compute_loco_speed_scale(unit, _loco_actual_speed, ref_speed)
+	var computed_scale := _compute_loco_speed_scale_cached(_loco_actual_speed, ref_speed)
 
-	_ap.speed_scale = computed_scale
+	if absf(_ap.speed_scale - computed_scale) > 0.02:
+		_ap.speed_scale = computed_scale
 	if not _ap.is_playing() or _ap.current_animation != target_clip:
 		_ap.play(target_clip, blend_time)
+
+
+func _compute_loco_speed_scale_cached(actual_speed: float, ref_speed: float) -> float:
+	var v_scale := _visual_scale if _cached_use_scale else 1.0
+	var raw_scale := (actual_speed / maxf(ref_speed * v_scale, 0.001)) * _cached_anim_speed_factor
+	if _cached_max_loco_scale > 0.0:
+		return clampf(raw_scale, _cached_min_loco_scale, maxf(_cached_min_loco_scale, _cached_max_loco_scale))
+	return maxf(_cached_min_loco_scale, raw_scale)
 
 
 func _apply_base_pose_tree(unit: Object) -> void:
@@ -407,10 +521,9 @@ func _apply_base_pose_tree(unit: Object) -> void:
 		sm.travel("Idle")
 		return
 
-	var ref_speeds := _compute_ref_speeds(unit, true)
-	var walk_ref: float = ref_speeds.x
-	var run_ref: float = ref_speeds.y
-	var v_scale := _visual_scale if _read_unit_bool(unit, &"locomotion_scale_compensate", true) else 1.0
+	var walk_ref: float = _cached_ref_speeds.x
+	var run_ref: float = _cached_ref_speeds.y
+	var v_scale := _visual_scale if _cached_use_scale else 1.0
 	var scaled_walk := walk_ref * v_scale
 	var scaled_run := maxf(scaled_walk + 0.01, run_ref * v_scale)
 	var blend_val := clampf((_loco_actual_speed - scaled_walk) / (scaled_run - scaled_walk), 0.0, 1.0)

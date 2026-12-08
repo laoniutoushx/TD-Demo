@@ -71,14 +71,11 @@ class _FanCleaveRuntime extends EffectRuntime:
 		if cleave_dmg <= 0.0:
 			return
 
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return
 		var min_dot := cos(deg_to_rad(clampf(_def.cone_angle_deg, 10.0, 360.0) * 0.5))
 		var r_sq := _def.radius * _def.radius
 		var src_group: int = int(source.get(&"player_group")) if source.get(&"player_group") != null else 0
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(origin, _def.radius, true):
 			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
 				continue
 			if _def.exclude_primary and node == primary:

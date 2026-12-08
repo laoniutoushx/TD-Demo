@@ -57,16 +57,14 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		if is_instance_valid(vfx_sys) and is_instance_valid(_source.get_parent()):
 			# Stage 1: Summon dark volumetric thundercloud overhead
-			_cloud_vfx = vfx_sys.call(&"create_vfx", _def.cloud_vfx_name, VFXSystem.VFX_TYPE.RUNNING) as Node3D
+			_cloud_vfx = vfx_sys.call(&"create_vfx", _def.cloud_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 			if is_instance_valid(_cloud_vfx):
-				_source.get_parent().add_child(_cloud_vfx)
 				_cloud_vfx.global_position = _source.global_position + Vector3(0.0, _def.cloud_height, 0.0)
 				if _cloud_vfx.has_method(&"reset_effect"):
 					_cloud_vfx.call(&"reset_effect")
 			# Stage 1: Blue-white energy tether bolt linking caster -> gathering storm cloud belly
-			_tether_vfx = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING) as Node3D
+			_tether_vfx = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 			if is_instance_valid(_tether_vfx):
-				(vfx_sys as Node).add_child(_tether_vfx)
 				var caster_pos: Vector3 = _source.global_position + Vector3(0.0, maxf(1.0, _source._height * 0.6), 0.0)
 				var cloud_belly: Vector3 = _source.global_position + Vector3(0.0, _def.cloud_height - 0.85, 0.0)
 				_configure_bolt_vfx(_tether_vfx, caster_pos, cloud_belly, 0.13, 3, 1, 0.35, 0.22)
@@ -83,7 +81,10 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 		_elapsed += delta
 		var cloud_world_pos: Vector3 = _source.global_position + Vector3(0.0, _def.cloud_height, 0.0)
 		if is_instance_valid(_cloud_vfx):
-			_cloud_vfx.global_position = cloud_world_pos
+			if _cloud_vfx.is_inside_tree() and not _cloud_vfx.has_meta(&"vfx_pooled"):
+				_cloud_vfx.global_position = cloud_world_pos
+			else:
+				_cloud_vfx = null
 
 		# Stage 1 (0.0 -> summon_duration): Gathering thundercloud + caster tether
 		var sum_dur := maxf(0.05, _def.summon_duration)
@@ -171,15 +172,12 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 	func _strike_target(prefer_nearest: bool, visual_strength: float) -> void:
 		if not is_instance_valid(_source) or not _source.is_alive():
 			return
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return
 		var center: Vector3 = _source.global_position
 		var radius_sq := _def.radius * _def.radius
 		var candidates: Array[BaseUnit] = []
 		var nearest: BaseUnit = null
 		var nearest_d2 := INF
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(center, _def.radius, true):
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit
@@ -195,7 +193,8 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 		if candidates.is_empty():
 			return
 
-		var target: BaseUnit = nearest if (prefer_nearest and nearest != null) else candidates[randi() % candidates.size()]
+		var combat_rng := preload("res://System/combat/combat_rng.gd")
+		var target: BaseUnit = nearest if (prefer_nearest and nearest != null) else candidates[combat_rng.range_int(0, candidates.size() - 1)]
 		var target_pos: Vector3 = target.global_position + Vector3(0.0, maxf(0.45, target._height * 0.45), 0.0)
 		# Exit point biased slightly toward target inside the dark cloud belly for natural angle
 		var horiz_dir := Vector3(target_pos.x - center.x, 0.0, target_pos.z - center.z)
@@ -214,9 +213,8 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 
 		if is_instance_valid(vfx_sys):
 			# Main precision branching lightning bolt (LightningArcVFX with 2-level forks + muzzle/impact flares)
-			var bolt: Node3D = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING) as Node3D
+			var bolt: Node3D = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 			if is_instance_valid(bolt):
-				(vfx_sys as Node).add_child(bolt)
 				_configure_bolt_vfx(bolt, cloud_origin, target_pos, 0.23 * visual_strength, 8, 2, 0.11, 0.28)
 				if bolt.has_method(&"play"):
 					bolt.call(&"play")
@@ -225,9 +223,8 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 					vfx_sys.call(&"schedule_recycle", bolt, dur + 0.05)
 
 			# Ground impact electric reflection & puddle ripple ring
-			var impact: Node3D = vfx_sys.call(&"create_vfx", _def.impact_vfx_name, VFXSystem.VFX_TYPE.RUNNING) as Node3D
+			var impact: Node3D = vfx_sys.call(&"create_vfx", _def.impact_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 			if is_instance_valid(impact):
-				(vfx_sys as Node).add_child(impact)
 				impact.global_position = target.global_position
 				if impact.has_method(&"play"):
 					impact.call(&"play", visual_strength)

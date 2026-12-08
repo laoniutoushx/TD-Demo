@@ -9,6 +9,7 @@ signal periodic_triggered(target: Object, definition: BuffDefinition, context: D
 var attribute_service: AttributeService
 var control_service: ControlService
 var presentation_port: PresentationPort = null
+var presents_lease_cues := true
 
 var _combat_time := 0.0
 var _hard_control_windows: Dictionary = {}
@@ -20,6 +21,7 @@ const HIT_HITCH := 1
 const HIT_MANA_SHIELD := 2
 const HIT_DETONATE := 4
 var _hit_traits: Dictionary = {}
+var _burn_cache: Dictionary = {}
 var _validated_assets: Dictionary = {}
 var _groups: Dictionary = {}            # target_id -> {group_key -> {lease_ids: Array[int], stacking, definition, source_map: {source_key -> lease_id}}}
 var _targets: Dictionary = {}           # target_id -> WeakRef
@@ -28,6 +30,17 @@ var _source_leases: Dictionary = {}     # source_id -> Dictionary(lease_id -> tr
 var _hooked_sources: Dictionary = {}    # source_id -> true
 var _active_sustained: Array[Dictionary] = []
 var _dying_targets: Dictionary = {}     # target_id -> true (death hook re-entrancy guard)
+var _resist_def_cache: Dictionary = {}  # deterministic enemy resist cache (move_slow / periodic_debuff only)
+var _source_present_lids: Dictionary = {} # lease_id -> true (WHILE_SOURCE_PRESENT leases)
+# Parallel min-heap columns. Lease IDs and generations keep their full integer range.
+var _heap_times := PackedFloat64Array()
+var _heap_lids := PackedInt64Array()
+var _heap_generations := PackedInt64Array()
+var _expiry_heap_indices: Dictionary[int, int] = {}
+var _heap_kinds := PackedByteArray()
+
+const _HEAP_KIND_PERIODIC := 0
+const _HEAP_KIND_EXPIRE := 1
 
 
 func _init(attr_svc: AttributeService = null, ctrl_svc: ControlService = null) -> void:
@@ -44,26 +57,34 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		if not source_token.is_alive() or source_token.is_queued_for_deletion():
 			return CombatTypes.Lease.invalid(&"buff")
 	var definition_id := definition.get_instance_id()
-	var disk_asset := definition.resource_path.begins_with("res://")
 	var known: WeakRef = _validated_assets.get(definition_id)
 	if known == null or known.get_ref() != definition:
 		var diag := CombatCompiler.validate_buff(definition)
 		if not diag.is_ok():
 			push_error("Invalid BuffDefinition '%s': %s" % [String(definition.buff_id), str(diag.errors)])
 			return CombatTypes.Lease.invalid(&"buff")
-		if disk_asset:
-			_validated_assets[definition_id] = weakref(definition)
+		_validated_assets[definition_id] = weakref(definition)
 	if target.has_method(&"is_alive") and not target.call(&"is_alive"):
 		return CombatTypes.Lease.invalid(&"buff")
 	if _is_immune(target, definition):
 		return CombatTypes.Lease.invalid(&"buff")
 
 	var target_id: int = target.get_instance_id()
+	var duration := definition.duration
 	if target is Node and target.is_in_group(&"enemy") and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-		definition = _resisted_enemy_buff(definition, target)
-		if definition == null:
-			return CombatTypes.Lease.invalid(&"buff")
+		var enemy_type: Variant = target.get(&"clazz")
+		var tier := 0
+		if enemy_type != null:
+			tier = 2 if enemy_type.get(&"is_boss") == true else int(int(enemy_type.get(&"population_weight")) >= 2)
+		if &"CanMove" in definition.controls:
+			duration = _resisted_control_duration(definition, target, enemy_type, tier)
+			if duration < 0.0:
+				return CombatTypes.Lease.invalid(&"buff")
+		else:
+			definition = _resisted_enemy_buff(definition, enemy_type, tier)
+			duration = definition.duration
 	_hit_traits.erase(target_id)
+	_burn_cache.erase(target_id)
 	_ensure_target_hooks(target, target_id)
 
 	var group_key: StringName = definition.group_id if definition.group_id != &"" else definition.buff_id
@@ -88,27 +109,33 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 				var existing: Dictionary = _leases[existing_lid]
 				var old_def: BuffDefinition = existing.get("definition") as BuffDefinition
 				existing["definition"] = definition
-				existing["context"] = context.duplicate()
+				existing["duration"] = duration
+				if not context.is_empty() or not (existing["context"] as Dictionary).is_empty():
+					existing["context"] = context.duplicate()
 				if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-					existing["remaining"] = maxf(float(existing["remaining"]), definition.duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else definition.duration
+					var new_rem := maxf(_get_remaining(existing), duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else duration
+					_schedule_expire(existing_lid, existing, new_rem)
 				if not bool(existing.get("is_alias", false)):
 					grp["definition"] = definition
 					if _definition_effects_differ(old_def, definition):
 						_reapply_entry_effects(existing, target, group_key, definition)
 				elif definition.stacking == CombatTypes.StackingPolicy.REFRESH or definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING:
-					var primary_lid: int = int(existing.get("primary_lid", -1))
+					var primary_lid: int = int(grp["lease_ids"][0])
 					if _leases.has(primary_lid):
 						var primary: Dictionary = _leases[primary_lid]
 						if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-							primary["remaining"] = maxf(float(primary["remaining"]), definition.duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else definition.duration
+							var p_rem := maxf(_get_remaining(primary), duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else duration
+							_schedule_expire(primary_lid, primary, p_rem)
 						if definition.stacking == CombatTypes.StackingPolicy.REFRESH:
 							var p_old_def: BuffDefinition = primary.get("definition") as BuffDefinition
 							primary["definition"] = definition
+							primary["duration"] = duration
 							primary["context"] = context.duplicate()
 							primary["source_ref"] = existing.get("source_ref")
 							grp["definition"] = definition
 							if _definition_effects_differ(p_old_def, definition):
 								_reapply_entry_effects(primary, target, group_key, definition)
+				_burn_cache.erase(target_id)
 				buff_updated.emit(target, definition.buff_id, group_key)
 				return CombatTypes.Lease.create(existing_lid, int(existing["generation"]), &"buff")
 
@@ -128,14 +155,13 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		var primary_lid: int = int(lease_ids[0])
 		var primary_entry: Dictionary = _leases[primary_lid]
 		if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-			if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING:
-				primary_entry["remaining"] = maxf(float(primary_entry["remaining"]), definition.duration)
-			else:
-				primary_entry["remaining"] = definition.duration
+			var p_dur := maxf(_get_remaining(primary_entry), duration) if definition.stacking == CombatTypes.StackingPolicy.LONGEST_REMAINING else duration
+			_schedule_expire(primary_lid, primary_entry, p_dur)
 		var new_src_ref: Variant = weakref(source_token) if (source_token is Object and is_instance_valid(source_token)) else null
 		if definition.stacking == CombatTypes.StackingPolicy.REFRESH:
 			var p_old_def: BuffDefinition = primary_entry.get("definition") as BuffDefinition
 			primary_entry["definition"] = definition
+			primary_entry["duration"] = duration
 			primary_entry["context"] = context.duplicate()
 			primary_entry["source_ref"] = new_src_ref
 			group["definition"] = definition
@@ -143,7 +169,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 				_reapply_entry_effects(primary_entry, target, group_key, definition)
 		var new_lid: int = _alloc_lease_id()
 		var new_gen: int = _generations[new_lid]
-		_leases[new_lid] = {
+		var alias_entry := {
 			"target_id": target_id,
 			"group_key": group_key,
 			"source_key": source_key,
@@ -151,16 +177,20 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			"generation": new_gen,
 			"definition": definition,
 			"context": context.duplicate(),
-			"remaining": definition.duration if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED else -1.0,
-			"period_accum": 0.0,
-			"attr_leases": [],
-			"ctrl_leases": [],
+			"duration": duration,
+			"expires_at": (_combat_time + duration) if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED else INF,
+			"expire_gen": 0,
 			"is_alias": true,
-			"primary_lid": primary_lid,
 		}
+		_leases[new_lid] = alias_entry
+		if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
+			_schedule_expire(new_lid, alias_entry, duration)
+		elif definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+			_source_present_lids[new_lid] = true
 		_register_source_hook(source_token, new_lid, definition)
 		lease_ids.append(new_lid)
 		group["source_map"][source_key] = new_lid
+		_burn_cache.erase(target_id)
 		buff_updated.emit(target, definition.buff_id, group_key)
 		return CombatTypes.Lease.create(new_lid, new_gen, &"buff")
 
@@ -169,15 +199,18 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		for existing_lid in lease_ids:
 			var e_id: int = int(existing_lid)
 			if _leases.has(e_id):
-				_leases[e_id]["remaining"] = maxf(float(_leases[e_id]["remaining"]), definition.duration)
+				var e_entry: Dictionary = _leases[e_id]
+				_schedule_expire(e_id, e_entry, maxf(_get_remaining(e_entry), duration))
 	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks:
 		var oldest_lid: int = int(lease_ids[0])
 		for lid in lease_ids:
 			var candidate_lid: int = int(lid)
-			if _leases.has(candidate_lid) and (not _leases.has(oldest_lid) or float(_leases[candidate_lid]["remaining"]) < float(_leases[oldest_lid]["remaining"])):
+			if _leases.has(candidate_lid) and (not _leases.has(oldest_lid) or _get_remaining(_leases[candidate_lid]) < _get_remaining(_leases[oldest_lid])):
 				oldest_lid = candidate_lid
 		if _leases.has(oldest_lid) and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-			_leases[oldest_lid]["remaining"] = maxf(float(_leases[oldest_lid]["remaining"]), definition.duration)
+			var o_entry: Dictionary = _leases[oldest_lid]
+			_schedule_expire(oldest_lid, o_entry, maxf(_get_remaining(o_entry), duration))
+		_burn_cache.erase(target_id)
 		buff_updated.emit(target, definition.buff_id, group_key)
 		return CombatTypes.Lease.invalid(&"buff")
 
@@ -186,6 +219,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 	var attr_leases: Array[CombatTypes.Lease] = []
 	var ctrl_leases: Array[CombatTypes.Lease] = []
 
+	if definition.modifiers.size() > 1:
+		attribute_service.begin_batch(target_id)
 	for mod in definition.modifiers:
 		var a_lease := attribute_service.acquire_modifier(
 			target,
@@ -198,14 +233,16 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		)
 		if a_lease.is_valid():
 			attr_leases.append(a_lease)
+	if definition.modifiers.size() > 1:
+		attribute_service.end_batch(target)
 	for cap in definition.controls:
 		var c_lease := control_service.acquire(target, cap)
 		if c_lease.is_valid():
 			ctrl_leases.append(c_lease)
 
 	var cue_handles: Array = []
-	var port := _resolve_presentation_port()
-	if port != null and not definition.cues.is_empty():
+	var port := _resolve_presentation_port() if presents_lease_cues and not definition.cues.is_empty() else null
+	if port != null:
 		var cue_ctx := ExecutionContext.create_for_cast(0, 0, target, target)
 		for cue in definition.cues:
 			if cue is PresentationDefinition:
@@ -213,7 +250,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 				if not h.is_empty():
 					cue_handles.append(h)
 
-	_leases[lid] = {
+	var new_entry := {
 		"target_id": target_id,
 		"group_key": group_key,
 		"source_key": source_key,
@@ -221,8 +258,10 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		"generation": gen,
 		"definition": definition,
 		"context": context.duplicate(),
-		"remaining": definition.duration if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED else -1.0,
-		"period_accum": 0.0,
+		"duration": duration,
+		"expires_at": (_combat_time + duration) if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED else INF,
+		"expire_gen": 0,
+		"periodic_gen": 0,
 		"attr_leases": attr_leases,
 		"ctrl_leases": ctrl_leases,
 		"cue_handles": cue_handles,
@@ -230,6 +269,14 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		"is_alias": false,
 		"primary_lid": lid,
 	}
+	_leases[lid] = new_entry
+	if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
+		_schedule_expire(lid, new_entry, duration)
+	elif definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+		_source_present_lids[lid] = true
+	if definition.period > 0.0 and not definition.periodic_effects.is_empty():
+		if definition.lifetime_mode != CombatTypes.LifetimeMode.TIMED or definition.period <= duration + 1e-6:
+			_schedule_periodic(lid, new_entry, _combat_time + definition.period)
 	_register_source_hook(source_token, lid, definition)
 	lease_ids.append(lid)
 	if definition.stacking != CombatTypes.StackingPolicy.INDEPENDENT and definition.stacking != CombatTypes.StackingPolicy.STACK:
@@ -238,10 +285,12 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 	if is_new_group:
 		if definition.status_meta_flag != &"" and is_instance_valid(target):
 			target.set_meta(definition.status_meta_flag, true)
+		_burn_cache.erase(target_id)
 		buff_applied.emit(target, definition.buff_id, group_key)
 	else:
 		if definition.status_meta_flag != &"" and is_instance_valid(target):
 			target.set_meta(definition.status_meta_flag, true)
+		_burn_cache.erase(target_id)
 		buff_updated.emit(target, definition.buff_id, group_key)
 
 	var created_lease := CombatTypes.Lease.create(lid, gen, &"buff")
@@ -281,37 +330,179 @@ func _enemy_resistance(enemy_type: Object, property: StringName, tier: int) -> f
 	return [0.10, 0.25, 0.45][tier]
 
 
-func _resisted_enemy_buff(definition: BuffDefinition, enemy: Object) -> BuffDefinition:
-	var enemy_type: Variant = enemy.get(&"clazz")
-	var tier := 0
-	if enemy_type != null:
-		tier = 2 if enemy_type.get(&"is_boss") == true else int(int(enemy_type.get(&"population_weight")) >= 2)
-	if &"CanMove" in definition.controls:
-		var id := enemy.get_instance_id()
-		var cap := float([2.5, 2.0, 1.5][tier])
-		var window: float = _hard_control_windows.get(id, -1.0)
-		if control_service.is_allowed(enemy, &"CanMove") and (window < 0.0 or _combat_time < window or _combat_time >= window + [0.8, 1.0, 1.2][tier]):
-			window = _combat_time + cap
-			_hard_control_windows[id] = window
-		if _combat_time >= window:
-			return null
-		var effective := definition.duplicate() as BuffDefinition
-		effective.duration = minf(definition.duration * (1.0 - _enemy_resistance(enemy_type, &"hard_control_resist", tier)), window - _combat_time)
-		return effective
+func _should_tick_lease(def: BuffDefinition) -> bool:
+	return (
+		def.lifetime_mode == CombatTypes.LifetimeMode.TIMED
+		or def.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+		or (def.period > 0.0 and not def.periodic_effects.is_empty())
+	)
+
+
+func _resisted_control_duration(definition: BuffDefinition, enemy: Object, enemy_type: Variant, tier: int) -> float:
+	var id := enemy.get_instance_id()
+	var cap := float([2.5, 2.0, 1.5][tier])
+	var window: float = _hard_control_windows.get(id, -1.0)
+	if control_service.is_allowed(enemy, &"CanMove") and (window < 0.0 or _combat_time < window or _combat_time >= window + [0.8, 1.0, 1.2][tier]):
+		window = _combat_time + cap
+		_hard_control_windows[id] = window
+	if _combat_time >= window:
+		return -1.0
+	return minf(definition.duration * (1.0 - _enemy_resistance(enemy_type, &"hard_control_resist", tier)), window - _combat_time)
+
+
+func _resisted_enemy_buff(definition: BuffDefinition, enemy_type: Variant, tier: int) -> BuffDefinition:
 	if definition.group_id == &"move_slow":
+		var resist := _enemy_resistance(enemy_type, &"slow_resist", tier)
+		var ckey := "slow:%d:%d:%.4f" % [definition.get_instance_id(), roundi(resist * 1000.0), definition.duration]
+		if _resist_def_cache.has(ckey):
+			return _resist_def_cache[ckey] as BuffDefinition
 		var effective := definition.duplicate() as BuffDefinition
 		effective.modifiers = []
 		for original in definition.modifiers:
 			var modifier := original.duplicate() as AttributeModifierDef
 			if modifier.attribute == &"move_speed" and modifier.op == CombatTypes.ModOp.MULTIPLY and modifier.value < 1.0:
-				modifier.value = lerpf(modifier.value, 1.0, _enemy_resistance(enemy_type, &"slow_resist", tier))
+				modifier.value = lerpf(modifier.value, 1.0, resist)
 			effective.modifiers.append(modifier)
+		_resist_def_cache[ckey] = effective
 		return effective
 	if not definition.periodic_effects.is_empty() and (&"debuff" in definition.tags or &"curse" in definition.tags):
+		var resist := _enemy_resistance(enemy_type, &"periodic_debuff_resist", tier)
+		var ckey := "per:%d:%d:%.4f" % [definition.get_instance_id(), roundi(resist * 1000.0), definition.duration]
+		if _resist_def_cache.has(ckey):
+			return _resist_def_cache[ckey] as BuffDefinition
 		var effective := definition.duplicate() as BuffDefinition
-		effective.duration = definition.duration * (1.0 - _enemy_resistance(enemy_type, &"periodic_debuff_resist", tier))
+		effective.duration = definition.duration * (1.0 - resist)
+		_resist_def_cache[ckey] = effective
 		return effective
 	return definition
+
+
+func _get_remaining(entry: Dictionary) -> float:
+	var exp_at: float = float(entry.get("expires_at", INF))
+	if exp_at == INF:
+		return -1.0
+	return maxf(0.0, exp_at - _combat_time)
+
+
+func _schedule_expire(lid: int, entry: Dictionary, delay: float) -> void:
+	var exp_at := _combat_time + maxf(0.0, delay)
+	var index: int = _expiry_heap_indices.get(lid, -1)
+	if index >= 0 and absf(_heap_times[index] - exp_at) <= 1e-7:
+		return
+	entry["expires_at"] = exp_at
+	var egen := int(entry.get("expire_gen", 0)) + 1
+	entry["expire_gen"] = egen
+	if index < 0:
+		_heap_push(exp_at, lid, egen, _HEAP_KIND_EXPIRE)
+	else:
+		var old_time := _heap_times[index]
+		_heap_times[index] = exp_at
+		_heap_generations[index] = egen
+		if exp_at < old_time:
+			_heap_sift_up(index)
+		else:
+			_heap_sift_down(index)
+
+
+func _schedule_periodic(lid: int, entry: Dictionary, fire_time: float) -> void:
+	var pgen := int(entry.get("periodic_gen", 0)) + 1
+	entry["periodic_gen"] = pgen
+	_heap_push(fire_time, lid, pgen, _HEAP_KIND_PERIODIC)
+
+
+func _heap_less(a: int, b: int) -> bool:
+	var ta := _heap_times[a]
+	var tb := _heap_times[b]
+	if absf(ta - tb) > 1e-7:
+		return ta < tb
+	var la := _heap_lids[a]
+	var lb := _heap_lids[b]
+	if la == lb and _heap_kinds[a] != _heap_kinds[b]:
+		var entry: Dictionary = _leases.get(la, {})
+		var def: BuffDefinition = entry.get("definition") as BuffDefinition
+		if def != null and def.expire_before_periodic_tick:
+			return _heap_kinds[a] == _HEAP_KIND_EXPIRE
+		return _heap_kinds[a] == _HEAP_KIND_PERIODIC
+	if ta != tb:
+		return ta < tb
+	return la < lb
+
+
+func _heap_swap(a: int, b: int) -> void:
+	var time := _heap_times[a]
+	var lid := _heap_lids[a]
+	var generation := _heap_generations[a]
+	var kind := _heap_kinds[a]
+	_heap_times[a] = _heap_times[b]
+	_heap_lids[a] = _heap_lids[b]
+	_heap_generations[a] = _heap_generations[b]
+	_heap_kinds[a] = _heap_kinds[b]
+	_heap_times[b] = time
+	_heap_lids[b] = lid
+	_heap_generations[b] = generation
+	_heap_kinds[b] = kind
+	if _heap_kinds[a] == _HEAP_KIND_EXPIRE:
+		_expiry_heap_indices[_heap_lids[a]] = a
+	if kind == _HEAP_KIND_EXPIRE:
+		_expiry_heap_indices[lid] = b
+
+
+func _heap_push(time: float, lid: int, generation: int, kind: int) -> void:
+	_heap_times.append(time)
+	_heap_lids.append(lid)
+	_heap_generations.append(generation)
+	_heap_kinds.append(kind)
+	var index := _heap_times.size() - 1
+	if kind == _HEAP_KIND_EXPIRE:
+		_expiry_heap_indices[lid] = index
+	_heap_sift_up(index)
+
+
+func _heap_sift_up(index: int) -> void:
+	while index > 0:
+		var parent: int = (index - 1) >> 1
+		if not _heap_less(index, parent):
+			break
+		_heap_swap(index, parent)
+		index = parent
+
+
+func _heap_remove(index: int) -> void:
+	var last := _heap_times.size() - 1
+	if _heap_kinds[index] == _HEAP_KIND_EXPIRE:
+		_expiry_heap_indices.erase(_heap_lids[index])
+	if index < last:
+		_heap_times[index] = _heap_times[last]
+		_heap_lids[index] = _heap_lids[last]
+		_heap_generations[index] = _heap_generations[last]
+		_heap_kinds[index] = _heap_kinds[last]
+		if _heap_kinds[index] == _HEAP_KIND_EXPIRE:
+			_expiry_heap_indices[_heap_lids[index]] = index
+	_heap_times.resize(last)
+	_heap_lids.resize(last)
+	_heap_generations.resize(last)
+	_heap_kinds.resize(last)
+	if index < last:
+		var parent := (index - 1) >> 1
+		if index > 0 and _heap_less(index, parent):
+			_heap_sift_up(index)
+		else:
+			_heap_sift_down(index)
+
+
+func _heap_sift_down(index: int) -> void:
+	var size := _heap_times.size()
+	while true:
+		var child := (index << 1) + 1
+		if child >= size:
+			return
+		var right := child + 1
+		if right < size and _heap_less(right, child):
+			child = right
+		if not _heap_less(child, index):
+			return
+		_heap_swap(index, child)
+		index = child
 
 
 func advance(delta: float) -> void:
@@ -319,49 +510,66 @@ func advance(delta: float) -> void:
 	if delta <= 0.0:
 		return
 	var expired_lids: Array[int] = []
-	for lid in _leases.keys():
+	if not _source_present_lids.is_empty():
+		for lid in _source_present_lids:
+			var s_ref: Variant = _leases[lid].get("source_ref")
+			if s_ref is WeakRef and not is_instance_valid((s_ref as WeakRef).get_ref()):
+				expired_lids.append(int(lid))
+
+	while not _heap_times.is_empty() and _heap_times[0] <= _combat_time + 1e-6:
+		var ev_time := _heap_times[0]
+		var lid := _heap_lids[0]
+		var kind := _heap_kinds[0]
+		var gen := _heap_generations[0]
+		_heap_remove(0)
 		if not _leases.has(lid):
 			continue
 		var entry: Dictionary = _leases[lid]
-		var def: BuffDefinition = entry["definition"]
-
-		# Source presence check for WHILE_SOURCE_PRESENT
-		if def.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
-			var s_ref: Variant = entry.get("source_ref")
-			if s_ref is WeakRef and not is_instance_valid((s_ref as WeakRef).get_ref()):
-				expired_lids.append(lid)
+		if kind == _HEAP_KIND_EXPIRE:
+			if gen != int(entry.get("expire_gen", -1)):
 				continue
-
-		# Compute effective active window so periodic ticks never exceed TIMED lifetime.
-		var effective_delta: float = delta
-		if def.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-			effective_delta = minf(delta, maxf(0.0, float(entry["remaining"])))
-
-		# Periodic tick (only on primary/non-alias entries, never reset on normal refresh)
-		if not bool(entry.get("is_alias", false)) and def.period > 0.0 and not def.periodic_effects.is_empty() and effective_delta > 0.0:
-			entry["period_accum"] = float(entry["period_accum"]) + effective_delta
-			var remaining_after_step: float = maxf(0.0, float(entry["remaining"]) - effective_delta) if def.lifetime_mode == CombatTypes.LifetimeMode.TIMED else INF
-			while float(entry["period_accum"]) >= def.period:
-				var overshoot: float = float(entry["period_accum"]) - def.period
-				if def.expire_before_periodic_tick and def.lifetime_mode == CombatTypes.LifetimeMode.TIMED and remaining_after_step + overshoot <= 0.0001:
-					break
-				entry["period_accum"] = overshoot
-				var target: Object = _get_target(int(entry["target_id"]))
-				if is_instance_valid(target):
-					periodic_triggered.emit(target, def, entry["context"])
-					_execute_periodic_effects(target, def, entry)
-					if not _leases.has(lid):
-						break
-
-		if not _leases.has(lid):
+			expired_lids.append(lid)
 			continue
+		# _HEAP_KIND_PERIODIC
+		if gen != int(entry.get("periodic_gen", -1)) or bool(entry.get("is_alias", false)):
+			continue
+		var def: BuffDefinition = entry["definition"]
+		if def.period <= 0.0 or def.periodic_effects.is_empty():
+			continue
+		var exp_at: float = float(entry.get("expires_at", INF))
 		if def.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
-			entry["remaining"] = float(entry["remaining"]) - delta
-			if float(entry["remaining"]) <= 0.0:
-				expired_lids.append(lid)
+			if ev_time > exp_at + 1e-6:
+				continue
+			if def.expire_before_periodic_tick and (exp_at - ev_time) <= 0.0001:
+				continue
+		var target: Object = _get_target(int(entry["target_id"]))
+		if is_instance_valid(target):
+			periodic_triggered.emit(target, def, entry["context"])
+			_execute_periodic_effects(target, def, entry)
+		if _leases.has(lid):
+			var cur_entry: Dictionary = _leases[lid]
+			var cur_def: BuffDefinition = cur_entry["definition"]
+			if not bool(cur_entry.get("is_alias", false)) and cur_def.period > 0.0 and not cur_def.periodic_effects.is_empty():
+				var next_t: float = ev_time + cur_def.period
+				var cur_exp: float = float(cur_entry.get("expires_at", INF))
+				if cur_def.lifetime_mode != CombatTypes.LifetimeMode.TIMED or next_t <= cur_exp + 1e-6:
+					_schedule_periodic(lid, cur_entry, next_t)
+
+	# Retire due aliases before their primary lease so a batch expiry doesn't
+	# repeatedly promote already-expired sources and reapply their effects.
+	var due: Dictionary[int, bool] = {}
+	for lid in expired_lids:
+		due[lid] = true
+	for lid in expired_lids:
+		if _leases.has(lid) and bool(_leases[lid].get("is_alias", false)):
+			var alias: Dictionary = _leases[lid]
+			var primary_lid: int = _groups[alias["target_id"]][alias["group_key"]]["lease_ids"][0]
+			preload("res://System/combat/combat_pressure_metrics.gd").count("buff_expirations")
+			_remove_lease_entry(lid, not due.has(primary_lid))
 
 	for lid in expired_lids:
 		if _leases.has(lid):
+			preload("res://System/combat/combat_pressure_metrics.gd").count("buff_expirations")
 			var exp_entry: Dictionary = _leases[lid]
 			var exp_def: BuffDefinition = exp_entry.get("definition") as BuffDefinition
 			if exp_def != null and not bool(exp_entry.get("is_alias", false)) and not exp_def.on_expire_effects.is_empty():
@@ -598,6 +806,29 @@ func remove_group(target: Object, group_key: StringName) -> int:
 	return ids.size()
 
 
+func has_active_burn(target: Object) -> bool:
+	if not is_instance_valid(target):
+		return false
+	var target_id := target.get_instance_id()
+	if _burn_cache.has(target_id):
+		return _burn_cache[target_id]
+	if not _groups.has(target_id):
+		return false
+	var groups: Dictionary = _groups[target_id]
+	for group_key in groups:
+		var group: Dictionary = groups[group_key]
+		var lids: Array = group["lease_ids"]
+		if lids.is_empty():
+			continue
+		var display_entry := _pick_display_entry(lids, int(group["stacking"]))
+		var definition: BuffDefinition = display_entry.get("definition", group["definition"])
+		if "burn" in str(group_key).to_lower() or (definition != null and "burn" in str(definition.buff_id).to_lower()):
+			_burn_cache[target_id] = true
+			return true
+	_burn_cache[target_id] = false
+	return false
+
+
 func get_group_snapshot(target: Object, group_key: StringName) -> Dictionary:
 	if not is_instance_valid(target):
 		return {}
@@ -614,15 +845,15 @@ func get_group_snapshot(target: Object, group_key: StringName) -> Dictionary:
 	var is_timed: bool = def.lifetime_mode == CombatTypes.LifetimeMode.TIMED
 	if is_timed:
 		if int(grp["stacking"]) == CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE:
-			best_remaining = float(display_entry.get("remaining", 0.0))
+			best_remaining = _get_remaining(display_entry)
 		else:
 			best_remaining = 0.0
 			for lid in lease_ids:
 				var e: Dictionary = _leases.get(int(lid), {})
 				if not e.is_empty():
-					best_remaining = maxf(best_remaining, float(e.get("remaining", 0.0)))
+					best_remaining = maxf(best_remaining, _get_remaining(e))
 	elif not display_entry.is_empty():
-		best_remaining = float(display_entry.get("remaining", -1.0))
+		best_remaining = _get_remaining(display_entry)
 
 	return {
 		"group_key": group_key,
@@ -631,7 +862,7 @@ func get_group_snapshot(target: Object, group_key: StringName) -> Dictionary:
 		"desc": def.desc,
 		"icon_path": def.icon_path,
 		"remaining": best_remaining,
-		"duration": def.duration,
+		"duration": float(display_entry.get("duration", def.duration)),
 		"stacks": lease_ids.size() if def.stacking == CombatTypes.StackingPolicy.STACK or def.stacking == CombatTypes.StackingPolicy.INDEPENDENT else 1,
 		"is_timed": is_timed,
 		"tags": def.tags.duplicate(),
@@ -723,7 +954,15 @@ func _stop_entry_cues(entry: Dictionary, reason: StringName = &"buff_removed") -
 
 func clear_all() -> void:
 	_hit_traits.clear()
+	_burn_cache.clear()
 	_validated_assets.clear()
+	_resist_def_cache.clear()
+	_source_present_lids.clear()
+	_heap_times.clear()
+	_heap_lids.clear()
+	_heap_generations.clear()
+	_heap_kinds.clear()
+	_expiry_heap_indices.clear()
 	_hard_control_windows.clear()
 	for entry in _leases.values():
 		_stop_entry_cues(entry, &"buff_clear")
@@ -742,21 +981,34 @@ func clear_all() -> void:
 	control_service.clear_all()
 
 
-func _remove_lease_entry(lid: int) -> void:
+func _remove_lease_entry(lid: int, notify_update := true) -> void:
 	if not _leases.has(lid):
 		return
 	var entry: Dictionary = _leases[lid]
 	var target_id: int = int(entry["target_id"])
 	var group_key: StringName = entry["group_key"]
 	var def: BuffDefinition = entry["definition"]
+	var expiry_index: int = _expiry_heap_indices.get(lid, -1)
+	if expiry_index >= 0:
+		_heap_remove(expiry_index)
 	_leases.erase(lid)
+	_source_present_lids.erase(lid)
 	_hit_traits.erase(target_id)
+	_burn_cache.erase(target_id)
 
 	_stop_entry_cues(entry, &"buff_removed")
-	for a_lease in entry["attr_leases"]:
-		attribute_service.release(a_lease)
-	for c_lease in entry["ctrl_leases"]:
-		control_service.release(c_lease)
+	if not bool(entry.get("is_alias", false)):
+		var attr_arr: Array = entry["attr_leases"]
+		if attr_arr.size() > 1:
+			attribute_service.begin_batch(target_id)
+		for a_lease in attr_arr:
+			attribute_service.release(a_lease)
+		if attr_arr.size() > 1:
+			var t_batch := _get_target(target_id)
+			if is_instance_valid(t_batch):
+				attribute_service.end_batch(t_batch)
+		for c_lease in entry["ctrl_leases"]:
+			control_service.release(c_lease)
 
 	if _groups.has(target_id) and _groups[target_id].has(group_key):
 		var group: Dictionary = _groups[target_id][group_key]
@@ -771,16 +1023,24 @@ func _remove_lease_entry(lid: int) -> void:
 			if _leases.has(next_lid):
 				var next_entry: Dictionary = _leases[next_lid]
 				next_entry["is_alias"] = false
-				next_entry["primary_lid"] = next_lid
+				next_entry["attr_leases"] = []
+				next_entry["ctrl_leases"] = []
 				# Re-acquire attribute/control leases on promoted entry so effect stays continuous.
+				var t_promote := _get_target(target_id)
+				if def.modifiers.size() > 1:
+					attribute_service.begin_batch(target_id)
 				for mod in def.modifiers:
-					var al := attribute_service.acquire_modifier(_get_target(target_id), mod.attribute, mod.op, mod.value, group_key, def.stacking, mod.affects_base)
+					var al := attribute_service.acquire_modifier(t_promote, mod.attribute, mod.op, mod.value, group_key, def.stacking, mod.affects_base)
 					if al.is_valid():
 						next_entry["attr_leases"].append(al)
+				if def.modifiers.size() > 1 and is_instance_valid(t_promote):
+					attribute_service.end_batch(t_promote)
 				for cap in def.controls:
-					var cl := control_service.acquire(_get_target(target_id), cap)
+					var cl := control_service.acquire(t_promote, cap)
 					if cl.is_valid():
 						next_entry["ctrl_leases"].append(cl)
+				if def.period > 0.0 and not def.periodic_effects.is_empty():
+					_schedule_periodic(next_lid, next_entry, _combat_time + def.period)
 
 		var target: Object = _get_target(target_id)
 		if lease_ids.is_empty():
@@ -790,8 +1050,10 @@ func _remove_lease_entry(lid: int) -> void:
 			if is_instance_valid(target):
 				if def.status_meta_flag != &"" and not _has_active_status_meta_flag(target_id, def.status_meta_flag):
 					target.set_meta(def.status_meta_flag, false)
+				_burn_cache.erase(target_id)
 				buff_removed.emit(target, def.buff_id, group_key)
-		elif is_instance_valid(target):
+		elif notify_update and is_instance_valid(target):
+			_burn_cache.erase(target_id)
 			buff_updated.emit(target, def.buff_id, group_key)
 
 
@@ -918,6 +1180,10 @@ func _on_source_tree_exiting(source_id: int) -> void:
 func _reapply_entry_effects(entry: Dictionary, target: Object, group_key: StringName, definition: BuffDefinition) -> void:
 	var old_attr_leases: Array = entry["attr_leases"]
 	var old_ctrl_leases: Array = entry["ctrl_leases"]
+	var tid: int = target.get_instance_id() if is_instance_valid(target) else 0
+	var use_batch: bool = tid != 0 and (old_attr_leases.size() + definition.modifiers.size()) > 1
+	if use_batch:
+		attribute_service.begin_batch(tid)
 	for a_lease in old_attr_leases:
 		attribute_service.release(a_lease)
 	var attr_leases: Array[CombatTypes.Lease] = []
@@ -934,6 +1200,8 @@ func _reapply_entry_effects(entry: Dictionary, target: Object, group_key: String
 		)
 		if a_lease.is_valid():
 			attr_leases.append(a_lease)
+	if use_batch:
+		attribute_service.end_batch(target)
 	# Acquire new control leases before releasing old ones so unchanged locks do not flicker unlocked->locked.
 	for cap in definition.controls:
 		var c_lease := control_service.acquire(target, cap)

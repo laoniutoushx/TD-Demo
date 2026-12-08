@@ -2,7 +2,12 @@ extends RefCounted
 
 const DamageTypeMatrixScript = preload("res://System/damage_system/damage_type_matrix.gd")
 const CombatRng = preload("res://System/combat/combat_rng.gd")
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 
+
+static var _cached_deities_sec: Dictionary = {}
+static var _sos_ref: WeakRef
+static var damage_trace: Callable
 
 static func _next_randf() -> float:
 	return CombatRng.next_float()
@@ -24,6 +29,40 @@ class DamageResult extends RefCounted:
 
 
 static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers := true) -> DamageResult:
+	if not Pressure.enabled:
+		return _resolve_traced(ctx, source_modifiers, target_modifiers)
+	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+	Pressure.damage_depth += 1
+	var result := _resolve_traced(ctx, source_modifiers, target_modifiers)
+	Pressure.damage_depth -= 1
+	Pressure.end("damage_resolution", started)
+	if result.health_damage + result.shell_damage + result.shield_damage + result.mana_shield_damage > 0.0:
+		Pressure.count("damaging_hits")
+	return result
+
+
+static func _resolve_traced(ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> DamageResult:
+	if not damage_trace.is_valid() or ctx == null:
+		return _resolve(ctx, source_modifiers, target_modifiers)
+	var entry := {
+		"attack_id": ctx.attack_uid,
+		"source": ctx.source.get_instance_id() if is_instance_valid(ctx.source) else 0,
+		"target": ctx.target.get_instance_id() if is_instance_valid(ctx.target) else 0,
+		"role": str(ctx.hit_role),
+		"input_damage": ctx.damage,
+	}
+	var result := _resolve(ctx, source_modifiers, target_modifiers)
+	entry.merge({
+		"critical": ctx.damage_type == DamageCtx.DamageType.CRITICAL or result.critical,
+		"spell_critical": result.spell_critical, "missed": result.missed, "immune": result.immune,
+		"shield": result.shield_damage, "shell": result.shell_damage,
+		"mana_shield": result.mana_shield_damage, "health_damage": result.health_damage,
+	})
+	damage_trace.call(entry)
+	return result
+
+
+static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> DamageResult:
 	var result := DamageResult.new()
 	if ctx == null or not is_instance_valid(ctx.target) or ctx.target.is_queued_for_deletion() or not ctx.target.is_alive():
 		return result
@@ -44,7 +83,7 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		return result
 	if source_modifiers or target_modifiers:
 		target.play_damage_contact_audio()
-	if target_modifiers:
+	if target_modifiers and not target.take_damage_callback_list.is_empty():
 		for callback in target.take_damage_callback_list.duplicate():
 			if callback.is_valid():
 				ctx = callback.call(ctx)
@@ -86,19 +125,19 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 
 	var dmg_cat: DamageCtx.DamageCategory = ctx.resolve_damage_category()
 	if target_modifiers:
-		if target.has_method(&"is_invulnerable") and bool(target.call(&"is_invulnerable")):
+		if target.is_invulnerable():
 			result.immune = true
 			result.immune_reason = &"invulnerable"
 			ctx.immune_reason = &"invulnerable"
 			target.notify_damage_resolved(ctx, 0.0)
 			return result
-		if dmg_cat == DamageCtx.DamageCategory.PHYSICAL and target.has_method(&"is_physical_immune") and bool(target.call(&"is_physical_immune")):
+		if dmg_cat == DamageCtx.DamageCategory.PHYSICAL and target.is_physical_immune():
 			result.immune = true
 			result.immune_reason = &"physical_immune"
 			ctx.immune_reason = &"physical_immune"
 			target.notify_damage_resolved(ctx, 0.0)
 			return result
-		if dmg_cat == DamageCtx.DamageCategory.MAGICAL and not ctx.pierces_magic_immune and target.has_method(&"is_magic_immune") and bool(target.call(&"is_magic_immune")):
+		if dmg_cat == DamageCtx.DamageCategory.MAGICAL and not ctx.pierces_magic_immune and target.is_magic_immune():
 			result.immune = true
 			result.immune_reason = &"magic_immune"
 			ctx.immune_reason = &"magic_immune"
@@ -114,7 +153,9 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
 	if ctx.attack_element_type >= 1 and ctx.attack_element_type <= 5:
-		var settings := ItemSystem.Balance.section("deities")
+		if _cached_deities_sec.is_empty():
+			_cached_deities_sec = ItemSystem.Balance.section("deities")
+		var settings := _cached_deities_sec
 		var global_aff := float(battle.draft.affinity.get(ctx.attack_element_type, 0.0)) if battle != null else 0.0
 		var unit_aff := float(ctx.source.runtime.get_element_affinity(ctx.attack_element_type)) if is_instance_valid(ctx.source) and ctx.source.get(&"runtime") != null else 0.0
 		var off_aff := global_aff + unit_aff
@@ -267,11 +308,16 @@ static func _source_stat(ctx: DamageCtx, key: StringName) -> float:
 
 
 static func _get_active_level() -> Object:
-	var loop := Engine.get_main_loop()
-	if not (loop is SceneTree):
-		return null
-	var sos_node := (loop as SceneTree).root.get_node_or_null(^"SOS")
-	if not is_instance_valid(sos_node) or sos_node.get(&"main") == null:
+	var sos_node := _sos_ref.get_ref() as Node if _sos_ref != null else null
+	if not is_instance_valid(sos_node) or not sos_node.is_inside_tree():
+		var loop := Engine.get_main_loop()
+		if not (loop is SceneTree):
+			return null
+		sos_node = (loop as SceneTree).root.get_node_or_null(^"SOS")
+		if not is_instance_valid(sos_node):
+			return null
+		_sos_ref = weakref(sos_node)
+	if sos_node.get(&"main") == null:
 		return null
 	var lc: Variant = sos_node.get(&"main").get(&"level_controller")
 	if not is_instance_valid(lc):

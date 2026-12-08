@@ -156,7 +156,10 @@ var _flare_quad: QuadMesh
 var _arc_light: OmniLight3D
 
 var _arc_mesh: ArrayMesh
-var _arc_mat: ShaderMaterial
+const RibbonBuffer = preload("res://VFX/lightning_arc/lightning_ribbon_buffer.gd")
+static var use_dynamic_ribbon_buffer := false
+static var _arc_mat: ShaderMaterial
+var _ribbon_buffer: RibbonBuffer
 var _flare_mat: ShaderMaterial
 
 var _has_line: bool = false
@@ -457,11 +460,37 @@ func _process(delta: float) -> void:
 			finished.emit()
 
 
+var _nodes_initialized: bool = false
+static var _active_arc_count: int = 0
+var _counted_active: bool = false
+
+
+func _enter_tree() -> void:
+	if not _counted_active:
+		_counted_active = true
+		_active_arc_count += 1
+
+
+func _exit_tree() -> void:
+	if _counted_active:
+		_counted_active = false
+		_active_arc_count = maxi(0, _active_arc_count - 1)
+	if is_instance_valid(_arc_light) and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+		SystemUtil.vfx_system.release_light_slot(_arc_light)
+
+
 func seek_preview(seconds: float) -> void:
 	age = maxf(seconds, 0.0)
-	_ensure_nodes()
+	if not _nodes_initialized:
+		_ensure_nodes()
+		_nodes_initialized = true
 
-	var tick := int(floor(age * maxf(flicker_fps, 1.0)))
+	var eff_fps := maxf(flicker_fps, 1.0)
+	if _active_arc_count > 12:
+		eff_fps = minf(eff_fps, 10.0)
+	elif _active_arc_count > 4:
+		eff_fps = minf(eff_fps, 15.0)
+	var tick := int(floor(age * eff_fps))
 	if tick != _last_tick or _mesh_dirty:
 		_last_tick = tick
 		_mesh_dirty = false
@@ -494,10 +523,10 @@ func seek_preview(seconds: float) -> void:
 				restrike = 0.35 + 0.65 * absf(sin(fade_t * PI * float(restrike_count)))
 			energy = decay * restrike
 
-	_arc_mat.set_shader_parameter(&"clock", age)
-	_arc_mat.set_shader_parameter(&"leader_progress", leader_progress)
-	_arc_mat.set_shader_parameter(&"intensity", maxf(energy, 0.0))
-	_arc_mat.set_shader_parameter(&"arc_length", _arc_length)
+	_arc_mesh_node.set_instance_shader_parameter(&"clock", age)
+	_arc_mesh_node.set_instance_shader_parameter(&"leader_progress", leader_progress)
+	_arc_mesh_node.set_instance_shader_parameter(&"intensity", maxf(energy, 0.0))
+	_arc_mesh_node.set_instance_shader_parameter(&"arc_length", _arc_length)
 
 	_flare_mat.set_shader_parameter(&"clock", age)
 	_flare_mat.set_shader_parameter(&"intensity", maxf(energy, 0.0))
@@ -580,12 +609,21 @@ func _update_endpoint_decorations(energy: float = 1.0, leader_progress: float = 
 			flare.visible = false
 
 	if is_instance_valid(_arc_light):
-		_arc_light.visible = dynamic_light and energy > 0.02
-		if _arc_light.visible:
+		if dynamic_light and energy > 0.02:
 			_arc_light.position = _start_local.lerp(_end_local, 0.65)
 			_arc_light.omni_range = clampf(_arc_length * 0.75 + 2.5, 4.0, 16.0)
 			_arc_light.light_color = light_color
-			_arc_light.light_energy = light_energy * energy
+			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+				SystemUtil.vfx_system.request_light_slot(_arc_light, light_energy * energy)
+			else:
+				_arc_light.visible = true
+				_arc_light.light_energy = light_energy * energy
+		else:
+			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+				SystemUtil.vfx_system.release_light_slot(_arc_light)
+			else:
+				_arc_light.visible = false
+				_arc_light.light_energy = 0.0
 
 
 func _rebuild_geometry(tick: int) -> void:
@@ -597,7 +635,7 @@ func _rebuild_geometry(tick: int) -> void:
 	_indices.clear()
 
 	if _target_entries.is_empty():
-		_arc_mesh.clear_surfaces()
+		_arc_mesh_node.hide()
 		return
 
 	_rng.seed = hash(seed_offset + tick * 7919)
@@ -611,9 +649,16 @@ func _rebuild_geometry(tick: int) -> void:
 		_emit_multi_target_forks()
 
 	if _verts.is_empty():
-		_arc_mesh.clear_surfaces()
+		_arc_mesh_node.hide()
 		return
 
+	_arc_mesh_node.show()
+	if use_dynamic_ribbon_buffer:
+		if _ribbon_buffer == null:
+			_ribbon_buffer = RibbonBuffer.new()
+			_arc_mesh_node.set_instance_shader_parameter(&"buffered_tangent", true)
+		_ribbon_buffer.update(_arc_mesh, _verts, _normals, _uvs, _uv2s, _colors, _indices)
+		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _verts
@@ -877,19 +922,19 @@ func _append_ribbon(
 
 
 func _sync_material_colors() -> void:
-	if _arc_mat != null:
-		_arc_mat.set_shader_parameter(&"core_color", core_color)
-		_arc_mat.set_shader_parameter(&"glow_color", glow_color)
+	if is_instance_valid(_arc_mesh_node):
+		_arc_mesh_node.set_instance_shader_parameter(&"core_color", core_color)
+		_arc_mesh_node.set_instance_shader_parameter(&"glow_color", glow_color)
 	if _flare_mat != null:
 		_flare_mat.set_shader_parameter(&"core_color", core_color)
 		_flare_mat.set_shader_parameter(&"glow_color", glow_color)
 
 
 func _sync_material_scalars() -> void:
-	if _arc_mat != null:
-		_arc_mat.set_shader_parameter(&"emission_energy", emission_energy)
-		_arc_mat.set_shader_parameter(&"bolt_width", bolt_width)
-		_arc_mat.set_shader_parameter(&"uv_scroll_speed", uv_scroll_speed)
+	if is_instance_valid(_arc_mesh_node):
+		_arc_mesh_node.set_instance_shader_parameter(&"emission_energy", emission_energy)
+		_arc_mesh_node.set_instance_shader_parameter(&"bolt_width", bolt_width)
+		_arc_mesh_node.set_instance_shader_parameter(&"uv_scroll_speed", uv_scroll_speed)
 	if _flare_mat != null:
 		_flare_mat.set_shader_parameter(&"emission_energy", emission_energy)
 

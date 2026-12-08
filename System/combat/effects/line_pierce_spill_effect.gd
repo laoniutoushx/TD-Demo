@@ -47,14 +47,13 @@ class _LinePierceSpillRuntime extends EffectRuntime:
 		if spill_dmg <= 0.0:
 			return
 
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return
 		var half_w := _def.spill_width * 0.5
 		var src_group: int = int(source.get(&"player_group")) if source.get(&"player_group") != null else 0
 		var hits: Array[Dictionary] = []
+		var q_center := pri_pos + Vector3(fwd_2d.x, 0.0, fwd_2d.y) * (_def.spill_length * 0.5)
+		var q_radius := _def.spill_length * 0.5 + half_w + 2.0
 
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(q_center, q_radius, true):
 			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
 				continue
 			if node == primary or not bool(node.call(&"is_alive")):

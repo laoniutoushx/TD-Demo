@@ -35,29 +35,24 @@ static func get_unit_world_aabb(node: Node) -> AABB:
 	var g_pos: Vector3 = node.global_position if "global_position" in node else Vector3.ZERO
 	return AABB(g_pos + Vector3(-1.0, 0.0, -1.0), Vector3(2.0, h, 2.0))
 
-## 3. 计算单位在当前摄像机视野中的 2D 屏幕外包矩形（Rect2）
-static func get_unit_screen_rect(camera: Camera3D, node: Node) -> Rect2:
-	if not is_instance_valid(camera) or not is_instance_valid(node) or not node.is_inside_tree():
-		return Rect2()
-	var aabb := get_unit_world_aabb(node)
+static func _aabb_to_screen_rect(camera: Camera3D, aabb: AABB) -> Rect2:
 	if aabb.size.length_squared() < 0.001:
 		return Rect2()
-	
+	var pos := aabb.position
+	var end := pos + aabb.size
 	var corners := [
-		aabb.position,
-		Vector3(aabb.position.x + aabb.size.x, aabb.position.y, aabb.position.z),
-		Vector3(aabb.position.x, aabb.position.y + aabb.size.y, aabb.position.z),
-		Vector3(aabb.position.x, aabb.position.y, aabb.position.z + aabb.size.z),
-		aabb.position + aabb.size,
-		Vector3(aabb.position.x + aabb.size.x, aabb.position.y + aabb.size.y, aabb.position.z),
-		Vector3(aabb.position.x + aabb.size.x, aabb.position.y, aabb.position.z + aabb.size.z),
-		Vector3(aabb.position.x, aabb.position.y + aabb.size.y, aabb.position.z + aabb.size.z)
+		pos,
+		Vector3(end.x, pos.y, pos.z),
+		Vector3(pos.x, end.y, pos.z),
+		Vector3(pos.x, pos.y, end.z),
+		end,
+		Vector3(end.x, end.y, pos.z),
+		Vector3(end.x, pos.y, end.z),
+		Vector3(pos.x, end.y, end.z),
 	]
-	
 	var all_behind := true
 	var min_screen := Vector2(INF, INF)
 	var max_screen := Vector2(-INF, -INF)
-	
 	for c in corners:
 		if not camera.is_position_behind(c):
 			all_behind = false
@@ -66,17 +61,21 @@ static func get_unit_screen_rect(camera: Camera3D, node: Node) -> Rect2:
 			min_screen.y = minf(min_screen.y, p.y)
 			max_screen.x = maxf(max_screen.x, p.x)
 			max_screen.y = maxf(max_screen.y, p.y)
-			
 	if all_behind or min_screen.x == INF:
 		return Rect2()
-		
-	# 确保具有最小可点选像素面积，避免点选落空
 	var rect := Rect2(min_screen, max_screen - min_screen)
 	if rect.size.x < 12.0:
 		rect = rect.grow_individual(6.0, 0.0, 6.0, 0.0)
 	if rect.size.y < 12.0:
 		rect = rect.grow_individual(0.0, 6.0, 0.0, 6.0)
 	return rect
+
+
+## 3. 计算单位在当前摄像机视野中的 2D 屏幕外包矩形（Rect2）
+static func get_unit_screen_rect(camera: Camera3D, node: Node) -> Rect2:
+	if not is_instance_valid(camera) or not is_instance_valid(node) or not node.is_inside_tree():
+		return Rect2()
+	return _aabb_to_screen_rect(camera, get_unit_world_aabb(node))
 
 ## 4. 枚举光标下所有候选目标（3D AABB 射线命中 + 屏幕空间磁吸容差）
 ## 解决物体/模型重叠时，外框较大的单位遮挡内部或近中心单位/宝箱的问题
@@ -90,14 +89,16 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 	if tree == null: return results
 	var candidates = tree.get_nodes_in_group("selectable_units")
 
-	# 第一阶段：3D 模型包围盒直接求交（按射线命中深度 + 射线到包围盒中心距离加权排序）
+	# 第一阶段：单次遍历筛选可拾取目标与 AABB，并做 3D 射线求交
 	var aabb_hits: Array[Dictionary] = []
-	var seen_ids: Dictionary = {}
+	var sticky_candidates: Array[Dictionary] = []
+	var has_filter := filter.is_valid()
 	for node in candidates:
 		if not is_selectable(node): continue
-		if filter.is_valid() and not filter.call(node): continue
+		if has_filter and not filter.call(node): continue
 
 		var aabb := get_unit_world_aabb(node)
+		var nid: int = node.get_instance_id()
 		var hit_pos = aabb.intersects_ray(ray_origin, ray_dir)
 		if hit_pos != null:
 			var hit_dist: float = ray_origin.distance_to(hit_pos as Vector3)
@@ -109,9 +110,10 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 				"node": node,
 				"score": score,
 				"dist": hit_dist,
-				"id": node.get_instance_id()
+				"id": nid
 			})
-			seen_ids[node.get_instance_id()] = true
+		else:
+			sticky_candidates.append({"node": node, "aabb": aabb, "id": nid})
 
 	if not aabb_hits.is_empty():
 		aabb_hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -124,15 +126,10 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 		for entry in aabb_hits:
 			results.append(entry.node)
 
-	# 第二阶段：屏幕空间磁吸容差（Sticky Click，补充未被 3D 射线直接穿过但处于边缘容差内的目标）
+	# 第二阶段：屏幕空间磁吸容差（复用已缓存 AABB 与筛选结果）
 	var sticky_hits: Array[Dictionary] = []
-	for node in candidates:
-		var nid: int = node.get_instance_id()
-		if seen_ids.has(nid): continue
-		if not is_selectable(node): continue
-		if filter.is_valid() and not filter.call(node): continue
-
-		var s_rect := get_unit_screen_rect(camera, node)
+	for item in sticky_candidates:
+		var s_rect := _aabb_to_screen_rect(camera, item["aabb"] as AABB)
 		if s_rect.size == Vector2.ZERO: continue
 
 		if s_rect.grow(tolerance_px).has_point(screen_pos):
@@ -140,9 +137,9 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 			var dist_sq := center.distance_squared_to(screen_pos)
 			if dist_sq < tolerance_px * tolerance_px or s_rect.has_point(screen_pos):
 				sticky_hits.append({
-					"node": node,
+					"node": item["node"],
 					"dist_sq": dist_sq,
-					"id": nid
+					"id": item["id"]
 				})
 
 	if not sticky_hits.is_empty():

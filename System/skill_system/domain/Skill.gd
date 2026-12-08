@@ -186,6 +186,7 @@ func _ready() -> void:
     # SkillContext 上下文，保存 skill: Skill, target: BaseUnit, source: BaseUnit, position: Vector3 等信息
     skill_context = SkillContext.new(self, null, unit, Vector3.ZERO)
     current_state = SKILL_STATE.Idle
+    set_process_unhandled_input(false)
 
     # cool_down_timer 配置
     cool_down_timer = Timer.new()
@@ -256,54 +257,41 @@ func _on_unit_attack(source: BaseUnit, target: BaseUnit) -> void:
 # 监听所属单位魔法值变化( SkillSystem initialize_skills 方法中监听 )
 func _on_mana_changed(unit: BaseUnit, left_mana: float):
     if unit.get_instance_id() == self.unit.get_instance_id():
-
         if mana_cost > -1:
-            if left_mana < mana_cost:
-                _mana_disabled = true
+            var next_flag := left_mana < mana_cost
+            if next_flag != _mana_disabled:
+                _mana_disabled = next_flag
                 call_deferred("skill_disabled_check")
-            else:
-                _mana_disabled = false
-                call_deferred("skill_disabled_check")
-
 
 
 # 监听所属玩家木材变化( SkillSystem initialize_skills 方法中监听 )
 func _on_wood_changed(source: Object, left_wood: int):
-
-    # 判断是否是建筑技能
     if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, self.effect_type):
         if skill_meta_res.building_res.wood_cost > -1:
-            if left_wood < skill_meta_res.building_res.wood_cost:
-                _wood_disabled = true
+            var next_flag := left_wood < skill_meta_res.building_res.wood_cost
+            if next_flag != _wood_disabled:
+                _wood_disabled = next_flag
                 call_deferred("skill_disabled_check")
-            else:
-                _wood_disabled = false
-                call_deferred("skill_disabled_check")
-
 
 
 # 监听所属玩家金钱变化( SkillSystem initialize_skills 方法中监听 )
 func _on_money_changed(source: Object, left_money: int):
-
-    # 判断是否是建筑技能
     if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, self.effect_type):
-        # print("skill name %s - %s， skill building money cost %s" % [self.code, self.name, skill_meta_res.building_res.money_cost])
         if skill_meta_res.building_res.money_cost > -1:
-            if left_money < skill_meta_res.building_res.money_cost:
-                _money_disabled = true
+            var next_flag := left_money < skill_meta_res.building_res.money_cost
+            if next_flag != _money_disabled:
+                _money_disabled = next_flag
                 call_deferred("skill_disabled_check")
-            else:
-                _money_disabled = false
-                call_deferred("skill_disabled_check")
-
 
 
 func skill_disabled_check() -> void:
-    _is_disabled = _mana_disabled || _health_disabled || _money_disabled || _wood_disabled
-    # print("skill name %s - %s， skill status in [mana %s, health %s, money %s, wood %s]， [ real value mana %s, health %s, money %s, wood %s]" 
-            # % [self.code, self.name, _mana_disabled, _health_disabled, _money_disabled, _wood_disabled, 
-            # unit.mana, null, SOS.main.player_controller.money, SOS.main.player_controller.wood])
+    var next_disabled := _mana_disabled || _health_disabled || _money_disabled || _wood_disabled
+    if next_disabled == _is_disabled:
+        return
+    _is_disabled = next_disabled
     skill_disabled.emit(skill_context, _is_disabled)
+    if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+        SystemUtil.skill_system.notify_auto_skill_state(self)
 
 
 
@@ -525,6 +513,8 @@ func refund_charge() -> void:
     if charges_remaining == charge_capacity:
         cool_down_timer.stop()
     charges_changed.emit()
+    if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+        SystemUtil.skill_system.notify_auto_skill_state(self)
 
 
 func restore_charge() -> void:
@@ -536,6 +526,8 @@ func restore_charge() -> void:
     else:
         cool_down_timer.stop()
     charges_changed.emit()
+    if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+        SystemUtil.skill_system.notify_auto_skill_state(self)
 
 
 func _start_charge_timer() -> void:
@@ -687,6 +679,7 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
     # 旧状态
     current_state = new_state
+    set_process_unhandled_input(aiming)
     if was_indicating and not aiming and ui != null:
         ui.release(self)
 
@@ -806,6 +799,8 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
 
         SKILL_STATE.Cool_Down:
+            if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+                SystemUtil.skill_system.notify_auto_skill_state(self)
             _cooldown_token += 1
             var token := _cooldown_token
 
@@ -836,9 +831,13 @@ func change_state(new_state: SKILL_STATE, keep_building_preview: bool = false) -
 
         SKILL_STATE.Idle:
             CommonUtil.debug_log(["skill [%s] is idle" % code])
+            if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+                SystemUtil.skill_system.notify_auto_skill_state(self)
 
         SKILL_STATE.Disabled:
             CommonUtil.debug_log(["skill [%s] is Disabled" % code])
+            if auto_release and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+                SystemUtil.skill_system.notify_auto_skill_state(self)
 
 func _update_range_indicator(active: bool) -> void:
     if not is_instance_valid(unit):

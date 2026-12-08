@@ -102,11 +102,10 @@ class _ThunderChainRuntime extends EffectRuntime:
 
 		var vfx: Node3D = null
 		if show_arc and is_instance_valid(vfx_sys):
-			vfx = vfx_sys.call(&"create_vfx", vfx_name, VFXSystem.VFX_TYPE.RUNNING)
+			vfx = vfx_sys.call(&"create_vfx", vfx_name, VFXSystem.VFX_TYPE.RUNNING, true)
 			if vfx == null and vfx_name != "laser":
-				vfx = vfx_sys.call(&"create_vfx", "laser", VFXSystem.VFX_TYPE.RUNNING)
+				vfx = vfx_sys.call(&"create_vfx", "laser", VFXSystem.VFX_TYPE.RUNNING, true)
 			if vfx != null:
-				(vfx_sys as Node).add_child(vfx)
 				if not preset_path.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(preset_path):
 					var preset_res = ResourceLoader.load(preset_path)
 					if preset_res != null:

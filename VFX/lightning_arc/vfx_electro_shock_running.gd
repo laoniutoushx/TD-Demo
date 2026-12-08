@@ -50,8 +50,11 @@ func apply_to_unit(target: Node3D, duration: float = 0.4) -> void:
 		ozone_mist.restart()
 		ozone_mist.emitting = true
 	if is_instance_valid(shock_light):
-		shock_light.visible = true
-		shock_light.light_energy = 2.4
+		if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
+			SystemUtil.vfx_system.request_light_slot(shock_light, 2.4)
+		else:
+			shock_light.visible = true
+			shock_light.light_energy = 2.4
 	if _overlay_mat != null:
 		_overlay_mat.set_shader_parameter(&"intensity", 0.95)
 		_overlay_mat.set_shader_parameter(&"skeleton_flash", 1.0)
@@ -100,17 +103,25 @@ func _bind_target_effects(target: Node3D) -> void:
 		_overlay_mat = ShaderMaterial.new()
 		_overlay_mat.shader = OVERLAY_SHADER
 
-	for node in target.find_children("*", "MeshInstance3D", true, false):
-		if not (node is MeshInstance3D):
-			continue
-		var mi := node as MeshInstance3D
-		if not _is_unit_body_mesh(target, mi):
-			continue
-		_saved_overlays.append({
-			"mesh": weakref(mi),
-			"prev": mi.material_overlay,
-		})
-		mi.material_overlay = _overlay_mat
+	var body_meshes: Array = target.call(&"get_body_meshes") if target.has_method(&"get_body_meshes") else []
+	if not body_meshes.is_empty():
+		for mi_v in body_meshes:
+			if is_instance_valid(mi_v) and mi_v is MeshInstance3D:
+				var mi := mi_v as MeshInstance3D
+				_saved_overlays.append({"mesh": weakref(mi), "prev": mi.material_overlay})
+				mi.material_overlay = _overlay_mat
+	else:
+		for node in target.find_children("*", "MeshInstance3D", true, false):
+			if not (node is MeshInstance3D):
+				continue
+			var mi := node as MeshInstance3D
+			if not _is_unit_body_mesh(target, mi):
+				continue
+			_saved_overlays.append({
+				"mesh": weakref(mi),
+				"prev": mi.material_overlay,
+			})
+			mi.material_overlay = _overlay_mat
 
 	# Brief neuromuscular stiffening: almost freeze animation for the shock instant
 	var ap: AnimationPlayer = CommonUtil.get_first_node_by_node_type(target, "AnimationPlayer") as AnimationPlayer
@@ -123,12 +134,19 @@ func _bind_target_effects(target: Node3D) -> void:
 
 	# Pick the first visual Node3D child (model root) for high-frequency convulsion tremor
 	_shake_node_ref = null
-	for child in target.get_children():
-		if child is Node3D and child != self and not (child is CollisionShape3D) and not (child is Area3D):
-			if child.find_children("*", "MeshInstance3D", true, false).size() > 0:
-				_shake_node_ref = weakref(child)
-				_saved_shake_pos = (child as Node3D).position
-				break
+	if target.has_meta(&"_cached_shake_node"):
+		var cached_s: Variant = target.get_meta(&"_cached_shake_node")
+		if is_instance_valid(cached_s) and cached_s is Node3D:
+			_shake_node_ref = weakref(cached_s)
+			_saved_shake_pos = (cached_s as Node3D).position
+	else:
+		for child in target.get_children():
+			if child is Node3D and child != self and not (child is CollisionShape3D) and not (child is Area3D):
+				if child.find_children("*", "MeshInstance3D", true, false).size() > 0:
+					target.set_meta(&"_cached_shake_node", child)
+					_shake_node_ref = weakref(child)
+					_saved_shake_pos = (child as Node3D).position
+					break
 
 
 func _process(delta: float) -> void:

@@ -1,16 +1,17 @@
 shader_type spatial;
 render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled, fog_disabled;
 
-uniform vec4 core_color : source_color = vec4(3.8, 4.8, 6.5, 1.0);
-uniform vec4 glow_color : source_color = vec4(0.25, 0.78, 3.6, 1.0);
-uniform float emission_energy : hint_range(0.5, 12.0) = 3.2;
-uniform float bolt_width : hint_range(0.02, 2.0) = 0.34;
+instance uniform vec4 core_color : source_color = vec4(3.8, 4.8, 6.5, 1.0);
+instance uniform vec4 glow_color : source_color = vec4(0.25, 0.78, 3.6, 1.0);
+instance uniform float emission_energy : hint_range(0.5, 12.0) = 3.2;
+instance uniform float bolt_width : hint_range(0.02, 2.0) = 0.34;
 
-uniform float arc_length : hint_range(0.1, 100.0) = 5.0;
-uniform float uv_scroll_speed : hint_range(-20.0, 20.0) = 6.0;
-uniform float leader_progress : hint_range(0.0, 1.3) = 1.2;
-uniform float intensity : hint_range(0.0, 2.5) = 1.0;
-uniform float clock = 0.0;
+instance uniform float arc_length : hint_range(0.1, 100.0) = 5.0;
+instance uniform float uv_scroll_speed : hint_range(-20.0, 20.0) = 6.0;
+instance uniform float leader_progress : hint_range(0.0, 1.3) = 1.2;
+instance uniform float intensity : hint_range(0.0, 2.5) = 1.0;
+instance uniform float clock = 0.0;
+instance uniform bool buffered_tangent = false;
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -33,7 +34,7 @@ void vertex() {
 	// VERTEX stores centerline point; NORMAL stores local tangent; UV2.x = side (-1/+1), UV2.y = width scale.
 	mat3 model_3x3 = mat3(MODEL_MATRIX);
 	vec3 world_center = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 world_tangent = model_3x3 * NORMAL;
+	vec3 world_tangent = model_3x3 * (buffered_tangent ? CUSTOM0.xyz : NORMAL);
 	float t_len = length(world_tangent);
 	world_tangent = t_len > 1e-5 ? (world_tangent / t_len) : vec3(0.0, 0.0, 1.0);
 

@@ -116,8 +116,56 @@ var _next_id: int = 1
 var _generations: Dictionary = {} # lease_id -> generation
 var _entries: Dictionary = {}     # lease_id -> Dictionary
 var _target_leases: Dictionary = {} # target_id -> Dictionary(lease_id -> true)
+var _target_attr_leases: Dictionary = {} # target_id -> { attribute -> Dictionary(lease_id -> true) }
 var _targets: Dictionary = {}     # target_id -> WeakRef
 var _syncing_four_stats: Dictionary = {}
+var _batch_depth: Dictionary = {} # target_id -> int
+var _batch_dirty_attrs: Dictionary = {} # target_id -> Dictionary(attribute -> true)
+
+static var _affix_caps_cache: Dictionary = {}
+static var _affix_caps_loaded: bool = false
+
+
+static func _get_affix_cap(attribute: StringName) -> float:
+	if not _affix_caps_loaded:
+		_affix_caps_loaded = true
+		var bp := load("res://System/combat/balance_profile.gd")
+		if bp != null:
+			var raw_caps: Variant = bp.call(&"section", "equipment").get("affix_caps", {})
+			if raw_caps is Dictionary:
+				for k in (raw_caps as Dictionary).keys():
+					_affix_caps_cache[StringName(str(k))] = float(raw_caps[k])
+	return float(_affix_caps_cache.get(attribute, INF))
+
+
+func begin_batch(target_id: int) -> void:
+	_batch_depth[target_id] = int(_batch_depth.get(target_id, 0)) + 1
+
+
+func end_batch(target: Object) -> void:
+	if not is_instance_valid(target):
+		return
+	var target_id: int = target.get_instance_id()
+	var depth: int = int(_batch_depth.get(target_id, 0)) - 1
+	if depth > 0:
+		_batch_depth[target_id] = depth
+		return
+	_batch_depth.erase(target_id)
+	if not _batch_dirty_attrs.has(target_id):
+		return
+	var dirty: Dictionary = _batch_dirty_attrs[target_id]
+	_batch_dirty_attrs.erase(target_id)
+	for attr in dirty.keys():
+		recalculate(target, attr)
+
+
+func _request_recalculate(target: Object, target_id: int, attribute: StringName) -> void:
+	if int(_batch_depth.get(target_id, 0)) > 0:
+		if not _batch_dirty_attrs.has(target_id):
+			_batch_dirty_attrs[target_id] = {}
+		_batch_dirty_attrs[target_id][attribute] = true
+		return
+	recalculate(target, attribute)
 
 
 func acquire_modifier(
@@ -153,9 +201,14 @@ func acquire_modifier(
 	if not _target_leases.has(target_id):
 		_target_leases[target_id] = {}
 	_target_leases[target_id][lease_id] = true
+	if not _target_attr_leases.has(target_id):
+		_target_attr_leases[target_id] = {}
+	if not _target_attr_leases[target_id].has(attribute):
+		_target_attr_leases[target_id][attribute] = {}
+	_target_attr_leases[target_id][attribute][lease_id] = true
 	_targets[target_id] = weakref(target)
 
-	recalculate(target, attribute)
+	_request_recalculate(target, target_id, attribute)
 	return lease
 
 
@@ -177,40 +230,64 @@ func release(lease: CombatTypes.Lease) -> void:
 		_target_leases[target_id].erase(lease.id)
 		if _target_leases[target_id].is_empty():
 			_target_leases.erase(target_id)
+	if _target_attr_leases.has(target_id) and _target_attr_leases[target_id].has(attribute):
+		_target_attr_leases[target_id][attribute].erase(lease.id)
+		if _target_attr_leases[target_id][attribute].is_empty():
+			_target_attr_leases[target_id].erase(attribute)
+			if _target_attr_leases[target_id].is_empty():
+				_target_attr_leases.erase(target_id)
 	lease.invalidate()
 
 	var target: Object = _get_target(target_id)
 	if is_instance_valid(target):
-		recalculate(target, attribute)
+		_request_recalculate(target, target_id, attribute)
 	else:
 		_targets.erase(target_id)
+		_batch_depth.erase(target_id)
+		_batch_dirty_attrs.erase(target_id)
 
 
 func clear_target(target_id: int) -> void:
+	_batch_depth.erase(target_id)
+	_batch_dirty_attrs.erase(target_id)
 	if not _target_leases.has(target_id):
+		_target_attr_leases.erase(target_id)
 		_targets.erase(target_id)
 		return
 	var lease_ids: Array = _target_leases[target_id].keys()
 	for lid in lease_ids:
 		_entries.erase(lid)
 	_target_leases.erase(target_id)
+	var affected_attrs: Array = _target_attr_leases[target_id].keys() if _target_attr_leases.has(target_id) else []
+	_target_attr_leases.erase(target_id)
 	var target: Object = _get_target(target_id)
 	if is_instance_valid(target):
-		recalculate_all(target)
+		var skip_recalc := (target is Node and (target as Node).is_queued_for_deletion()) or (target.has_method(&"is_alive") and not bool(target.call(&"is_alive")))
+		if not skip_recalc:
+			for attr in affected_attrs:
+				recalculate(target, attr)
 	_targets.erase(target_id)
 
 
 func clear_all() -> void:
-	var targets_to_recalc: Array[Object] = []
+	var targets_to_recalc: Array = []
 	for tid in _target_leases.keys():
 		var t: Object = _get_target(int(tid))
 		if is_instance_valid(t):
-			targets_to_recalc.append(t)
+			var attrs: Array = _target_attr_leases[tid].keys() if _target_attr_leases.has(tid) else []
+			targets_to_recalc.append([t, attrs])
 	_entries.clear()
 	_target_leases.clear()
+	_target_attr_leases.clear()
 	_targets.clear()
-	for t in targets_to_recalc:
-		recalculate_all(t)
+	_batch_depth.clear()
+	_batch_dirty_attrs.clear()
+	for item in targets_to_recalc:
+		var t: Object = item[0]
+		if not is_instance_valid(t) or (t is Node and (t as Node).is_queued_for_deletion()):
+			continue
+		for attr in item[1]:
+			recalculate(t, attr)
 
 
 func recalculate_all(target: Object) -> void:
@@ -232,7 +309,7 @@ func _compute_attribute_layers(target: Object, attribute: StringName) -> Diction
 	var bonus_flat: float = 0.0
 	var bonus_percent: float = 0.0
 	var bonus_mult: float = 1.0
-	var item_cap := float(preload("res://System/combat/balance_profile.gd").section("equipment").get("affix_caps", {}).get(String(attribute), INF))
+	var item_cap := _get_affix_cap(attribute)
 	var item_flat := 0.0
 	var item_percent := 0.0
 	for mod in active_mods:
@@ -416,13 +493,14 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 
 func _collect_active_modifiers(target_id: int, attribute: StringName) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	if not _target_leases.has(target_id):
+	var by_attr: Variant = _target_attr_leases.get(target_id)
+	if by_attr == null or not (by_attr as Dictionary).has(attribute):
 		return result
 
 	var strongest_groups: Dictionary = {} # group_id -> Dictionary(mod)
-	for lid in _target_leases[target_id].keys():
+	for lid in (by_attr as Dictionary)[attribute].keys():
 		var entry: Dictionary = _entries.get(lid, {})
-		if entry.is_empty() or entry["attribute"] != attribute:
+		if entry.is_empty():
 			continue
 		if int(entry["stacking"]) == CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE and entry["group_id"] != &"":
 			var gid: StringName = entry["group_id"]
@@ -446,13 +524,11 @@ func _is_stronger(candidate: Dictionary, current: Dictionary) -> bool:
 
 
 func _has_active_attribute_modifier(target_id: int, attribute: StringName) -> bool:
-	if not _target_leases.has(target_id):
+	var by_attr: Variant = _target_attr_leases.get(target_id)
+	if by_attr == null:
 		return false
-	for lid in _target_leases[target_id].keys():
-		var entry: Dictionary = _entries.get(lid, {})
-		if not entry.is_empty() and entry["attribute"] == attribute:
-			return true
-	return false
+	var attr_leases: Variant = (by_attr as Dictionary).get(attribute)
+	return attr_leases != null and not (attr_leases as Dictionary).is_empty()
 
 
 func _ensure_base_seeded(target: Object, target_id: int, attribute: StringName) -> void:

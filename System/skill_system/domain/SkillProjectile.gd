@@ -10,12 +10,51 @@ var _elapsed := 0.0
 var _visual: Node3D
 var _session_id := 0
 
+static var _free_pool: Array = []
+const MAX_POOL_SIZE := 48
+
+
+static func clear_pool() -> void:
+	for p in _free_pool:
+		if is_instance_valid(p) and not (p as Node).is_queued_for_deletion():
+			(p as Node).queue_free()
+	_free_pool.clear()
+
+
+static func acquire_or_new() -> Node3D:
+	var script_res: Script = load("res://System/skill_system/domain/SkillProjectile.gd")
+	while not _free_pool.is_empty():
+		var cand: Variant = _free_pool.pop_back()
+		if is_instance_valid(cand) and cand is Node3D and not (cand as Node3D).is_queued_for_deletion():
+			return cand as Node3D
+	return script_res.new() as Node3D
+
+
+func _release_to_pool() -> void:
+	_cleanup_visual()
+	for conn in hit.get_connections():
+		hit.disconnect(conn["callable"])
+	source = null
+	target = null
+	_elapsed = 0.0
+	set_physics_process(false)
+	visible = false
+	if get_parent() != null:
+		get_parent().remove_child(self)
+	if _free_pool.size() < MAX_POOL_SIZE:
+		_free_pool.append(self)
+	else:
+		queue_free()
+
 
 func configure(origin, destination, visual: Node3D, velocity: float) -> void:
 	source = origin
 	target = destination
 	speed = velocity
 	_visual = visual
+	_elapsed = 0.0
+	visible = true
+	set_physics_process(true)
 	_session_id = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) else 0
 	if is_instance_valid(visual):
 		add_child(visual)
@@ -41,16 +80,13 @@ func _cleanup_visual() -> void:
 func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	if not _session_valid() or not is_instance_valid(source) or not is_instance_valid(target) or not target.is_alive() or speed <= 0.0 or _elapsed >= max_lifetime:
-		_cleanup_visual()
-		queue_free()
+		_release_to_pool()
 		return
 	var destination = target.global_position + Vector3.UP * target._height * 0.5
 	var distance = global_position.distance_to(destination)
 	if distance <= maxf(1.0, speed * delta):
 		hit.emit(target)
-		_cleanup_visual()
-		queue_free()
-		set_physics_process(false)
+		_release_to_pool()
 		return
 	global_position = global_position.move_toward(destination, speed * delta)
 	if not global_position.is_equal_approx(destination):

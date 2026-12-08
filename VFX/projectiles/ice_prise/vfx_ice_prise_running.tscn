@@ -216,6 +216,8 @@ process_material = SubResource("ParticleProcessMaterial_trail")
 draw_pass_1 = SubResource("RibbonTrailMesh_ice")
 
 [node name="OuterMistTrail" type="GPUParticles3D" parent="IceSpikeCore2"]
+visibility_range_end = 30.0
+visibility_range_end_margin = 4.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
 amount = 1
 lifetime = 30.0

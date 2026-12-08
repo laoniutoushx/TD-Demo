@@ -124,12 +124,11 @@ func seek_preview(t: float) -> void:
 	# 4. Dynamic OmniLight3D Pulse
 	if is_instance_valid(_flash_light):
 		if not dynamic_light:
-			_flash_light.visible = false
+			VFXSystem.update_effect_light(_flash_light, 0.0)
 		else:
 			var light_env := smoothstep(0.0, 0.07, u) * pow(1.0 - smoothstep(0.07, 0.85, u), 1.6)
-			_flash_light.visible = light_env > 0.005
 			_flash_light.light_color = primary_color
-			_flash_light.light_energy = 4.2 * light_env * intensity
+			VFXSystem.update_effect_light(_flash_light, 4.2 * light_env * intensity)
 			_flash_light.omni_range = maxf(6.5, footprint_radius * 4.5)
 
 

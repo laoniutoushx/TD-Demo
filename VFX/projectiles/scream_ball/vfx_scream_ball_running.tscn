@@ -187,6 +187,8 @@ draw_pass_1 = SubResource("RibbonTrailMesh_scream")
 
 [node name="RibbonTrailViolet" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.14, 0.08, 0)
+visibility_range_end = 30.0
+visibility_range_end_margin = 4.0
 amount = 1
 lifetime = 30.0
 local_coords = false

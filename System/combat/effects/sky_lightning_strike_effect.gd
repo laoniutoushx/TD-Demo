@@ -45,13 +45,11 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			if is_instance_valid(t) and t.is_alive():
 				targets.append(t)
 		else:
-			var loop := Engine.get_main_loop()
-			if loop is SceneTree:
-				for node in (loop as SceneTree).get_nodes_in_group("enemy"):
-					if is_instance_valid(node) and node is BaseUnit:
-						var enemy := node as BaseUnit
-						if enemy.is_alive() and enemy.player_group != source.player_group:
-							targets.append(enemy)
+			for node in SkillSystem.query_enemies_or_all(source.global_position, INF, true):
+				if is_instance_valid(node) and node is BaseUnit:
+					var enemy := node as BaseUnit
+					if enemy.is_alive() and enemy.player_group != source.player_group:
+						targets.append(enemy)
 
 		if targets.is_empty():
 			return
@@ -72,10 +70,9 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			var ground_pos: Vector3 = target.global_position
 			var sky_pos: Vector3 = ground_pos + Vector3(randf_range(-0.4, 0.4), _def.sky_height, randf_range(-0.4, 0.4))
 
-			if is_instance_valid(vfx_sys):
-				var bolt: Node3D = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING) as Node3D
+			if is_instance_valid(vfx_sys) and (not vfx_sys.has_method(&"admit_repeated_cue") or bool(vfx_sys.call(&"admit_repeated_cue", &"sky_lightning", 12))):
+				var bolt: Node3D = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 				if is_instance_valid(bolt):
-					(vfx_sys as Node).add_child(bolt)
 					bolt.global_position = ground_pos
 					if bolt.has_method(&"configure"):
 						bolt.call(&"configure", _def.sky_height, _def.bolt_width, _def.bolt_jitter, _def.strike_mode == StrikeMode.ALL_ENEMIES)

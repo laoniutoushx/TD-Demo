@@ -327,7 +327,7 @@ func set_strike_time(t: float) -> void:
 
 		if is_instance_valid(impact_light):
 			impact_light.position = Vector3(0.0, _target_height + 0.8, 0.0)
-			impact_light.light_energy = 6.2 * pow(maxf(0.0, 1.0 - it), 1.7)
+			VFXSystem.update_effect_light(impact_light, 6.2 * pow(maxf(0.0, 1.0 - it), 1.7))
 	else:
 		if is_instance_valid(impact_flash): impact_flash.visible = false
 		if is_instance_valid(impact_ring): impact_ring.visible = false
@@ -335,9 +335,9 @@ func set_strike_time(t: float) -> void:
 		if is_instance_valid(impact_light):
 			if t >= 0.0 and t < imp_start:
 				impact_light.position = Vector3(0.0, _target_height + 0.8, 0.0)
-				impact_light.light_energy = lerpf(1.2, 2.6, clampf(t / imp_start, 0.0, 1.0))
+				VFXSystem.update_effect_light(impact_light, lerpf(1.2, 2.6, clampf(t / imp_start, 0.0, 1.0)))
 			else:
-				impact_light.light_energy = 0.0
+				VFXSystem.update_effect_light(impact_light, 0.0)
 
 
 func seek_preview(t: float) -> void:
@@ -364,7 +364,7 @@ func stop_and_fade() -> void:
 		if is_instance_valid(m):
 			m.visible = false
 	if is_instance_valid(impact_light):
-		impact_light.light_energy = 0.0
+		VFXSystem.update_effect_light(impact_light, 0.0)
 
 
 func _exit_tree() -> void:

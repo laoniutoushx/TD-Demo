@@ -3,9 +3,10 @@ extends Node3D
 
 @export var floating_text_scene: PackedScene
 @export var pool_size := 10
-@export var max_pool_size := 64
+@export var max_pool_size := 32
 var available_texts: Array[Node3D] = []
 
+const MAX_NEW_DAMAGE_TEXTS_PER_TICK := 8
 const NORMAL_MERGE_WINDOW_MS := 380
 const CRIT_MERGE_WINDOW_MS := 220
 const MAX_BUCKET_LIFETIME_MS := 1150
@@ -19,12 +20,29 @@ const FAN_OFFSETS: Array[Vector3] = [
 
 var _active_buckets: Dictionary = {} # bucket_key -> { "node": Node3D, "created_ms": int, "last_ms": int }
 var _target_fan_slots: Dictionary = {} # target_id -> int
+var _active_instances: Array[Node3D] = []
+var _spawn_budget_phys_frame: int = -1
+var _spawn_budget_proc_frame: int = -1
+var _spawn_budget_used: int = 0
 
 
 func _ready() -> void:
 	SystemUtil.floating_text_system = self
+	set_process(false)
 	for i in mini(pool_size, max_pool_size):
 		available_texts.append(_create_instance())
+
+
+func _process(delta: float) -> void:
+	if _active_instances.is_empty():
+		set_process(false)
+		return
+	for i in range(_active_instances.size() - 1, -1, -1):
+		var inst := _active_instances[i]
+		if not is_instance_valid(inst) or not inst.step_analytic(delta):
+			_active_instances.remove_at(i)
+	if _active_instances.is_empty():
+		set_process(false)
 
 
 func _create_instance() -> Node3D:
@@ -38,6 +56,9 @@ func spawn(position: Vector3, text: String, color: Color = Color.WHITE, damage_t
 	var instance: Node3D = available_texts.pop_back() if not available_texts.is_empty() else _create_instance()
 	instance.global_position = position + Vector3(0, 1.5, 0)
 	instance.setup(text, color, damage_type)
+	if not _active_instances.has(instance):
+		_active_instances.append(instance)
+	set_process(true)
 
 
 func spawn_damage(
@@ -69,6 +90,16 @@ func spawn_damage(
 
 	if available_texts.is_empty() and get_child_count() >= max_pool_size:
 		return null
+	var cur_phys := Engine.get_physics_frames()
+	var cur_proc := Engine.get_process_frames()
+	if cur_phys != _spawn_budget_phys_frame or cur_proc != _spawn_budget_proc_frame:
+		_spawn_budget_phys_frame = cur_phys
+		_spawn_budget_proc_frame = cur_proc
+		_spawn_budget_used = 0
+	if not is_crit_ch:
+		if _spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK:
+			return null
+		_spawn_budget_used += 1
 	var slot_idx: int = int(_target_fan_slots.get(target_id, 0))
 	_target_fan_slots[target_id] = (slot_idx + 1) % FAN_OFFSETS.size()
 	var fan_off: Vector3 = FAN_OFFSETS[slot_idx]
@@ -76,6 +107,9 @@ func spawn_damage(
 	var instance: Node3D = available_texts.pop_back() if not available_texts.is_empty() else _create_instance()
 	instance.global_position = position + Vector3(0.0, 1.5, 0.0)
 	instance.setup_damage_bucket(bkey, channel, amount, damage_type, damage_category, fan_off)
+	if not _active_instances.has(instance):
+		_active_instances.append(instance)
+	set_process(true)
 	if target_id != 0:
 		_active_buckets[bkey] = {
 			"node": instance,
@@ -113,6 +147,11 @@ func _recycle_instance(instance: Node3D) -> void:
 func reset_session() -> void:
 	_active_buckets.clear()
 	_target_fan_slots.clear()
+	_active_instances.clear()
+	_spawn_budget_phys_frame = -1
+	_spawn_budget_proc_frame = -1
+	_spawn_budget_used = 0
+	set_process(false)
 	available_texts.clear()
 	for instance in get_children():
 		instance.reset_for_pool()

@@ -33,7 +33,9 @@ func stop_and_fade() -> void:
 		if is_instance_valid(p):
 			p.emitting = false
 	if is_inside_tree():
+		var vfx_system := SystemUtil.vfx_system
+		var generation := vfx_system.vfx_generation(self) if is_instance_valid(vfx_system) else -1
 		var timer := get_tree().create_timer(2.4)
 		await timer.timeout
-		if is_inside_tree():
+		if is_inside_tree() and (generation < 0 or (is_instance_valid(vfx_system) and vfx_system.vfx_generation(self) == generation)):
 			queue_free()

@@ -18,6 +18,7 @@ var age: float = 0.0
 var _active: bool = true
 var _is_crescent_scene: bool = false
 var _pending_audio: bool = false
+var hit_callback: Callable = Callable()
 
 static var _shared_crescent_mesh: ArrayMesh = null
 
@@ -99,6 +100,11 @@ static func _get_shared_crescent_mesh() -> ArrayMesh:
 
 
 func _ready() -> void:
+	if is_instance_valid(_hit_area):
+		_hit_area.monitoring = false
+		_hit_area.monitorable = false
+	if is_instance_valid(_hit_shape):
+		_hit_shape.disabled = true
 	_is_crescent_scene = is_instance_valid(_crescent_primary)
 	if _is_crescent_scene:
 		var mesh := _get_shared_crescent_mesh()
@@ -205,17 +211,26 @@ func seek_preview(t: float) -> void:
 		var box := _hit_shape.shape as BoxShape3D
 		if box != null:
 			box.size = Vector3(lead_state.half_w * 1.85, 4.0, 3.8)
+	if _active and hit_callback.is_valid() and is_inside_tree() and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.skill_system):
+		var world_front := to_global(Vector3(0.0, 1.4, float(lead_state.z)))
+		var query_r: float = float(lead_state.half_w) + 2.5
+		var half_x: float = float(lead_state.half_w) * 0.925
+		var lead_z: float = float(lead_state.z)
+		for cand in SystemUtil.skill_system.query_combat_units(&"enemy", world_front, query_r, true):
+			if is_instance_valid(cand):
+				var lp := to_local(cand.get(&"global_position") as Vector3)
+				if absf(lp.x) <= half_x and absf(lp.z - lead_z) <= 1.9:
+					hit_callback.call(cand)
 
 	# Dynamic transient point light tracking leading sonic rupture
 	if is_instance_valid(_flash_light):
 		if not dynamic_light:
-			_flash_light.visible = false
+			VFXSystem.update_effect_light(_flash_light, 0.0)
 		else:
 			var light_env := smoothstep(0.0, 0.05, u) * pow(1.0 - smoothstep(0.05, 0.72, u), 1.4)
-			_flash_light.visible = light_env > 0.005
 			_flash_light.position = Vector3(0.0, 2.0, minf(lead_state.z, 12.0))
 			_flash_light.light_color = primary_color.lerp(crest_color, 0.35)
-			_flash_light.light_energy = 5.5 * light_env * intensity
+			VFXSystem.update_effect_light(_flash_light, 5.5 * light_env * intensity)
 			_flash_light.omni_range = maxf(8.0, lead_state.half_w * 2.2)
 
 
@@ -271,6 +286,7 @@ func _process(delta: float) -> void:
 	seek_preview(age + delta)
 	if age >= duration:
 		_active = false
+		hit_callback = Callable()
 		set_process(false)
 		if is_instance_valid(SystemUtil.vfx_system) and has_meta(&"vfx_key"):
 			SystemUtil.vfx_system.recycle_vfx(self)

@@ -398,6 +398,7 @@ func release(skill_context: SkillContext) -> void:
 	var source_unit = skill_context.source
 	if not is_instance_valid(skill) or not is_instance_valid(source_unit):
 		return
+	preload("res://System/combat/combat_pressure_metrics.gd").count("skill_releases")
 	var generation = SOS.main.level_controller.session_id
 	if not skill_context.is_multicast_echo and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.BUILDING, skill.effect_type) and not CommonUtil.is_flag_set(SkillMetaResource.SKILL_RELEASE_TYPE.PASSIVE, skill.release_type):
 		var lvl := SOS.main.level_controller._cur_scene as Level
@@ -421,23 +422,48 @@ func _session_valid(generation: int, source) -> bool:
 # auto release
 const QUERY_CELL_SIZE := 8.0
 const AUTO_QUERY_INTERVAL := 6
+const MAX_AUTO_RELEASES_PER_STEP := 24
+const SpatialUnitIndexScript = preload("res://System/unit_system/spatial_unit_index.gd")
 
+var spatial_index: SpatialUnitIndexScript = SpatialUnitIndexScript.new()
 var _query_frame := -1
 var _query_grids: Dictionary = {}
 var auto_release_skill_command_container: Dictionary = {}
 var _auto_skill_tick := 0
 var _auto_skill_seq := 0
 var _auto_skill_order: Dictionary = {}
-var _auto_skill_ids: Array[int] = []
+var _ready_auto_skills: Dictionary = {}
+var _auto_skill_scratch: Array[int] = []
+var _auto_phase_offsets: Array[int] = [0, 0, 0, 0, 0, 0]
+var _auto_release_frame := -1
+var _auto_releases_in_frame := 0
+var auto_release_step_limit := MAX_AUTO_RELEASES_PER_STEP
 
 
 func _query_cell(point: Vector3) -> Vector2i:
 	return Vector2i(floori(point.x / QUERY_CELL_SIZE), floori(point.z / QUERY_CELL_SIZE))
 
 
+static func query_enemies_or_all(center: Vector3, radius: float = INF, planar: bool = true) -> Array:
+	var loop := Engine.get_main_loop()
+	if not (loop is SceneTree):
+		return []
+	var su := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
+	var ss: Object = su.get(&"skill_system") if is_instance_valid(su) else null
+	if is_instance_valid(ss):
+		var si: Variant = ss.get(&"spatial_index")
+		if si != null and si.has_method(&"has_group") and si.call(&"has_group", &"enemy"):
+			if is_finite(radius):
+				return si.call(&"query_radius", &"enemy", center, radius, planar)
+			return si.call(&"get_all_units", &"enemy")
+	return (loop as SceneTree).get_nodes_in_group(&"enemy")
+
+
 func query_combat_units(group: StringName, center: Vector3, radius: float, planar := false) -> Array:
 	if radius < 0.0:
 		return []
+	if group == &"enemy" or group == &"ally" or spatial_index.has_group(group):
+		return spatial_index.query_radius(group, center, radius, planar)
 	var frame := Engine.get_physics_frames()
 	if frame != _query_frame:
 		_query_frame = frame
@@ -515,7 +541,19 @@ func unregister_unit_auto_release(unit: BaseUnit) -> void:
 		var sid := sk.get_instance_id()
 		auto_release_skill_command_container.erase(sid)
 		_auto_skill_order.erase(sid)
-		_auto_skill_ids.erase(sid)
+		_ready_auto_skills.erase(sid)
+
+
+func notify_auto_skill_state(skill: Skill) -> void:
+	if not is_instance_valid(skill):
+		return
+	var id := skill.get_instance_id()
+	if not auto_release_skill_command_container.has(id):
+		return
+	if skill.auto_release and skill.current_state == Skill.SKILL_STATE.Idle and not skill._is_disabled and (skill.charge_capacity == 0 or skill.charges_remaining > 0):
+		_ready_auto_skills[id] = true
+	else:
+		_ready_auto_skills.erase(id)
 
 
 func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
@@ -531,46 +569,77 @@ func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
 		if not _auto_skill_order.has(id):
 			_auto_skill_seq += 1
 			_auto_skill_order[id] = _auto_skill_seq
-			_auto_skill_ids.append(id)
-		skill_release_right_now(context)
+		notify_auto_skill_state(skill)
+		_try_automatic_release(context)
 	else:
 		auto_release_skill_command_container.erase(id)
 		_auto_skill_order.erase(id)
-		_auto_skill_ids.erase(id)
+		_ready_auto_skills.erase(id)
 
 
 func _advance_automatic_skills() -> void:
-	if auto_release_skill_command_container.is_empty() or not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active:
+	if _ready_auto_skills.is_empty() or not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active:
 		return
-	if get_tree().get_nodes_in_group(&"enemy").is_empty():
+	if spatial_index.has_group(&"enemy"):
+		if spatial_index.is_empty(&"enemy"):
+			return
+	elif get_tree().get_nodes_in_group(&"enemy").is_empty():
 		return
 	_auto_skill_tick += 1
 	var phase := _auto_skill_tick % AUTO_QUERY_INTERVAL
-	for id in _auto_skill_ids.duplicate():
+	_auto_skill_scratch.clear()
+	for id in _ready_auto_skills:
+		if int(_auto_skill_order.get(id, 0)) % AUTO_QUERY_INTERVAL == phase:
+			_auto_skill_scratch.append(id)
+	var count := _auto_skill_scratch.size()
+	if count == 0:
+		_auto_phase_offsets[phase] = 0
+		return
+	var offset := _auto_phase_offsets[phase] % count
+	for step in count:
+		var index := (offset + step) % count
+		var id := _auto_skill_scratch[index]
 		if not auto_release_skill_command_container.has(id):
-			_auto_skill_ids.erase(id)
+			_ready_auto_skills.erase(id)
 			_auto_skill_order.erase(id)
-			continue
-		if int(_auto_skill_order.get(id, 0)) % AUTO_QUERY_INTERVAL != phase:
 			continue
 		var skill: Skill = auto_release_skill_command_container[id].get_ref()
 		if not is_instance_valid(skill) or not skill.auto_release:
+			_ready_auto_skills.erase(id)
 			auto_release_skill_command_container.erase(id)
 			_auto_skill_order.erase(id)
-			_auto_skill_ids.erase(id)
 			continue
-		skill_release_right_now(skill.skill_context)
+		if skill.current_state != Skill.SKILL_STATE.Idle or skill._is_disabled or (skill.charge_capacity > 0 and skill.charges_remaining == 0):
+			_ready_auto_skills.erase(id)
+			continue
+		if not _try_automatic_release(skill.skill_context):
+			_auto_phase_offsets[phase] = index
+			return
+	_auto_phase_offsets[phase] = 0
 
 
-func skill_release_right_now(context: SkillContext) -> void:
+func _try_automatic_release(context: SkillContext) -> bool:
+	var frame := Engine.get_physics_frames()
+	if _auto_release_frame != frame:
+		_auto_release_frame = frame
+		_auto_releases_in_frame = 0
+	if _auto_releases_in_frame >= auto_release_step_limit:
+		return false
+	_auto_releases_in_frame += 1
+	if not skill_release_right_now(context):
+		_auto_releases_in_frame -= 1
+	return true
+
+
+func skill_release_right_now(context: SkillContext) -> bool:
 	var skill := context.skill
 	var source := context.source
 	if not is_instance_valid(skill) or not is_instance_valid(source) or not source.is_alive() or not source.is_inside_tree() or not SOS.main.level_controller.battle_active:
-		return
+		return false
 	if skill.current_state != Skill.SKILL_STATE.Idle or skill._is_disabled:
-		return
+		return false
 	if skill.charge_capacity > 0 and skill.charges_remaining == 0:
-		return
+		return false
 	var target: BaseUnit
 	var enemy := CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)
 	var friend := CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.FRIEND, skill.target_type)
@@ -584,11 +653,26 @@ func skill_release_right_now(context: SkillContext) -> void:
 				target = candidate
 				break
 	elif CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.SELF, skill.target_type) or CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.NO_TARGET, skill.target_type):
+		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.DAMAGE, skill.effect_type):
+			var check_r: float = skill.damage_range if skill.damage_range > 0.0 else (skill.range if skill.range > 0.0 else INF)
+			var q_rad: float = check_r if check_r < 500.0 else INF
+			var has_enemy := false
+			if is_finite(q_rad) and spatial_index.has_group(&"enemy"):
+				has_enemy = spatial_index.has_any_in_radius(&"enemy", source.global_position, q_rad, true, source.player_group)
+			else:
+				for cand in query_enemies_or_all(source.global_position, q_rad, true):
+					if is_instance_valid(cand) and cand is BaseUnit and cand.is_alive() and cand.player_group != source.player_group:
+						has_enemy = true
+						break
+			if not has_enemy:
+				return false
 		target = source
 	if is_instance_valid(target):
 		context.target = target
 		context.target_position = target.global_position
 		skill.change_state(Skill.SKILL_STATE.Release)
+		return true
+	return false
 
 
 func _release_declarative(skill_context: SkillContext, def: AbilityDefinition, session_id: int) -> void:
@@ -711,12 +795,19 @@ func release_ability(
 
 func reset_session() -> void:
 	auto_release_skill_command_container.clear()
+	_ready_auto_skills.clear()
 	_auto_skill_order.clear()
-	_auto_skill_ids.clear()
+	_auto_phase_offsets.fill(0)
+	_auto_release_frame = -1
+	_auto_releases_in_frame = 0
 	_auto_skill_tick = 0
 	_auto_skill_seq = 0
+	spatial_index.clear()
 	_query_grids.clear()
 	_query_frame = -1
 	combat_ticker.cancel_all(&"session_reset")
+	var sp_cls := load("res://System/skill_system/domain/SkillProjectile.gd")
+	if sp_cls != null:
+		sp_cls.call(&"clear_pool")
 	_compiled_abilities.clear()
 	AreaEffectEmitter.clear_pool()

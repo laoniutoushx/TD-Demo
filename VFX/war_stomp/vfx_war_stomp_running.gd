@@ -94,7 +94,7 @@ func set_stage_state(elapsed: float) -> void:
 			_ground_mat.set_shader_parameter(&"crack_cool", 0.0)
 			_ground_mat.set_shader_parameter(&"opacity", clampf(t * 1.8, 0.25, 0.92))
 		if is_instance_valid(stomp_light):
-			stomp_light.light_energy = lerpf(0.8, 2.8, t)
+			VFXSystem.update_effect_light(stomp_light, lerpf(0.8, 2.8, t))
 		return
 
 	if not _stomped:
@@ -118,7 +118,7 @@ func set_stage_state(elapsed: float) -> void:
 			_ground_mat.set_shader_parameter(&"crack_cool", clampf((elapsed - s2) / (s3 - s2) * 0.25, 0.0, 0.25))
 			_ground_mat.set_shader_parameter(&"opacity", 0.96)
 		if is_instance_valid(stomp_light):
-			stomp_light.light_energy = lerpf(8.5, 3.2, t)
+			VFXSystem.update_effect_light(stomp_light, lerpf(8.5, 3.2, t))
 	else:
 		# Stage 4 (1.00 - 1.60s): Aftershock fades, cracks cool and vanish
 		var t := clampf((elapsed - s3) / maxf(0.1, total - s3), 0.0, 1.0)
@@ -128,7 +128,7 @@ func set_stage_state(elapsed: float) -> void:
 			_ground_mat.set_shader_parameter(&"crack_cool", lerpf(0.25, 1.0, t))
 			_ground_mat.set_shader_parameter(&"opacity", clampf(0.90 * (1.0 - t), 0.0, 1.0))
 		if is_instance_valid(stomp_light):
-			stomp_light.light_energy = lerpf(2.8, 0.0, t)
+			VFXSystem.update_effect_light(stomp_light, lerpf(2.8, 0.0, t))
 
 
 func seek_preview(elapsed: float) -> void:
@@ -152,4 +152,4 @@ func stop_and_fade() -> void:
 	if is_instance_valid(ground_mesh):
 		ground_mesh.visible = false
 	if is_instance_valid(stomp_light):
-		stomp_light.light_energy = 0.0
+		VFXSystem.update_effect_light(stomp_light, 0.0)

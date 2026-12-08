@@ -65,13 +65,10 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 		elif source is Node3D:
 			center = (source as Node3D).global_position
 
-		var loop := Engine.get_main_loop()
-		if not (loop is SceneTree):
-			return
 		var r_sq := _def.search_radius * _def.search_radius
 		var src_group: int = int(source.get(&"player_group")) if source.get(&"player_group") != null else 0
 		var candidates: Array = []
-		for node in (loop as SceneTree).get_nodes_in_group("enemy"):
+		for node in SkillSystem.query_enemies_or_all(center, _def.search_radius, true):
 			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
 				continue
 			if _def.exclude_primary_target and node == primary:
