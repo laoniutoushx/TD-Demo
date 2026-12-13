@@ -8,7 +8,8 @@ const Balance = preload("res://System/combat/balance_profile.gd")
 const TerrainSampler = preload("res://render_v10/terrain.gd")
 const ItemMergeServiceScript = preload("res://System/item_system/item_merge_service.gd")
 
-var _chest: PackedScene = preload("res://System/item_system/resources/treasure_chest.tscn")
+# Own the packed scene for this system lifetime. Its script also uses CommonUtil.
+var _chest: PackedScene = load("res://System/item_system/resources/treasure_chest.tscn")
 var dust_balance: int = 0
 var backpack_items: Array[ItemResource] = []
 var pity_misses: int = 0
@@ -62,6 +63,9 @@ func eject_chests_from_footprint(center: Vector3, clearance_radius: float = 2.8,
 			idx += 1
 
 
+var _indexed_loot := "--indexed-loot" in OS.get_cmdline_user_args()
+
+
 ## 掉落装备时若落在已有防御塔占地内部，自动偏移到建筑外缘避免模型掩埋
 func resolve_drop_position(origin: Vector3, tree: SceneTree = null) -> Vector3:
 	var active_tree := tree if tree != null else get_tree()
@@ -69,10 +73,15 @@ func resolve_drop_position(origin: Vector3, tree: SceneTree = null) -> Vector3:
 		return origin
 	var resolved := origin
 	var idx := 0
-	for node in active_tree.get_nodes_in_group("selectable_units"):
+	# SceneTree keeps the same relative tree order for both groups. Mirror
+	# images can leave selectable_units after ready, so membership stays live.
+	var group := &"drop_blocking_turrets" if _indexed_loot else &"selectable_units"
+	for node in active_tree.get_nodes_in_group(group):
 		if not is_instance_valid(node) or not (node is Turret) or not (node is Node3D):
 			continue
 		var turret := node as Turret
+		if _indexed_loot and not turret.is_in_group(&"selectable_units"):
+			continue
 		if not turret.is_alive() or not turret.is_inside_tree():
 			continue
 		var turret_pos: Vector3 = (node as Node3D).global_position
@@ -154,7 +163,9 @@ func try_use_consumable(item: Item, attr_svc_override: AttributeService = null) 
 			SignalBus.unit_level_up.emit(unit.get_instance_id(), unit, unit.runtime.unit_level)
 		if unit.has_signal(&"level_changed"):
 			unit.level_changed.emit(unit, unit.runtime.unit_level)
-		if unit.has_signal(&"hud_state_changed"):
+		if unit.has_method(&"notify_hud_state_changed"):
+			unit.call(&"notify_hud_state_changed")
+		elif unit.has_signal(&"hud_state_changed"):
 			unit.hud_state_changed.emit(unit)
 		if is_instance_valid(item) and is_instance_valid(unit) and unit.item_map.get(item.code) == item:
 			remove_item_from_inventory(item)
@@ -279,8 +290,8 @@ func _initialize_item(source_unit: BaseUnit, item_meta_res: ItemResource, idx: i
 
 		if item.item_script != null:
 			item.item_script_instance = item.item_script.new()
-		elif item_meta_res.modifier_bundle == null and item_meta_res.random_affixes.is_empty() and not item_meta_res.is_growth_equip and item_meta_res.unique_modifiers.is_empty() and item_meta_res.attack_orb == null:
-			printerr("ERROR: item script not define")
+		elif not item_meta_res.has_runtime_effect():
+			push_error("Item missing runtime effect: %s (%s)" % [item_meta_res.code, item_meta_res.resource_path])
 
 		# 初始化 item chest
 		item.chest = _chest.instantiate()
@@ -629,7 +640,7 @@ func auto_merge_all_in_backpack() -> int:
 func spawn_ground_chest_for_resource(item_res: ItemResource, pos: Vector3) -> TreasureChest:
 	if item_res == null:
 		return null
-	var chest_scene: PackedScene = load("res://System/item_system/resources/treasure_chest.tscn") as PackedScene
+	var chest_scene := _chest
 	if chest_scene == null:
 		return null
 	var chest: TreasureChest = chest_scene.instantiate() as TreasureChest

@@ -38,7 +38,7 @@ static func build() -> Array[TacticalCardDefinition]:
 	instant_lvl.max_stacks = 5
 	cards.append(instant_lvl)
 	var cleave := _make_card("cleave", "扇形分裂", "普攻对扇形范围内其他敌人造成 25% 攻击力的分裂伤害")
-	var skill := preload("res://System/skill_system/resources/effect/cleave_attack.tres") as SkillMetaResource
+	var skill := load("res://System/skill_system/resources/effect/cleave_attack.tres") as SkillMetaResource
 	var rule := skill.modifier_bundle.trigger_rules[0].duplicate() as TriggerRuleDefinition
 	var effect := rule.effects[0].duplicate() as FanCleaveEffect
 	effect.cleave_damage_ratio = 0.25

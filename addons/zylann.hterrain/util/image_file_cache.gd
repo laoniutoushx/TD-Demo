@@ -50,16 +50,13 @@ func _init(cache_dir: String):
 		_saving_thread.start(_save_thread_func)
 
 
-# TODO Cannot cleanup the cache in destructor!
-# Godot doesn't allow me to call clear()...
-# https://github.com/godotengine/godot/issues/31166
-func _notification(what: int):
-	if what == NOTIFICATION_PREDELETE:
-		#clear()
-		_save_thread_running = false
+# A running thread retains its callable owner. Join it from the plugin lifecycle
+# while the owner is still reachable instead of relying on NOTIFICATION_PREDELETE.
+func shutdown() -> void:
+	_save_thread_running = false
+	if USE_THREAD and _saving_thread.is_started():
 		_save_semaphore.post()
-		if USE_THREAD:
-			_saving_thread.wait_to_finish()
+		_saving_thread.wait_to_finish()
 
 
 func _create_new_cache_file(fpath: String):
@@ -200,7 +197,7 @@ func clear():
 		var fpath := dir.get_next()
 		if fpath == "":
 			break
-		if fpath.ends_with(".cache"):
+		if fpath.begins_with(_session_id + "_") and fpath.ends_with(".cache"):
 			_logger.debug(str("Deleting ", fpath))
 			err = dir.remove(fpath)
 			if err != OK:
@@ -211,26 +208,6 @@ func clear():
 
 
 func _save_thread_func():
-	# Threads keep a reference to the object of the function they run.
-	# So if the object is a Reference, and that reference owns the thread... we get a cycle.
-	# We can break the cycle by removing 1 to the count inside the thread.
-	# The thread's reference will never die unexpectedly because we stop and destroy the thread
-	# in the destructor of the reference.
-	# If that workaround explodes one day, another way could be to use an intermediary instance
-	# extending Object, and run a function on that instead.
-	#
-	# I added this in Godot 3, and it seems to still be relevant in Godot 4 because if I don't
-	# do it, objects are leaking.
-	#
-	# BUT it seems to end up triggering a crash in debug Godot builds due to unrefing RefCounted
-	# with refcount == 0, so I guess it's wrong now?
-	# So basically, either I do it and I risk a crash,
-	# or I don't do it and then it causes a leak... 
-	# TODO Make this shit use `Object`
-	# 
-	# if USE_THREAD:
-	# 	unreference()
-
 	while _save_thread_running:
 		_save_queue_mutex.lock()
 		var to_save := _save_queue.duplicate(false)

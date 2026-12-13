@@ -2,7 +2,10 @@ class_name UnitSystem extends Node3D
 
 
 
+const FactoryMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
 var _sim_order_seq: int = 0
+var _enemy_fields: Array[StringName] = []
+var _cache_layout := "--cache-enemy-layout" in OS.get_cmdline_user_args()
 
 
 func _ready() -> void:
@@ -10,6 +13,7 @@ func _ready() -> void:
 
 
 func reset_session() -> void:
+	_enemy_fields.clear()
 	_sim_order_seq = 0
 
 
@@ -24,9 +28,28 @@ func create_unit(unit_res: Resource, player_idx: int) -> BaseUnit:
 
 # 实例化单位（内部）
 func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
+	var started := FactoryMetrics.begin() if FactoryMetrics.profile_scale_work else -1
 	var unit_instance: BaseUnit = unit_resource.model_path.instantiate()
+	if started >= 0:
+		FactoryMetrics.end("spawn_instantiate", started)
+		started = FactoryMetrics.begin()
 	unit_instance.clazz = unit_resource
-	unit_instance = CommonUtil.bean_properties_copy(unit_resource, unit_instance)
+	if _cache_layout and unit_resource.get_script() == EnemyResource:
+		# Cache only static field names. A setter can change a later field, so
+		# preserve source order, null checks and per-instance reads.
+		if _enemy_fields.is_empty():
+			for prop in unit_resource.get_property_list():
+				if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+					_enemy_fields.append(prop.name)
+		for field in _enemy_fields:
+			if unit_instance.get(field) != null:
+				var value: Variant = unit_resource.get(field)
+				if value != null:
+					unit_instance.set(field, value)
+	else:
+		unit_instance = CommonUtil.bean_properties_copy(unit_resource, unit_instance)
+	if started >= 0:
+		FactoryMetrics.end("spawn_properties", started)
 	unit_instance.set_meta(&"_factory_initialized", true)
 	
 	if unit_resource is EnemyResource:

@@ -213,11 +213,11 @@ static func deserialize_item_resource(raw: Dictionary) -> ItemResource:
 	var out := ItemResource.new()
 	var code_str := str(raw.get("code", ""))
 	if code_str == "healing_potion":
-		return preload("res://Content/items/healing_potion.tres").duplicate() as ItemResource
+		return load("res://Content/items/healing_potion.tres").duplicate() as ItemResource
 	if code_str == "level_up_elixir":
-		return preload("res://Content/items/level_up_elixir.tres").duplicate() as ItemResource
+		return load("res://Content/items/level_up_elixir.tres").duplicate() as ItemResource
 	if code_str == "enlightenment_tome":
-		return preload("res://Content/items/enlightenment_tome.tres").duplicate() as ItemResource
+		return load("res://Content/items/enlightenment_tome.tres").duplicate() as ItemResource
 	if not code_str.is_empty():
 		var reg = load("res://System/combat/content_registry.gd")
 		var rec: Resource = reg.get_legendary_item_recipe(StringName(code_str)) if reg != null else null

@@ -2,6 +2,7 @@ extends RefCounted
 
 signal blessing_draft_requested(trigger_kind: StringName, pick_count: int, min_rarity: int)
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
 const STREAK_WINDOW := 2.0
 const STREAK_MILESTONES := [5, 10, 20]
 const KILL_BLESSING_THRESHOLDS := [
@@ -269,7 +270,12 @@ func _release_unit_bundles(id: int) -> void:
 
 
 func _on_unit_left(unit: BaseUnit, id: int) -> void:
+	const DeathMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
+	var timing := DeathMetrics.sample_damage_sources and DeathMetrics.death_depth > 0
+	var started := DeathMetrics.death_clock() if timing else -1
 	_unregister_unit(id, unit)
+	if timing:
+		DeathMetrics.death_mark(&"unregister", started)
 
 
 func _on_unit_tree_exiting(id: int) -> void:
@@ -366,8 +372,8 @@ var _allies_cache_dirty: bool = true
 func get_active_allies() -> Array:
 	if not _allies_cache_dirty:
 		var all_valid := true
-		for u in _active_allies_cache:
-			if not is_instance_valid(u) or (u.has_method(&"is_alive") and not u.call(&"is_alive")):
+		for u: BaseUnit in _active_allies_cache:
+			if not is_instance_valid(u) or not u.is_alive():
 				all_valid = false
 				break
 		if all_valid:
@@ -475,7 +481,7 @@ func apply_bundle(bundle: ModifierBundle, target: Object = null, instance_key: S
 			default_sel.team = CombatTypes.TeamFilter.ALLY
 			default_sel.exclude_source = true
 			emitter.targets = default_sel
-		var origin_pos: Vector3 = (target as Node3D).global_position if (target is Node3D and (target as Node3D).is_inside_tree()) else Vector3.ZERO
+		var origin_pos: Vector3 = WorldPose.position_of(target) if (target is Node3D and (target as Node3D).is_inside_tree()) else Vector3.ZERO
 		var aura_ctx := ExecutionContext.create_for_cast(session_id, 0, target, null, origin_pos)
 		var aura_rt := emitter.create_runtime(aura_ctx)
 		if aura_rt != null:
@@ -563,11 +569,23 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 	subscription.mounts[unit.get_instance_id()] = apply_bundle(unit_bundle, unit)
 
 
-func prepare_rule_only_event(event_name: StringName, source: Object, target: Object) -> bool:
+static var _cooling_rules := "--cooling-rules" in OS.get_cmdline_user_args()
+
+
+func prepare_rule_only_event(event_name: StringName, source: Object, target: Object, normal_damage := false) -> bool:
 	if not accepting_events:
 		return false
-	if not use_rule_event_shortcut or rules.has_listeners(event_name, source, target):
+	if not use_rule_event_shortcut:
 		return true
+	if normal_damage and event_name == &"on_damage_dealt":
+		if rules.observes_normal_damage(source, target):
+			return true
+	elif rules.has_listeners(event_name, source, target):
+		if not _cooling_rules or event_name != &"on_damage_dealt" or not rules.all_damage_rules_cooling(source, target):
+			return true
+		const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+		if Pressure.profile_scale_work:
+			Pressure.count_work(&"cooldown_payloads_elided", 1)
 	# Preserve event IDs and generated root IDs for subsequent events.
 	_event_serial += 1
 	return false
@@ -641,12 +659,16 @@ func record_kill(payload: CombatEventPayload) -> void:
 					if (eq_gained > 0 or milestone) and attr_svc != null and is_instance_valid(SystemUtil.item_system):
 						SystemUtil.item_system.sync_item_affix_leases(eq, payload.source, attr_svc)
 
-	for ally in get_active_allies():
-		if ally == payload.source:
+	# Keep grant order and synchronous level-ups. XP is observable on the next hit.
+	var shared_exp := exp_amt * 0.75
+	for ally: BaseUnit in get_active_allies():
+		if not is_instance_valid(ally) or ally == payload.source or ally.is_illusion or not ally.can_level_up:
 			continue
-		if ally.get(&"is_illusion") == true:
+		var state := ally.runtime
+		if state == null or not state.can_level_up or not ally.is_alive():
 			continue
-		_grant_unit_kill_exp(ally, exp_amt, 0.75, global_exp_bonus, attr_svc)
+		if state.grant_exp(shared_exp * maxf(0.0, ally.exp_gain_mult + global_exp_bonus)) > 0:
+			_publish_level_up(ally, attr_svc)
 
 	kill_streak += 1
 	streak_timer = STREAK_WINDOW
@@ -681,19 +703,25 @@ func _grant_unit_kill_exp(u: Object, base_exp: float, share_ratio: float, global
 		return 0
 	var gained: int = u.runtime.grant_exp(final_exp)
 	if gained > 0:
-		if attr_svc != null:
-			u.runtime.sync_attribute_leases(u, attr_svc)
-		else:
-			u.runtime.sync_base_four_stats_to_unit(u)
-		if u.has_signal(&"level_up"):
-			u.level_up.emit(u, u.runtime.unit_level)
-		if is_instance_valid(SignalBus):
-			SignalBus.unit_level_up.emit(u.get_instance_id(), u, u.runtime.unit_level)
-		if u.has_signal(&"level_changed"):
-			u.level_changed.emit(u, u.runtime.unit_level)
-		if u.has_signal(&"hud_state_changed"):
-			u.hud_state_changed.emit(u)
+		_publish_level_up(u, attr_svc)
 	return gained
+
+
+func _publish_level_up(u: Object, attr_svc: AttributeService) -> void:
+	if attr_svc != null:
+		u.runtime.sync_attribute_leases(u, attr_svc)
+	else:
+		u.runtime.sync_base_four_stats_to_unit(u)
+	if u.has_signal(&"level_up"):
+		u.level_up.emit(u, u.runtime.unit_level)
+	if is_instance_valid(SignalBus):
+		SignalBus.unit_level_up.emit(u.get_instance_id(), u, u.runtime.unit_level)
+	if u.has_signal(&"level_changed"):
+		u.level_changed.emit(u, u.runtime.unit_level)
+	if u.has_method(&"notify_hud_state_changed"):
+		u.call(&"notify_hud_state_changed")
+	elif u.has_signal(&"hud_state_changed"):
+		u.hud_state_changed.emit(u)
 
 
 func adjust_leak_damage(amount: int) -> int:
@@ -841,7 +869,7 @@ class _AuraZoneAdapter extends RefCounted:
 			if _ctx != null and _host_ref != null:
 				var host: Object = _host_ref.get_ref()
 				if is_instance_valid(host) and host is Node3D and (host as Node3D).is_inside_tree():
-					_ctx.params[&"position"] = (host as Node3D).global_position
+					_ctx.params[&"position"] = WorldPose.position_of(host)
 			_rt.advance(delta)
 
 	func cancel(_reason: StringName = &"cancelled") -> void:

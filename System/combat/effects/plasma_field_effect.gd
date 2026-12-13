@@ -171,7 +171,7 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 						vfx_sys.call(&"play_electro_shock", enemy, 0.4)
 					var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null) as Node3D
 					if is_instance_valid(sparks):
-						enemy.add_child(sparks)
+						WorldPose.attach_visual(enemy, sparks)
 						sparks.position.y = enemy._height * 0.5
 						if sparks.has_method(&"play"):
 							sparks.call(&"play")

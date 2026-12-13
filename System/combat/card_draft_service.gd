@@ -516,7 +516,9 @@ func apply_card(
 					SignalBus.unit_level_up.emit(target_unit.get_instance_id(), target_unit, target_unit.runtime.unit_level)
 				if target_unit.has_signal(&"level_changed"):
 					target_unit.level_changed.emit(target_unit, target_unit.runtime.unit_level)
-				if target_unit.has_signal(&"hud_state_changed"):
+				if target_unit.has_method(&"notify_hud_state_changed"):
+					target_unit.call(&"notify_hud_state_changed")
+				elif target_unit.has_signal(&"hud_state_changed"):
 					target_unit.hud_state_changed.emit(target_unit)
 		if not card.element_affinity_deltas.is_empty() and target_unit.get(&"runtime") != null:
 			var u_elem := int(target_unit.get(&"attack_element_type")) if target_unit.get(&"attack_element_type") != null else 0
@@ -590,7 +592,9 @@ func apply_card(
 							SignalBus.unit_level_up.emit(target_unit.get_instance_id(), target_unit, target_unit.runtime.unit_level)
 						if target_unit.has_signal(&"level_changed"):
 							target_unit.level_changed.emit(target_unit, target_unit.runtime.unit_level)
-						if target_unit.has_signal(&"hud_state_changed"):
+						if target_unit.has_method(&"notify_hud_state_changed"):
+							target_unit.call(&"notify_hud_state_changed")
+						elif target_unit.has_signal(&"hud_state_changed"):
 							target_unit.hud_state_changed.emit(target_unit)
 						ok = true
 				if not card.element_affinity_deltas.is_empty() and target_unit.get(&"runtime") != null:

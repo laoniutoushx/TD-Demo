@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://dtwbrr8gb4ohh" path="res://Unit/turret/scenes/turret.gd" id="1_0fljr"]
 [ext_resource type="Texture2D" uid="uid://g52katwxjytw" path="res://Asserts/Models/turret pack/custome/storm_tower_0.png" id="2_0fljr"]
 [ext_resource type="PackedScene" uid="uid://c67x47iij80kn" path="res://Components/fire_pos/fire_pos_cmp.tscn" id="3_k7648"]
-[ext_resource type="PackedScene" uid="uid://d4i83bqlqpy0a" path="res://VFX/projectiles/electric/vfx_electric_strike_running.tscn" id="4_0fljr"]
+[ext_resource type="PackedScene" uid="uid://d4i83bqlqpy0a" path="res://VFX/projectiles/electric/vfx_Electric_strike_running.tscn" id="4_0fljr"]
 [ext_resource type="Material" uid="uid://gbkgnwr3dp34" path="res://Asserts/shared/shader/3d/slide_lighting/storm_tower.tres" id="5_d1c30"]
 [ext_resource type="PackedScene" uid="uid://djg6ewxcqfyp7" path="res://generic-scenes-and-nodes/3d/FadedCircle3D.tscn" id="5_gvd80"]
 [ext_resource type="PackedScene" uid="uid://bxwu6lrqgowbs" path="res://Components/level/level_comp.tscn" id="6_xnnq3"]

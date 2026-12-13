@@ -1,6 +1,8 @@
 class_name ClassicAuraEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 enum AuraKind {
 	ENDURANCE,
 	UNHOLY,
@@ -114,7 +116,7 @@ class _ClassicAuraRuntime extends EffectRuntime:
 			var u := node as BaseUnit
 			if not u.is_alive() or u.player_group != _source.player_group:
 				continue
-			var pos: Vector3 = u.global_position
+			var pos: Vector3 = u.get_world_position()
 			if Vector2(pos.x - center.x, pos.z - center.z).length_squared() > r_sq:
 				continue
 			var uid := u.get_instance_id()
@@ -134,7 +136,7 @@ class _ClassicAuraRuntime extends EffectRuntime:
 				if u != _source and is_instance_valid(vfx_sys) and not active_kinds.has(kind_key):
 					ally_vfx = vfx_sys.call(&"create_vfx", "classic_aura", VFXSystem.VFX_TYPE.RUNNING) as Node3D
 					if is_instance_valid(ally_vfx):
-						u.add_child(ally_vfx)
+						WorldPose.attach_visual(u, ally_vfx)
 						if ally_vfx.has_method(&"configure"):
 							ally_vfx.call(&"configure", kind_key, 1.75, true)
 						active_kinds[kind_key] = ally_vfx

@@ -9,6 +9,11 @@ static var _cached_deities_sec: Dictionary = {}
 static var _sos_ref: WeakRef
 static var _active_battle_ref: WeakRef
 static var damage_trace: Callable
+static var _pure_pulse := "--pure-pulse" in OS.get_cmdline_user_args()
+static var _shield_pulse := "--shield-pulse" in OS.get_cmdline_user_args()
+static var _native_spell := "--native-spell" in OS.get_cmdline_user_args()
+static var _pulse_affixes := "--pulse-affixes" in OS.get_cmdline_user_args()
+static var _pulse_defense := "--pulse-defense" in OS.get_cmdline_user_args()
 static var _batch_simple_hits := "--batch-simple-hits" in OS.get_cmdline_user_args()
 static var _reuse_hit_traits := "--reuse-hit-traits" in OS.get_cmdline_user_args()
 static var _skip_guaranteed_skill_evasion := "--skip-guaranteed-skill-evasion" in OS.get_cmdline_user_args()
@@ -41,9 +46,141 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 	var result := _resolve_traced(ctx, source_modifiers, target_modifiers)
 	Pressure.damage_depth -= 1
 	Pressure.end("damage_resolution", started)
+	_record_hit(ctx, result)
+	return result
+
+
+static func _record_hit(ctx: DamageCtx, result: DamageResult) -> void:
 	if result.health_damage + result.shell_damage + result.shield_damage + result.mana_shield_damage > 0.0:
 		Pressure.count("damaging_hits")
-	return result
+		if Pressure.sample_damage_sources:
+			var source := ctx.source
+			var key := str(source.clazz.clz_name) if source != null and source.clazz != null else "unknown"
+			Pressure.damage_sources[key] = int(Pressure.damage_sources.get(key, 0)) + 1
+			Pressure.sample_index += 1
+			if (Pressure.sample_index % 1009) == 1:
+				var trace := PackedStringArray()
+				for entry in get_stack().slice(1, 9):
+					trace.append(str(entry.source).get_file() + "/" + str(entry.function))
+				var signature := key + " " + " ".join(trace)
+				Pressure.sampled_stacks[signature] = int(Pressure.sampled_stacks.get(signature, 0)) + 1
+
+
+# Only called for a fresh or unexposed pulse context. Recheck every actor
+# after the preceding hit. Fall back before consuming RNG or writing state.
+static func try_magic_pulse(ctx: DamageCtx, result: DamageResult, source: BaseUnit, target: BaseUnit) -> bool:
+	var pulse_time := Time.get_ticks_usec() if Pressure.profile_pulse else -1
+	if (damage_trace.is_valid() or not target is Enemy or target.get_script() != Enemy
+			or ctx.can_miss or ctx.resolve_damage_category() != DamageCtx.DamageCategory.MAGICAL
+			or not source.action_damage_callback_list.is_empty() or not target.take_damage_callback_list.is_empty()
+			or target.is_queued_for_deletion() or not target.is_inside_tree()
+			or target.is_magic_immune() or not target.runtime.temporary_shields.is_empty()
+			or not target.damage_contact_silent()):
+		return false
+	var enemy := target as Enemy
+	var definition := target.clazz as EnemyResource
+	if definition == null or definition.is_boss or enemy._boss_enraged_flag:
+		return false
+	# Regen and wave abilities run on their own tick. Elites still receive
+	# the source's live boss bonus before resistance, just as in _resolve.
+	var elite := definition.population_weight >= 2
+	if (elite or enemy._enemy_flags != 0) and not _pulse_affixes:
+		return false
+	var battle := _get_active_battle()
+	if battle == null or not battle.accepting_events:
+		return false
+	var curse_bonus := float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
+	if curse_bonus > 0.0 and not _pulse_affixes:
+		return false
+	var buffs: BuffService = battle.resolve_buff_service()
+	if buffs == null:
+		return false
+	var traits := buffs.hit_traits_for_damage(target.get_instance_id())
+	if traits != 0 and (not _shield_pulse or traits != BuffService.HIT_MANA_SHIELD):
+		return false
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"eligibility", pulse_time)
+	var position := target.get_world_position()
+	if _native_spell and traits == 0 and target._magic_store != null and (not target._magic_dirty or target._sync_magic_row()):
+		var factor := _element_multiplier(ctx, target, source, battle, buffs, true, true)
+		var elite_bonus := 1.0 + maxf(0.0, source.boss_dmg) if elite else 1.0
+		var curse_factor := 1.0 + curse_bonus if curse_bonus > 0.0 and buffs.count_distinct_curse_groups(target) >= 2 else 1.0
+		ctx.damage_dealt_mult = source.damage_dealt_mult
+		var value: float = target._magic_store.spell(target._magic_handle, ctx.damage, ctx.damage_dealt_mult,
+			factor, elite_bonus, curse_factor, source.magic_pen, source.spell_crit_chance if ctx.can_spell_crit else 0.0,
+			source.spell_crit_multiplier, target.crit_chance_resist, target.crit_damage_reduction,
+			CombatRng.current, ctx, DamageCtx.DamageType.SPELL_CRITICAL)
+		if value >= 0.0:
+			result.target_alive = true
+			result.critical = ctx.is_spell_crit
+			result.spell_critical = ctx.is_spell_crit
+			result.shell_damage = 0.0
+			result.shield_damage = 0.0
+			result.mana_consumed = 0.0
+			result.mana_shield_damage = 0.0
+			var live_revision := buffs.hit_traits_revision
+			if target.runtime.defense_mask != 0:
+				value = _absorb_shell(ctx, result, target, value)
+				value = _absorb_shields(result, target, value)
+			if Pressure.enabled:
+				Pressure.count("native_magic_hits")
+				Pressure.count("native_spell_hits")
+			if pulse_time >= 0:
+				Pressure.strike_mark(&"native_spell", pulse_time)
+			_commit_hit(ctx, result, target, battle, buffs, position, value, true, traits, live_revision)
+			return true
+	_roll_magic(ctx, source, target, clampf(target.crit_chance_resist, 0.0, 0.75))
+	ctx.damage_dealt_mult = source.damage_dealt_mult
+	# A new audio player can fire tree callbacks. Audible hits use the normal path.
+	result.target_alive = true
+	result.critical = ctx.is_spell_crit
+	result.spell_critical = ctx.is_spell_crit
+	result.shell_damage = 0.0
+	result.shield_damage = 0.0
+	result.mana_consumed = 0.0
+	result.mana_shield_damage = 0.0
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"roll", pulse_time)
+	var mult := _element_multiplier(ctx, target, source, battle, buffs, true, true)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"element", pulse_time)
+	var base := maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0)
+	var bonus := 1.0 + maxf(0.0, source.boss_dmg) if elite else 1.0
+	var curse := 1.0 + curse_bonus if curse_bonus > 0.0 and buffs.count_distinct_curse_groups(target) >= 2 else 1.0
+	var amount := -1.0
+	if traits == 0 and target._magic_store != null and (not target._magic_dirty or target._sync_magic_row()):
+		amount = target._magic_store.magic(target._magic_handle, base, mult, bonus, curse, source.magic_pen)
+		if Pressure.enabled and amount >= 0.0:
+			Pressure.count("native_magic_hits")
+	var native_resolved := amount >= 0.0
+	if not native_resolved:
+		amount = base * maxf(target.damage_taken_mult, 0.0) * mult * bonus * curse
+	# Mana setters can synchronously alter penetration, shields and live
+	# hit traits. Capture the revision before spending, just as in _resolve.
+	var revision := buffs.hit_traits_revision
+	var shield: Variant
+	if traits == BuffService.HIT_MANA_SHIELD:
+		if target.mana > 0.0:
+			shield = buffs.get_mana_shield_spec(target)
+			if not shield.is_empty() and shield.before_defense:
+				amount = _apply_mana_shield(target, shield, amount, result)
+		if Pressure.sample_damage_sources:
+			Pressure.count("active_mana_pulse_hits" if shield != null else "empty_mana_pulse_hits")
+	if not native_resolved:
+		if target.use_layered_defense or not is_zero_approx(target.magic_resistance):
+			var penetration := source.magic_pen if shield == null else _source_stat(ctx, &"magic_pen")
+			amount = magic_after_resistance(amount, target.magic_resistance, penetration)
+		if target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
+			amount = minf(amount, target.max_health * target.max_hit_hp_ratio)
+	if shield != null and not shield.is_empty() and not shield.before_defense:
+		amount = _apply_mana_shield(target, shield, amount, result)
+	if target.runtime.defense_mask != 0 or shield != null:
+		amount = _absorb_shell(ctx, result, target, amount)
+		amount = _absorb_shields(result, target, amount)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"defense", pulse_time)
+	_commit_hit(ctx, result, target, battle, buffs, position, amount, true, traits, revision)
+	return true
 
 
 static func _resolve_traced(ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> DamageResult:
@@ -67,6 +204,71 @@ static func _resolve_traced(ctx: DamageCtx, source_modifiers: bool, target_modif
 	return result
 
 
+static func physical_after_armor(amount: float, armor: float, penetration: float, minimum: float) -> float:
+	var effective := armor * (1.0 - clampf(penetration, 0.0, 0.85)) if armor >= 0.0 else armor
+	if effective < 0.0:
+		return amount * minf(1.75, 2.0 - pow(0.94, absf(effective)))
+	var ratio := 1.0 / (1.0 + 0.06 * effective)
+	return amount * (maxf(minimum, ratio) if minimum > 0.0 else ratio)
+
+
+# Projectile splash is already source-modified. The caller passes a private,
+# secondary UNIT context and discards it on exposure or any scalar fallback.
+static func try_splash(ctx: DamageCtx, result: DamageResult, source: BaseUnit, target: BaseUnit) -> bool:
+	if (damage_trace.is_valid() or ctx.damage_source_type != DamageCtx.DamageSourceType.UNIT
+			or (ctx.damage_type != DamageCtx.DamageType.NORMAL and ctx.damage_type != DamageCtx.DamageType.CRITICAL)
+			or not is_instance_valid(source) or target.get_script() != Enemy or target.player_group == 0
+			or not target.is_alive() or target.is_queued_for_deletion() or not target.is_inside_tree()
+			or not target.take_damage_callback_list.is_empty() or not target.damage_contact_silent()
+			or target.is_physical_immune() or not target.runtime.legacy_evasion_rolls.is_empty()
+			or target.evasion_chance > 0.0 or source.hit_chance < 1.0
+			or not target.runtime.temporary_shields.is_empty()):
+		return false
+	var definition := target.clazz as EnemyResource
+	if definition == null or definition.is_boss or (target as Enemy)._boss_enraged_flag:
+		return false
+	var battle := _get_active_battle()
+	if battle == null or not battle.accepting_events:
+		return false
+	var buffs: BuffService = battle.resolve_buff_service()
+	if buffs == null or buffs.hit_traits_for_damage(target.get_instance_id()) != 0:
+		return false
+	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+	Pressure.damage_depth += 1
+	var pos := target.get_world_position()
+	var mult := DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
+	var amount := maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(target.damage_taken_mult, 0.0) * mult
+	if definition.population_weight >= 2:
+		amount *= 1.0 + maxf(0.0, source.boss_dmg)
+	var bonus := float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
+	if bonus > 0.0 and buffs.count_distinct_curse_groups(target) >= 2:
+		amount *= 1.0 + bonus
+	var revision := buffs.hit_traits_revision
+	result.target_alive = true
+	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL
+	result.shell_damage = 0.0
+	result.shield_damage = 0.0
+	if target.use_layered_defense:
+		amount = physical_after_armor(amount, target.armor_amount, source.armor_pen, ctx.armor_min_damage_ratio)
+	if target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
+		amount = minf(amount, target.max_health * target.max_hit_hp_ratio)
+	if target.runtime.defense_mask != 0:
+		amount = _absorb_shell(ctx, result, target, amount)
+		amount = _absorb_shields(result, target, amount)
+	_commit_hit(ctx, result, target, battle, buffs, pos, amount, true, 0, revision)
+	Pressure.damage_depth -= 1
+	Pressure.end("damage_resolution", started)
+	if Pressure.enabled:
+		Pressure.count("splash_shortcuts")
+		_record_hit(ctx, result)
+	return true
+
+
+static func magic_after_resistance(amount: float, raw: float, penetration: float) -> float:
+	var effective := raw * (1.0 - clampf(penetration, 0.0, 0.85)) if raw >= 0.0 else raw
+	return amount * clampf(1.0 - clampf(effective, -0.65, 0.90), 0.10, 1.65)
+
+
 static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: bool) -> DamageResult:
 	var result := DamageResult.new()
 	if ctx == null or not is_instance_valid(ctx.target) or ctx.target.is_queued_for_deletion() or not ctx.target.is_alive():
@@ -79,6 +281,22 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	var battle := _get_active_battle()
 	if battle != null and not battle.accepting_events:
 		return result
+	# Pure skill ticks cannot crit or miss. Keep audio, immunity, source/target
+	# hooks and nonstandard actors on the original path. Nothing is pre-rolled.
+	if (_pure_pulse and target_modifiers and not ctx.is_spell_crit and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL
+			and ctx.damage_type == DamageCtx.DamageType.NORMAL and not ctx.can_miss
+			and ctx.resolve_damage_category() == DamageCtx.DamageCategory.PURE
+			and target.get_script() == Enemy and target.take_damage_callback_list.is_empty()
+			and not target.is_invulnerable() and target.damage_contact_silent()
+			and (not source_modifiers or not is_instance_valid(ctx.source)
+				or (ctx.source.get_script() != null and ctx.source.get_script().resource_path == "res://Unit/turret/scenes/turret.gd"
+					and ctx.source.action_damage_callback_list.is_empty()))):
+		if source_modifiers and is_instance_valid(ctx.source):
+			ctx.damage_dealt_mult = ctx.source.damage_dealt_mult
+		result.target_alive = true
+		if Pressure.sample_damage_sources:
+			Pressure.count_work(&"pure_skill_hits", 1)
+		return _apply_defenses(ctx, result, target, battle, impact_position, source_modifiers, true, DamageCtx.DamageCategory.PURE)
 	if source_modifiers and is_instance_valid(ctx.source):
 		roll_source_critical(ctx)
 		ctx.damage_dealt_mult = ctx.source.damage_dealt_mult
@@ -159,19 +377,22 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 
 	result.spell_critical = ctx.is_spell_crit or ctx.damage_type == DamageCtx.DamageType.SPELL_CRITICAL
 	result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL or result.spell_critical
+	return _apply_defenses(ctx, result, target, battle, impact_position, source_modifiers, target_modifiers, dmg_cat)
 
 
+static func _apply_defenses(ctx: DamageCtx, result: DamageResult, target: BaseUnit, battle: Object,
+		impact_position: Vector3, source_modifiers: bool, target_modifiers: bool,
+		dmg_cat: DamageCtx.DamageCategory) -> DamageResult:
 	var buff_service: BuffService = battle.resolve_buff_service() if battle != null else null
 
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
-	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
+	var type_mult := _element_multiplier(ctx, target, ctx.source, battle, buff_service, source_modifiers, target_modifiers)
 	# Crit, source and target callbacks, immunity and evasion have already run.
 	# Commit through the same event and health path, including reentrant hooks.
 	if (_batch_simple_hits and target_modifiers and source_modifiers and not damage_trace.is_valid()
-			and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL and ctx.attack_element_type == 0
+			and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL
 			and dmg_cat == DamageCtx.DamageCategory.MAGICAL
-			and target.armor_shell_remaining == 0.0 and target.shield_remaining == 0.0
-			and target.magic_resistance == 0.0 and target.max_hit_hp_ratio <= 0.0
+			and ((_pulse_defense and not ctx.ignore_defense) or target.runtime.defense_mask == 0)
 			and target.runtime.temporary_shields.is_empty() and target is Enemy
 			and (target as Enemy)._enemy_flags == 0 and target.get(&"_boss_enraged_flag") != true
 			and target.clazz != null and not target.clazz.get(&"is_boss")
@@ -179,38 +400,23 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 			and battle != null and float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0)) <= 0.0
 			and buff_service != null and buff_service.hit_traits_for_damage(target.get_instance_id()) == 0):
 		var amount := maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult
+		if not ctx.ignore_defense and (target.use_layered_defense or not is_zero_approx(target.magic_resistance)):
+			amount = magic_after_resistance(amount, target.magic_resistance, _source_stat(ctx, &"magic_pen"))
+		if target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
+			amount = minf(amount, target.max_health * target.max_hit_hp_ratio)
+		if _pulse_defense and not ctx.ignore_defense:
+			# Shell setters can reenter, apply a shield or attach a hit rule.
+			# Preserve the revision from before the first setter and read shields afterwards.
+			var revision := buff_service.hit_traits_revision
+			if target.runtime.defense_mask != 0:
+				amount = _absorb_shell(ctx, result, target, amount)
+				amount = _absorb_shields(result, target, amount)
+			if Pressure.enabled:
+				Pressure.count("simple_magic_commits")
+			return _commit_hit(ctx, result, target, battle, buff_service, impact_position, amount, true, 0, revision)
 		if amount > 0.0 and amount < target.health:
 			Pressure.peak("simple_skill_hit", 1)
 			return _commit_hit(ctx, result, target, battle, buff_service, impact_position, amount, true, 0, buff_service.hit_traits_revision)
-	if ctx.attack_element_type >= 1 and ctx.attack_element_type <= 5:
-		if _cached_deities_sec.is_empty():
-			_cached_deities_sec = ItemSystem.Balance.section("deities")
-		var settings := _cached_deities_sec
-		var global_aff := float(battle.draft.affinity.get(ctx.attack_element_type, 0.0)) if battle != null else 0.0
-		var unit_aff := float(ctx.source.runtime.get_element_affinity(ctx.attack_element_type)) if is_instance_valid(ctx.source) and ctx.source.get(&"runtime") != null else 0.0
-		var off_aff := global_aff + unit_aff
-		if off_aff > 0.0 and source_modifiers and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
-			type_mult *= 1.0 + float(settings.get("offense_cap", 0.30)) * off_aff / (maxf(0.001, float(settings.get("offense_half", 40))) + off_aff)
-		if global_aff > 0.0 and target_modifiers and target.player_group == 0:
-			type_mult *= 1.0 - float(settings.get("defense_cap", 0.20)) * global_aff / (maxf(0.001, float(settings.get("defense_half", 50))) + global_aff)
-		if source_modifiers and is_instance_valid(ctx.source):
-			var elem_power := _source_stat(ctx, &"element_power")
-			if not is_zero_approx(elem_power):
-				type_mult *= maxf(0.1, 1.0 + elem_power)
-	if battle != null and source_modifiers and ctx.attack_element_type == 3 and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
-		var chill_rank := int(battle.draft.get_card_level(&"gonggong_tide"))
-		if chill_rank > 0 and target.move_speed < target.base_move_speed:
-			type_mult *= 1.0 + float(battle.draft.ranked_value(&"gonggong_tide", [0.04, 0.07, 0.10]))
-	if battle != null and source_modifiers and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
-		match ctx.attack_element_type:
-			2:
-				var rank := int(battle.draft.get_card_level(&"qing_teng"))
-				if rank > 0 and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
-					type_mult *= 1.0 + float(battle.draft.ranked_value(&"qing_teng", [0.04, 0.07, 0.10]))
-			4:
-				var rank := int(battle.draft.get_card_level(&"zhurong_melt"))
-				if rank > 0 and buff_service != null and buff_service.has_active_group(target, &"five_deity_burn"):
-					type_mult *= 1.0 + float(battle.draft.ranked_value(&"zhurong_melt", [0.03, 0.05, 0.07]))
 	var boss_mult := 1.0
 	var is_boss_or_elite: bool = target.clazz != null and (target.clazz.get(&"is_boss") == true or (target.clazz.get(&"population_weight") != null and int(target.clazz.get(&"population_weight")) >= 2))
 	if is_boss_or_elite:
@@ -236,70 +442,117 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	if target_modifiers and not ctx.bypasses_defense():
 		if dmg_cat == DamageCtx.DamageCategory.MAGICAL:
 			if target.use_layered_defense or not is_zero_approx(target.magic_resistance):
-				var m_pen := clampf(_source_stat(ctx, &"magic_pen"), 0.0, 0.85)
-				var raw_mr: float = target.magic_resistance
-				var eff_mr: float = raw_mr * (1.0 - m_pen) if raw_mr >= 0.0 else raw_mr
-				remaining *= clampf(1.0 - clampf(eff_mr, -0.65, 0.90), 0.10, 1.65)
+				remaining = magic_after_resistance(remaining, target.magic_resistance, _source_stat(ctx, &"magic_pen"))
 		elif target.use_layered_defense:
-			var pen := clampf(_source_stat(ctx, &"armor_pen"), 0.0, 0.85)
-			var eff_armor := target.armor_amount * (1.0 - pen) if target.armor_amount >= 0.0 else target.armor_amount
-			if eff_armor < 0.0:
-				remaining *= minf(1.75, 2.0 - pow(0.94, absf(eff_armor)))
-			else:
-				var armor_ratio := 1.0 / (1.0 + 0.06 * eff_armor)
-				if ctx.armor_min_damage_ratio > 0.0:
-					armor_ratio = maxf(ctx.armor_min_damage_ratio, armor_ratio)
-				remaining *= armor_ratio
+			remaining = physical_after_armor(remaining, target.armor_amount, _source_stat(ctx, &"armor_pen"), ctx.armor_min_damage_ratio)
 		if target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
 			remaining = minf(remaining, target.max_health * target.max_hit_hp_ratio)
 		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
 			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
-		if target.use_layered_defense:
-			var shell_multiplier := maxf(ctx.shell_multiplier, 0.001)
-			result.shell_damage = minf(target.armor_shell_remaining, remaining * shell_multiplier)
-			target.armor_shell_remaining -= result.shell_damage
-			remaining = maxf(0.0, remaining - result.shell_damage / shell_multiplier)
-			result.shell_broken = result.shell_damage > 0.0 and target.armor_shell_remaining <= 0.0
+		remaining = _absorb_shell(ctx, result, target, remaining)
 	else:
 		if target_modifiers and target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
 			remaining = minf(remaining, target.max_health * target.max_hit_hp_ratio)
 		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
 			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
 	if target_modifiers:
-		result.shield_damage = target.runtime.absorb_temporary_shield_damage(remaining)
-		remaining -= result.shield_damage
-		if target.use_layered_defense:
-			var absorbed := minf(target.shield_remaining, remaining)
-			result.shield_damage += absorbed
-			target.shield_remaining -= absorbed
-			remaining -= absorbed
+		remaining = _absorb_shields(result, target, remaining)
 
 	return _commit_hit(ctx, result, target, battle, buff_service, impact_position, remaining, target_modifiers, hit_traits, hit_traits_revision)
+
+
+static func _element_multiplier(ctx: DamageCtx, target: BaseUnit, element_source: BaseUnit,
+		battle: Object, buff_service: BuffService, source_modifiers: bool, target_modifiers: bool) -> float:
+	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
+	if ctx.attack_element_type >= 1 and ctx.attack_element_type <= 5:
+		if _cached_deities_sec.is_empty():
+			_cached_deities_sec = ItemSystem.Balance.section("deities")
+		var settings := _cached_deities_sec
+		var global_aff := float(battle.draft.affinity.get(ctx.attack_element_type, 0.0)) if battle != null else 0.0
+		var unit_aff := float(element_source.runtime.get_element_affinity(ctx.attack_element_type)) if is_instance_valid(element_source) and element_source.get(&"runtime") != null else 0.0
+		var off_aff := global_aff + unit_aff
+		if off_aff > 0.0 and source_modifiers and is_instance_valid(element_source) and element_source.player_group == 0:
+			type_mult *= 1.0 + float(settings.get("offense_cap", 0.30)) * off_aff / (maxf(0.001, float(settings.get("offense_half", 40))) + off_aff)
+		if global_aff > 0.0 and target_modifiers and target.player_group == 0:
+			type_mult *= 1.0 - float(settings.get("defense_cap", 0.20)) * global_aff / (maxf(0.001, float(settings.get("defense_half", 50))) + global_aff)
+		if source_modifiers and is_instance_valid(element_source):
+			var elem_power := float(ctx.source_stats.get(&"element_power", element_source.element_power))
+			if not is_zero_approx(elem_power):
+				type_mult *= maxf(0.1, 1.0 + elem_power)
+	if battle != null and source_modifiers and ctx.attack_element_type == 3 and is_instance_valid(element_source) and element_source.player_group == 0:
+		var chill_rank := int(battle.draft.get_card_level(&"gonggong_tide"))
+		if chill_rank > 0 and target.move_speed < target.base_move_speed:
+			type_mult *= 1.0 + float(battle.draft.ranked_value(&"gonggong_tide", [0.04, 0.07, 0.10]))
+	if battle != null and source_modifiers and is_instance_valid(element_source) and element_source.player_group == 0:
+		match ctx.attack_element_type:
+			2:
+				var rank := int(battle.draft.get_card_level(&"qing_teng"))
+				if rank > 0 and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
+					type_mult *= 1.0 + float(battle.draft.ranked_value(&"qing_teng", [0.04, 0.07, 0.10]))
+			4:
+				var rank := int(battle.draft.get_card_level(&"zhurong_melt"))
+				if rank > 0 and buff_service != null and buff_service.has_active_group(target, &"five_deity_burn"):
+					type_mult *= 1.0 + float(battle.draft.ranked_value(&"zhurong_melt", [0.03, 0.05, 0.07]))
+	return type_mult
+
+
+static func _absorb_shell(ctx: DamageCtx, result: DamageResult, target: BaseUnit, remaining: float) -> float:
+	if target.use_layered_defense:
+		var shell_multiplier := maxf(ctx.shell_multiplier, 0.001)
+		result.shell_damage = minf(target.armor_shell_remaining, remaining * shell_multiplier)
+		target.armor_shell_remaining -= result.shell_damage
+		remaining = maxf(0.0, remaining - result.shell_damage / shell_multiplier)
+		result.shell_broken = result.shell_damage > 0.0 and target.armor_shell_remaining <= 0.0
+	return remaining
+
+
+static func _absorb_shields(result: DamageResult, target: BaseUnit, remaining: float) -> float:
+	result.shield_damage = target.runtime.absorb_temporary_shield_damage(remaining)
+	remaining -= result.shield_damage
+	if target.use_layered_defense:
+		var absorbed := minf(target.shield_remaining, remaining)
+		result.shield_damage += absorbed
+		target.shield_remaining -= absorbed
+		remaining -= absorbed
+	return remaining
+
+
+static var _compact_tags := "--compact-damage-tags" in OS.get_cmdline_user_args()
 
 
 static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, battle: Object,
 		buff_service: BuffService, impact_position: Vector3, remaining: float, target_modifiers: bool,
 		hit_traits: int, hit_traits_revision: int) -> DamageResult:
+	var pulse_time := Time.get_ticks_usec() if Pressure.profile_pulse else -1
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
 	if battle != null and battle.damage_monitor.is_valid() and target.player_group != 0 and not target.has_meta(&"resource_enemy") and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
 		battle.damage_monitor.call(result.health_damage, result.shell_damage, target.clazz != null and target.clazz.get(&"is_boss") == true, int(target.get_meta(&"origin_wave", 0)))
-	var target_buff_tags: Array[StringName] = []
-	var target_buff_stacks: Dictionary = {}
+	# Allocate event metadata only for a live observer or a pre-death snapshot.
+	var target_buff_tags: Variant
+	var target_buff_stacks: Variant
 	if (result.shell_broken or (result.health_damage > 0.0 and result.health_damage >= target.health)) and buff_service != null:
-		for buff in buff_service.get_active_buff_snapshots(target):
-			var group := StringName(buff["group_key"])
-			target_buff_tags.append(group)
-			target_buff_stacks[group] = int(buff["stacks"])
-			for tag in buff.get("tags", []):
-				if tag not in target_buff_tags:
-					target_buff_tags.append(tag)
+		var tags: Array[StringName] = []
+		target_buff_tags = tags
+		target_buff_stacks = {}
+		if _compact_tags and buff_service.get_script() == BuffService:
+			buff_service.capture_damage_tags(target.get_instance_id(), tags, target_buff_stacks)
+		else:
+			for buff in buff_service.get_active_buff_snapshots(target):
+				var group := StringName(buff["group_key"])
+				target_buff_tags.append(group)
+				target_buff_stacks[group] = int(buff["stacks"])
+				for tag in buff.get("tags", []):
+					if tag not in target_buff_tags:
+						target_buff_tags.append(tag)
 	var hitch_ratio := 0.0
-	var hitch_targets: Array = []
+	var hitch_targets: Variant
 	if target_modifiers and not ctx.is_hitch_echo and result.health_damage > 0.0 and buff_service != null:
 		if (hit_traits & BuffService.HIT_HITCH) != 0 or hit_traits_revision != buff_service.hit_traits_revision:
 			hitch_ratio = buff_service.get_hitch_share_ratio(target)
 		if hitch_ratio > 0.0:
 			hitch_targets = buff_service.get_hitch_targets(target)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"hit_prepare", pulse_time)
 	if result.health_damage > 0.0:
 		target.health -= result.health_damage
 		if not is_instance_valid(target) or target.is_queued_for_deletion():
@@ -310,11 +563,11 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 			result.target_alive = false
 			target._last_fatal_damage_ctx = ctx
 			target.do_logical_death()
-		elif buff_service != null and target_modifiers:
+		elif buff_service != null and target_modifiers and (
+				(hit_traits & BuffService.HIT_DETONATE) != 0 or hit_traits_revision != buff_service.hit_traits_revision):
 			var live_target := ctx.target
 			if is_instance_valid(live_target) and live_target == target and live_target.is_alive() and not live_target.is_queued_for_deletion():
-				if (hit_traits & BuffService.HIT_DETONATE) != 0 or hit_traits_revision != buff_service.hit_traits_revision:
-					buff_service.notify_damage_taken(live_target, result.health_damage)
+				buff_service.notify_damage_taken(live_target, result.health_damage)
 		if hitch_ratio > 0.0 and not hitch_targets.is_empty():
 			var echo_dmg := result.health_damage * hitch_ratio
 			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
@@ -327,9 +580,15 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 					h_ctx.hit_role = &"hitch_echo"
 					h_ctx.proc_depth = ctx.proc_depth + 1
 					ht.call(&"receive_damage", h_ctx, false, true)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"health_death", pulse_time)
 	if is_instance_valid(target) and not target.is_queued_for_deletion():
 		target.notify_damage_resolved(ctx, result.shell_damage + result.shield_damage + result.mana_shield_damage + result.health_damage)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"feedback", pulse_time)
 	_emit_resolution_events(battle, ctx, result, impact_position, target_buff_tags, target_buff_stacks)
+	if pulse_time >= 0:
+		pulse_time = Pressure.strike_mark(&"dispatch", pulse_time)
 	return result
 
 
@@ -449,34 +708,57 @@ static func roll_source_critical(ctx: DamageCtx) -> void:
 				ctx.damage_type = DamageCtx.DamageType.CRITICAL
 				ctx.damage *= effective_crit_multiplier(maxf(source.crit_multiplier, 1.0), ctx.target)
 	elif dmg_cat == DamageCtx.DamageCategory.MAGICAL:
-		if ctx.can_spell_crit:
-			var sc_chance: float = maxf(0.0, source.spell_crit_chance - crit_res)
-			if sc_chance > 0.0 and _next_randf() < sc_chance:
-				var sc_mult: float = source.spell_crit_multiplier
-				ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
-				ctx.is_spell_crit = true
-				ctx.damage *= effective_crit_multiplier(maxf(sc_mult, 1.0), ctx.target)
+		_roll_magic(ctx, source, ctx.target, crit_res)
 
 
-static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: DamageResult, impact_position: Vector3, target_buff_tags: Array[StringName], target_buff_stacks: Dictionary) -> void:
+static func _roll_magic(ctx: DamageCtx, source: BaseUnit, target: BaseUnit, crit_res: float) -> void:
+	if ctx.can_spell_crit:
+		var sc_chance: float = maxf(0.0, source.spell_crit_chance - crit_res)
+		if sc_chance > 0.0 and _next_randf() < sc_chance:
+			var sc_mult: float = source.spell_crit_multiplier
+			ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
+			ctx.is_spell_crit = true
+			ctx.damage *= effective_crit_multiplier(maxf(sc_mult, 1.0), target)
+
+
+static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: DamageResult, impact_position: Vector3, target_buff_tags: Variant, target_buff_stacks: Variant) -> void:
 	if battle == null or not battle.accepting_events:
 		return
 	var root_id := ctx.attack_uid
 	var total_dmg: float = result.shell_damage + result.shield_damage + result.health_damage
-	if not result.missed and total_dmg > 0.0 and is_instance_valid(ctx.source) and is_instance_valid(ctx.target) and battle.prepare_rule_only_event(&"on_damage_dealt", ctx.source, ctx.target):
+	var source := ctx.source
+	var target := ctx.target
+	var dealt: bool = not result.missed and total_dmg > 0.0 and is_instance_valid(source) and is_instance_valid(target) and battle.prepare_rule_only_event(&"on_damage_dealt", source, target,
+			ctx.damage_type == DamageCtx.DamageType.NORMAL and not ctx.is_spell_crit and not result.critical and not result.spell_critical)
+	if not dealt and not result.shell_broken and not result.killed:
+		return
+	if target_buff_tags == null:
+		var tags: Array[StringName] = []
+		target_buff_tags = tags
+		target_buff_stacks = {}
+	if dealt:
 		result.exposed = true
-		var dealt_payload := CombatEventPayload.create(&"on_damage_dealt", root_id, ctx.source, ctx.target, ctx.proc_depth, {
+		# This payload owns its metadata. Reuse immutable weak references, never
+		# the payload itself, because queued rules can outlive the damage call.
+		var dealt_payload := CombatEventPayload.new()
+		dealt_payload.event_name = &"on_damage_dealt"
+		dealt_payload.root_id = root_id
+		dealt_payload._source_ref = ctx._source_ref
+		dealt_payload._target_ref = ctx._target_ref
+		dealt_payload.depth = ctx.proc_depth
+		dealt_payload.meta = {
 			"attack_round": ctx.attack_round,
 			"is_secondary": ctx.is_secondary,
 			"tags": target_buff_tags,
 			"buff_stacks": target_buff_stacks,
-		})
+		}
 		dealt_payload.position = impact_position
 		dealt_payload.parent_event_id = ctx.parent_event_id
 		dealt_payload.damage_ctx = ctx
 		dealt_payload.damage_result = result
 		battle.emit_combat_event(&"on_damage_dealt", dealt_payload)
 	if result.shell_broken and battle.prepare_rule_only_event(&"on_shell_broken", ctx.source, ctx.target):
+		result.exposed = true
 		var shell_payload := CombatEventPayload.create(&"on_shell_broken", root_id, ctx.source, ctx.target, ctx.proc_depth, {"tags": target_buff_tags})
 		shell_payload.position = impact_position
 		shell_payload.parent_event_id = ctx.parent_event_id
@@ -496,6 +778,7 @@ static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: Dama
 			if is_instance_valid(kill_src) and (not kill_src.is_alive() or kill_src.is_queued_for_deletion()):
 				kill_src = null
 			by_illusion = ctx.fired_by_illusion
+		result.exposed = true
 		var kill_payload := CombatEventPayload.create(&"on_unit_killed", root_id, kill_src, ctx.target, ctx.proc_depth, {
 			"from_ult": ctx.from_ult, "tags": target_buff_tags, "buff_stacks": target_buff_stacks, "killed_by_illusion": by_illusion,
 		})

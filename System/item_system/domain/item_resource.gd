@@ -87,3 +87,10 @@ enum ITEM_RELEASE_TYPE{
 @export var attack_orb: Resource = null
 @export var consumable_level_up_amount: int = 0
 @export var element_affinity_bonuses: Dictionary = {}
+
+
+func has_runtime_effect() -> bool:
+	return (item_script != null or modifier_bundle != null or not random_affixes.is_empty()
+		or is_growth_equip or not unique_modifiers.is_empty() or attack_orb != null
+		or guaranteed_crit_interval > 0 or not element_affinity_bonuses.is_empty()
+		or consumable_level_up_amount > 0 or (code == "healing_potion" and value > 0.0))

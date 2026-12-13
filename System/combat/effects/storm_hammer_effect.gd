@@ -54,7 +54,7 @@ class _StormHammerRuntime extends EffectRuntime:
 
 		var impact: Node3D = vfx_sys.call(&"create_vfx", "hammer", VFXSystem.VFX_TYPE.DESTORY) if is_instance_valid(vfx_sys) else null
 		if is_instance_valid(impact):
-			target.add_child(impact)
+			WorldPose.attach_visual(target, impact)
 			impact.position.y = target._height * 0.5
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
 				vfx_sys.call(&"schedule_recycle", impact, 2.0)

@@ -86,6 +86,19 @@ func run() -> void:
 	check(cannon.item_map.has("axe"), "Right-click picks up obstructed TreasureChest into selected turret")
 
 	# Test ItemSystem.resolve_drop_position avoids existing turret footprint
+	if item_sys._indexed_loot:
+		for selectable in [false, true]:
+			if selectable:
+				cannon.add_to_group("selectable_units")
+			else:
+				cannon.remove_from_group("selectable_units")
+			for dx in [0.0, 1.0, 2.2, 3.0]:
+				var origin: Vector3 = cannon.global_position + Vector3.RIGHT * dx
+				var indexed: Vector3 = item_sys.resolve_drop_position(origin)
+				item_sys._indexed_loot = false
+				check(indexed == item_sys.resolve_drop_position(origin), "Indexed loot matches selectable towers")
+				item_sys._indexed_loot = true
+		print("M4_INDEXED_LOOT_OK")
 	var safe_drop: Vector3 = item_sys.resolve_drop_position(cannon.global_position, root.get_tree())
 	var drop_dist_xz := Vector2(safe_drop.x - cannon.global_position.x, safe_drop.z - cannon.global_position.z).length()
 	check(drop_dist_xz >= 2.2, "resolve_drop_position offsets new drops outside existing turret footprint (dist=%.2f)" % drop_dist_xz)

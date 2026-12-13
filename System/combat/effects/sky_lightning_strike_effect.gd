@@ -1,6 +1,8 @@
 class_name SkyLightningStrikeEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 const BatchHits = preload("res://System/combat/combat_batch_kernel.gd")
@@ -106,10 +108,14 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 
 		if hits is BatchHits:
 			var kernel := hits as BatchHits
+			if "--packed-strike-cues" in args and play_queued_strike.is_valid():
+				kernel.strike_system = vfx_sys
+				kernel.strike_play = play_queued_strike
+				kernel.strike_definition = _def
 			kernel.submit(targets, _def.impact_buff, enqueue, func(target: BaseUnit) -> void:
 				if not _def.audio_impact.is_empty():
 					CommonUtil.play_audio(target, _def.audio_impact, _def.audio_vol)
-			)
+			, use_batch and _def.strike_mode == StrikeMode.ALL_ENEMIES)
 			RTS_CTRL.add_trauma(_def.trauma, targets[0].get_world_position())
 			return
 		for target in targets:
@@ -162,7 +168,9 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			var impact := vfx_sys.create_vfx("hit_sparks", null, true, false)
 			if is_instance_valid(impact):
 				impact.global_position = impact_pos
-				if impact.has_method(&"play"):
+				if vfx_sys.stream_contacts and impact is VFXInstance:
+					impact.play_strike(vfx_sys)
+				elif impact.has_method(&"play"):
 					impact.call(&"play")
 		if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree():
 			return
@@ -171,7 +179,7 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			return
 		var sparks := vfx_sys.create_vfx("hit_sparks", null)
 		if is_instance_valid(sparks):
-			target.add_child(sparks)
+			WorldPose.attach_visual(target, sparks)
 			sparks.position.y = float(target.get(&"_height")) * 0.5
 			if sparks.has_method(&"play"):
 				sparks.call(&"play")

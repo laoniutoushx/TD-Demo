@@ -16,6 +16,25 @@ class GroupIndex extends RefCounted:
 	var next_order: int = 1
 
 var _groups: Dictionary = {} # StringName -> GroupIndex
+var _native_query: Variant
+var native_spatial_buckets := 0
+var _use_native := "--native-spatial" in OS.get_cmdline_user_args()
+
+
+func refresh_pose_binding(enemy: Enemy) -> void:
+	if not _use_native:
+		return
+	var mover := enemy._mover
+	if not mover.pose_authority:
+		if _native_query != null:
+			_native_query.unbind_row(enemy.get_instance_id())
+		return
+	if _native_query == null:
+		if not ClassDB.class_exists(&"TDSpatialQuery"):
+			return
+		_native_query = ClassDB.instantiate(&"TDSpatialQuery")
+	var slot := mover.pose_slot
+	_native_query.bind_row(enemy.get_instance_id(), mover.pose_store.native, slot, mover.pose_store.generations[slot])
 
 
 func _pack(cx: int, cz: int) -> int:
@@ -80,6 +99,8 @@ func register_unit(group: StringName, unit: BaseUnit) -> void:
 	g.unit_order[uid] = g.next_order
 	g.next_order += 1
 	g.pending_sync.append(unit)
+	if group == &"enemy" and unit is Enemy:
+		refresh_pose_binding(unit)
 
 
 func unregister_unit(group: StringName, unit: BaseUnit) -> void:
@@ -90,6 +111,8 @@ func unregister_unit(group: StringName, unit: BaseUnit) -> void:
 	if not g.unit_cell.has(uid):
 		return
 	var old_key: int = int(g.unit_cell[uid])
+	if group == &"enemy" and _native_query != null:
+		_native_query.unbind_row(uid)
 	g.unit_cell.erase(uid)
 	g.unit_order.erase(uid)
 	if g.cells.has(old_key):
@@ -146,7 +169,9 @@ func query_radius(group: StringName, center: Vector3, radius: float, planar: boo
 	var count := out_units.size()
 	if count > 1:
 		var order_map := g.unit_order
-		if count <= 16:
+		if count > 16 and _native_query != null and _native_query.has_method(&"order_hits"):
+			_native_query.order_hits(out_units, order_map)
+		elif count <= 16:
 			for i in range(1, count):
 				var item: BaseUnit = out_units[i]
 				var key_ord: int = int(order_map.get(item.get_instance_id(), 0))
@@ -179,7 +204,21 @@ func has_any_in_radius(group: StringName, center: Vector3, radius: float, planar
 	return _scan_radius(group, _groups[group], center, radius, planar, NO_QUERY_OUTPUT, true, excluded_team)
 
 
-func _scan_radius(group: StringName, g: GroupIndex, center: Vector3, radius: float, planar: bool, out_units: Array, find_enemy: bool, excluded_team: int) -> bool:
+# Unordered enemy auras share the normal spatial traversal, including
+# pending registrations and the exact order in which callbacks see entrants.
+func collect_aura(center: Vector3, radius: float, low: float, high: float,
+		present: Dictionary, current: Dictionary, hits: Array, buckets: Array) -> bool:
+	hits.clear()
+	buckets.clear()
+	if radius >= 0.0 and _groups.has(&"enemy"):
+		_scan_radius(&"enemy", _groups[&"enemy"], center, radius, true, buckets, false, 0, true)
+	native_spatial_buckets += buckets.size()
+	var unchanged: bool = _native_query.collect_aura(buckets, center, radius * radius, low, high, present, current, hits)
+	buckets.clear()
+	return unchanged
+
+
+func _scan_radius(group: StringName, g: GroupIndex, center: Vector3, radius: float, planar: bool, out_units: Array, find_enemy: bool, excluded_team: int, buckets_only := false) -> bool:
 	if not g.pending_sync.is_empty():
 		var pending := g.pending_sync
 		g.pending_sync = []
@@ -205,20 +244,28 @@ func _scan_radius(group: StringName, g: GroupIndex, center: Vector3, radius: flo
 			var cz: int = ((key >> 16) & 0xFFFF) - 32768
 			if cx < min_cx or cx > max_cx or cz < min_cz or cz > max_cz:
 				continue
-			if _collect_cell(g.cells[key], center, r2, planar, out_units, find_enemy, excluded_team):
+			if buckets_only:
+				out_units.append(g.cells[key])
+			elif _collect_cell(group, g.cells[key], center, r2, planar, out_units, find_enemy, excluded_team):
 				return true
 	else:
 		for cx in range(min_cx, max_cx + 1):
 			for cz in range(min_cz, max_cz + 1):
 				var key := _pack(cx, cz)
 				if g.cells.has(key):
-					if _collect_cell(g.cells[key], center, r2, planar, out_units, find_enemy, excluded_team):
+					if buckets_only:
+						out_units.append(g.cells[key])
+					elif _collect_cell(group, g.cells[key], center, r2, planar, out_units, find_enemy, excluded_team):
 						return true
 
 	return false
 
 
-func _collect_cell(bucket: Array, center: Vector3, r2: float, planar: bool, out_units: Array, find_enemy: bool, excluded_team: int) -> bool:
+func _collect_cell(group: StringName, bucket: Array, center: Vector3, r2: float, planar: bool, out_units: Array, find_enemy: bool, excluded_team: int) -> bool:
+	if not find_enemy and group == &"enemy" and _native_query != null:
+		native_spatial_buckets += 1
+		_native_query.collect(bucket, center, r2, planar, out_units)
+		return false
 	for i in range(bucket.size() - 1, -1, -1):
 		var raw: Variant = bucket[i]
 		if not is_instance_valid(raw):
@@ -250,4 +297,6 @@ func _collect_cell(bucket: Array, center: Vector3, r2: float, planar: bool, out_
 
 
 func clear() -> void:
+	native_spatial_buckets = 0
+	_native_query = null
 	_groups.clear()

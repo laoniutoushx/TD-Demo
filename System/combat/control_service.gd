@@ -13,13 +13,19 @@ const KNOWN_CAPABILITIES: Array[StringName] = [
 	&"CanBeTargeted", &"CanBeTargetedByMagic", &"CanMove", &"CanCast", &"CanAttack",
 ]
 
+static var direct_movement := "--direct-movement-control" in OS.get_cmdline_user_args()
+const MOVE_CAPABILITY := 5 # CanMove in KNOWN_CAPABILITIES
 const FLAT_LEASE_BASE := 1 << 60
+const INLINE_MOVE_BASE := 1 << 61
+var _inline_move := "--inline-move-lease" in OS.get_cmdline_user_args()
 
 class UnitControls extends RefCounted:
 	var counts := PackedInt32Array([0, 0, 0, 0, 0, 0, 0, 0])
 	var slots: Array[int] = []
+	var move_generation := 0
 	var target_id: int
 	var target_ref: WeakRef
+	var movement_transition: Callable
 	var mask_update: Callable
 	var state_changed: Callable
 
@@ -32,7 +38,7 @@ var _flat_offsets := PackedInt32Array()
 var _flat_free: Array[int] = []
 var _next_flat_generation := 1
 
-func register_unit_target(target: Object, mask_update: Callable, state_changed: Callable) -> void:
+func register_unit_target(target: Object, mask_update: Callable, state_changed: Callable, movement_transition := Callable()) -> void:
 	if not _flat_control:
 		return
 	var target_id := target.get_instance_id()
@@ -41,6 +47,7 @@ func register_unit_target(target: Object, mask_update: Callable, state_changed: 
 	var controls := UnitControls.new()
 	controls.target_id = target_id
 	controls.target_ref = weakref(target)
+	controls.movement_transition = movement_transition
 	controls.mask_update = mask_update
 	controls.state_changed = state_changed
 	_registered_units[target_id] = controls
@@ -120,7 +127,7 @@ func acquire_registered(target: Object, locks: MovementLocks, row: int, capabili
 func acquire_movement(target: Object, locks: MovementLocks, row: int) -> void:
 	var controls: UnitControls = _registered_units.get(target.get_instance_id())
 	if controls != null:
-		_acquire_flat(target, controls, KNOWN_CAPABILITIES.find(&"CanMove"), locks, row)
+		_acquire_flat(target, controls, MOVE_CAPABILITY, locks, row)
 	else:
 		var lease := acquire(target, &"CanMove")
 		locks.ids[row] = lease.id
@@ -128,7 +135,9 @@ func acquire_movement(target: Object, locks: MovementLocks, row: int) -> void:
 
 
 func release_movement(id: int, generation: int) -> void:
-	if id >= FLAT_LEASE_BASE:
+	if id >= INLINE_MOVE_BASE:
+		_release_inline(id - INLINE_MOVE_BASE, generation)
+	elif id >= FLAT_LEASE_BASE:
 		_release_slot(id - FLAT_LEASE_BASE, generation)
 	else:
 		release(CombatTypes.Lease.create(id, generation, &"control"))
@@ -136,6 +145,18 @@ func release_movement(id: int, generation: int) -> void:
 
 func _acquire_flat(target: Object, controls: UnitControls, capability: int,
 		locks: MovementLocks = null, row := -1) -> CombatTypes.Lease:
+	# The first registered movement lock lives on the existing target row.
+	# Additional owners use normal flat leases and the same capability count.
+	if (_inline_move and locks != null and capability == MOVE_CAPABILITY
+			and controls.move_generation == 0 and controls.target_id > 0 and controls.target_id < FLAT_LEASE_BASE):
+		controls.move_generation = _next_flat_generation
+		_next_flat_generation += 1
+		locks.ids[row] = INLINE_MOVE_BASE + controls.target_id
+		locks.generations[row] = controls.move_generation
+		controls.counts[capability] += 1
+		if controls.counts[capability] == 1:
+			_activate_capability(target, controls, capability)
+		return null
 	var slot: int
 	if _flat_free.is_empty():
 		slot = _flat_targets.size()
@@ -161,14 +182,44 @@ func _acquire_flat(target: Object, controls: UnitControls, capability: int,
 		locks.ids[row] = FLAT_LEASE_BASE + slot
 		locks.generations[row] = generation
 	if controls.counts[capability] == 1:
-		var name := KNOWN_CAPABILITIES[capability]
-		if not _target_caps.has(controls.target_id):
-			_target_caps[controls.target_id] = capability
-		else:
-			_capability_map(controls.target_id)[name] = capability
-		_targets[controls.target_id] = controls.target_ref
-		_notify_target(target, name, false)
+		_activate_capability(target, controls, capability)
 	return lease
+
+
+# The caller has proved no other owner or external callbacks are present.
+# Use the normal inline ID range so overlaps, clear and promotion stay valid.
+func acquire_cohort_move(controls: UnitControls, locks: MovementLocks, row: int) -> void:
+	var tid := controls.target_id
+	controls.move_generation = _next_flat_generation
+	_next_flat_generation += 1
+	locks.ids[row] = INLINE_MOVE_BASE + tid
+	locks.generations[row] = controls.move_generation
+	controls.counts[MOVE_CAPABILITY] = 1
+	_target_caps[tid] = MOVE_CAPABILITY
+	_targets[tid] = controls.target_ref
+	controls.movement_transition.call(false)
+
+
+func _activate_capability(target: Object, controls: UnitControls, capability: int) -> void:
+	var name := KNOWN_CAPABILITIES[capability]
+	if not _target_caps.has(controls.target_id):
+		_target_caps[controls.target_id] = capability
+	else:
+		_capability_map(controls.target_id)[name] = capability
+	_targets[controls.target_id] = controls.target_ref
+	if (direct_movement and capability == MOVE_CAPABILITY and controls.movement_transition.is_valid()
+			and not control_changed.has_connections()):
+		controls.movement_transition.call(false)
+	else:
+		_notify_target(target, name, false)
+
+
+func _release_inline(target_id: int, generation: int) -> void:
+	var controls: UnitControls = _registered_units.get(target_id)
+	if controls == null or generation <= 0 or controls.move_generation != generation:
+		return
+	controls.move_generation = 0
+	_release_capability(controls, MOVE_CAPABILITY)
 
 
 func _release_flat(lease: CombatTypes.Lease) -> void:
@@ -189,6 +240,10 @@ func _release_slot(slot: int, generation: int) -> void:
 		controls.slots[offset] = last_slot
 		_flat_offsets[last_slot] = offset
 	_free_flat_slot(slot)
+	_release_capability(controls, capability)
+
+
+func _release_capability(controls: UnitControls, capability: int) -> void:
 	controls.counts[capability] -= 1
 	if controls.counts[capability] != 0:
 		return
@@ -200,7 +255,11 @@ func _release_slot(slot: int, generation: int) -> void:
 		_target_caps.erase(controls.target_id)
 	var target: Object = controls.target_ref.get_ref()
 	if is_instance_valid(target):
-		_notify_target(target, name, true)
+		if (direct_movement and capability == MOVE_CAPABILITY and controls.movement_transition.is_valid()
+				and not control_changed.has_connections()):
+			controls.movement_transition.call(true)
+		else:
+			_notify_target(target, name, true)
 
 
 func _free_flat_slot(slot: int) -> void:
@@ -211,6 +270,12 @@ func _free_flat_slot(slot: int) -> void:
 
 func release(lease: CombatTypes.Lease) -> void:
 	if lease == null or not lease.is_valid():
+		return
+	if lease.id >= INLINE_MOVE_BASE:
+		var tid := lease.id - INLINE_MOVE_BASE
+		var generation := lease.generation
+		lease.invalidate()
+		_release_inline(tid, generation)
 		return
 	if lease.id >= FLAT_LEASE_BASE:
 		_release_flat(lease)
@@ -325,8 +390,13 @@ func _notify_target(target: Object, capability: StringName, allowed: bool) -> vo
 	if _flat_control:
 		var controls: UnitControls = _registered_units.get(target.get_instance_id())
 		if controls != null:
+			# Only the built-in movement consumer opts into the fused transition.
+			if capability == &"CanMove" and controls.movement_transition.is_valid() and not control_changed.has_connections():
+				controls.movement_transition.call(allowed)
+				return
 			controls.mask_update.call(capability, allowed)
-			control_changed.emit(target, capability, allowed)
+			if control_changed.has_connections():
+				control_changed.emit(target, capability, allowed)
 			if controls.state_changed.is_valid() and is_allowed(target, capability) == allowed:
 				controls.state_changed.call(capability, allowed)
 			return

@@ -29,6 +29,8 @@ var level_controller: LevelController
 var wave_resources: Array[WaveResource]
 
 var cur_wave_spawner
+# Session-only spawn pacing. Empty in normal campaigns.
+var spawn_admission: Callable
 var all_spawning_finished := false
 var live_enemies: Dictionary = {}
 var wave_live_counts: Dictionary = {}
@@ -106,7 +108,7 @@ func _finish_trial(index: int) -> void:
 	var player := SOS.main.player_controller
 	player.set_money(self, player.money + (120 if index == -4 else 80))
 	if index == -4 and is_instance_valid(SystemUtil.item_system):
-		SystemUtil.item_system.backpack_items.append(preload("res://Content/items/healing_potion.tres").duplicate())
+		SystemUtil.item_system.backpack_items.append(load("res://Content/items/healing_potion.tres").duplicate())
 
 
 func resource_batch_status(wood: bool) -> String:
@@ -261,13 +263,26 @@ func _spawn_minion_on_path(source_enemy: Enemy, res: EnemyResource, count: int, 
 				register_enemy(minion, wave_idx)
 
 
+# Child actors share their parent's rig, not the generic unit animation names.
+func _inherit_visuals(child: EnemyResource, parent: BaseUnitResource) -> void:
+	child.model_path = parent.model_path
+	child.animation_player_path = parent.animation_player_path
+	child.animation_tree_path = parent.animation_tree_path
+	child.anim_idle = parent.anim_idle
+	child.anim_walk = parent.anim_walk
+	child.anim_run = parent.anim_run
+	child.anim_death = parent.anim_death
+	child.anim_attack = parent.anim_attack
+	child.anim_release = parent.anim_release
+
+
 func _on_splitter_spawn_requested(dead_enemy: Enemy, count: int, wave_idx: int) -> void:
 	if dead_enemy == null or dead_enemy.clazz == null:
 		return
 	var child_res := EnemyResource.new()
 	child_res.clz_name = &"splitter_child"
 	child_res.title = "分裂子怪"
-	child_res.model_path = dead_enemy.clazz.model_path
+	_inherit_visuals(child_res, dead_enemy.clazz)
 	child_res.max_health = maxf(25.0, dead_enemy.max_health * 0.30)
 	child_res.move_speed = maxf(2.0, dead_enemy.move_speed * 1.1)
 	child_res.armor_amount = dead_enemy.armor_amount * 0.5
@@ -282,7 +297,7 @@ func _on_boss_summon_requested(boss: Enemy, count: int, wave_idx: int) -> void:
 	var add_res := EnemyResource.new()
 	add_res.clz_name = &"boss_summon_add"
 	add_res.title = "兽人召唤兵"
-	add_res.model_path = boss.clazz.model_path
+	_inherit_visuals(add_res, boss.clazz)
 	add_res.max_health = maxf(60.0, boss.max_health * 0.04)
 	add_res.move_speed = maxf(2.5, boss.move_speed * 1.15)
 	add_res.population_weight = 1

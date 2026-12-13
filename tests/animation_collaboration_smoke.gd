@@ -187,6 +187,7 @@ func _run() -> void:
 			assert(pair[0].global_transform.is_equal_approx(pair[1].global_transform))
 		if "--native-ranges" in OS.get_cmdline_user_args():
 			assert(driver._kernel.ranges)
+			var builds: int = driver._kernel.corridor_builds
 			var earlier = _build_unit_with_ap(BaseUnitCls, EnemyCls)
 			curved.add_child(earlier)
 			earlier._sim_active = true
@@ -205,11 +206,52 @@ func _run() -> void:
 			driver._physics_process(1.0 / 60.0)
 			assert(is_equal_approx(pair[1].progress, before + 9.0 / 60.0))
 			assert(is_equal_approx(pair[1].health, 51.0))
+			if "--range-effects" in OS.get_cmdline_user_args():
+				assert(driver._kernel.range_effects)
+				var healed := []
+				var actor = pair[1]
+				var observe := func(unit, amount):
+					healed.append([unit.health, amount])
+					if healed.size() == 6:
+						unit.move_speed = 12.0
+				actor.health_changed.connect(observe)
+				for tick in 8:
+					before = actor.progress
+					driver._physics_process(1.0 / 60.0)
+					assert(is_equal_approx(actor.progress, before + actor.move_speed / 60.0))
+					assert(is_equal_approx(actor.health, 52.0 + tick))
+					if tick == 4:
+						assert(actor._mover.range_bound)
+				actor.health_changed.disconnect(observe)
+				assert(healed.size() == 8 and healed[5] == [56.0, -1.0])
+				actor.health = 100.0
+				driver._physics_process(1.0 / 60.0)
+				assert(not driver._kernel._effects_slots.has(actor))
+				actor.health = 90.0
+				driver._physics_process(1.0 / 60.0)
+				assert(actor.health == 91.0)
+				actor.health = 100.0
+				actor.health -= 0.00001
+				assert(driver._kernel._effects_slots.has(actor))
+				driver._physics_process(1.0 / 60.0)
+				assert(actor.health == 100.0 and not driver._kernel._effects_slots.has(actor))
+				print("M4_RANGE_EFFECTS_OK")
 			# Retiring slot zero moves the second actor into its old kernel row.
 			driver.unregister_enemy(pair[1])
 			before = earlier.progress
 			driver._physics_process(1.0 / 60.0)
 			assert(is_equal_approx(earlier.progress, before + 10.0 / 60.0))
+			if "--incremental-corridor" in OS.get_cmdline_user_args():
+				assert(driver._kernel.incremental)
+				assert(driver._kernel.corridor_builds == builds)
+				for cycle in 64:
+					driver.register_enemy(pair[1])
+					before = earlier.progress
+					driver._physics_process(1.0 / 60.0)
+					assert(is_equal_approx(earlier.progress, before + 10.0 / 60.0))
+					driver.unregister_enemy(pair[1])
+				assert(driver._kernel.corridor_builds == builds)
+				print("M4_INCREMENTAL_CORRIDOR_OK")
 			driver.unregister_enemy(earlier)
 			print("NATIVE_RANGE_REENTRY_OK")
 		else:

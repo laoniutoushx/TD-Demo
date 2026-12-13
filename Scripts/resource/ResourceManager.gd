@@ -1,6 +1,25 @@
 class_name ResourceManager extends Node
 
 
+# These scenes and definitions reference gameplay scripts themselves. Keep
+# strong references on the session node, outside the script dependency graph.
+const COMBAT_PATHS: Array[String] = [
+	"res://generic-scenes-and-nodes/3d/FadedCircle3D.tscn",
+	"res://Content/items/healing_potion.tres",
+	"res://Content/items/level_up_elixir.tres",
+	"res://Content/items/enlightenment_tome.tres",
+	"res://System/skill_system/resources/effect/cleave_attack.tres",
+	"res://Components/range_indicator/range_indicator.tscn",
+	"res://VFX/scorch/vfx_burn_decal.tscn",
+]
+var _combat_resources: Array[Resource] = []
+
+
+func _init() -> void:
+	for path in COMBAT_PATHS:
+		_combat_resources.append(load(path))
+
+
 @export var extensions: Array[String] = []
 @export var res_paths: Array[String] = []
 
@@ -43,6 +62,8 @@ func _scan_directory(dir: DirAccess, current_path: String) -> void:
 	var file_name = dir.get_next()
 	
 	while file_name != "":
+		if current_path.begins_with("res://") and not OS.has_feature("editor") and not dir.current_is_dir():
+			file_name = file_name.trim_suffix(".remap").trim_suffix(".import")
 		var full_path = current_path.path_join(file_name)
 		
 		if dir.current_is_dir():

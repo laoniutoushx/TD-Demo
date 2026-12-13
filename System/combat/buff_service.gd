@@ -19,7 +19,8 @@ var _combat_time := 0.0
 var _hard_control_windows: Dictionary = {}
 
 var _next_lease_id: int = 1
-var _generations: Dictionary = {}       # lease_id -> generation
+# IDs increase for the service lifetime, including across clear(). Never recycle them.
+const INITIAL_LEASE_GENERATION := 1
 var _leases: Dictionary = {}            # lease_id -> {target_id, group_key, source_key, generation, attr_leases, ctrl_leases, remaining, period_accum, definition, context}
 var use_shared_expiry_display := "--no-expiry-shared-display" not in OS.get_cmdline_user_args()
 var _expiry_display_depth := 0
@@ -71,15 +72,15 @@ func _remove_control(i: int) -> void:
 	var definition := _timed.definitions[i]
 	var id := _timed.ids[i]
 	var version := _timed.generations[i]
-	var index: int = _expiry_heap_indices.get(_timed.leases[i], -1)
-	if index >= 0:
-		_heap_remove(index)
+	_cancel_expiry(_timed.leases[i])
 	_timed.erase(i)
 	_invalidate_hit_traits(tid)
 	_burn_cache.erase(tid)
 	var started := Pressure.expiry_begin()
 	control_service.release_movement(id, version)
 	Pressure.expiry_end(&"control_callbacks", started)
+	if started >= 0 and Pressure.profile_strike:
+		Pressure.strike_mark(&"release_inline" if id >= ControlService.INLINE_MOVE_BASE else &"release_other", started)
 	var target := _get_target(tid)
 	if is_instance_valid(target):
 		buff_removed.emit(target, definition.buff_id, key)
@@ -103,14 +104,54 @@ var _burn_cache: Dictionary = {}
 var _validated_assets: Dictionary = {}
 var _groups: Dictionary = {}            # target_id -> {group_key -> {lease_ids: Array[int], stacking, definition, source_map: {source_key -> lease_id}}}
 var _targets: Dictionary = {}           # target_id -> WeakRef
+
+# Only one definition per key is indexed. Mixed groups stay on the scalar path.
+# Store the same target weak references used by the service, never actor owners.
+class AuraMembers:
+	var definition: BuffDefinition
+	var refs := {}
+
+var _aura_members := {}
+var _index_auras := "--native-capped-aura" in OS.get_cmdline_user_args()
+
+
+func _index_single_stack(target_id: int, key: StringName, definition: BuffDefinition, group: Dictionary) -> void:
+	var index: AuraMembers = _aura_members.get(key)
+	if index != null:
+		index.refs.erase(target_id)
+	if (definition.max_stacks != 1 or definition.lifetime_mode != CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+			or group.lease_ids.size() != 1 or group.definition != definition
+			or not _groups.has(target_id) or not is_same(_groups[target_id].get(key), group)
+			or not _targets.has(target_id) or (index != null and index.definition != definition)):
+		return
+	if index == null:
+		index = AuraMembers.new()
+		index.definition = definition
+		_aura_members[key] = index
+	index.refs[target_id] = _targets[target_id]
+
+
+func _unindex_stack(target_id: int, key: StringName) -> void:
+	var index: AuraMembers = _aura_members.get(key)
+	if index != null:
+		index.refs.erase(target_id)
+		if index.refs.is_empty():
+			_aura_members.erase(key)
+
+
 var _hooked_targets: Dictionary = {}    # target_id -> true
 var _source_leases: Dictionary = {}     # source_id -> Dictionary(lease_id -> true)
 var _hooked_sources: Dictionary = {}    # source_id -> true
 var _active_sustained: Array[Dictionary] = []
 var _dying_targets: Dictionary = {}     # target_id -> true (death hook re-entrancy guard)
 var _resist_def_cache: Dictionary = {}  # deterministic enemy resist cache (move_slow / periodic_debuff only)
+# Prepared STACK leases share one weak source. REFRESH can replace its
+# source independently, so it keeps using the per-lease validity check.
+var _stack_sources: Dictionary = {} # WeakRef -> set of live lease ids
 var _source_present_lids: Dictionary = {} # lease_id -> true (WHILE_SOURCE_PRESENT leases)
 # Parallel min-heap columns. Lease IDs and generations keep their full integer range.
+var _use_native_timeline := "--native-buff-timeline" in OS.get_cmdline_user_args()
+var _timeline: Object
 var _heap_times := PackedFloat64Array()
 var _heap_lids := PackedInt64Array()
 var _heap_generations := PackedInt64Array()
@@ -140,6 +181,16 @@ class PreparedSource extends RefCounted:
 		reference = weakref(source)
 
 
+static func is_isolated_control(definition: BuffDefinition) -> bool:
+	return (definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED and definition.period == 0.0
+		and definition.controls.size() == 1 and definition.controls[0] in ControlService.KNOWN_CAPABILITIES
+		and definition.modifiers.is_empty() and definition.cues.is_empty()
+		and definition.status_meta_flag == &"" and definition.max_stack_effects.is_empty()
+		and definition.on_expire_effects.is_empty() and definition.on_owner_death_effects.is_empty()
+		and definition.damage_threshold_to_detonate == 0.0 and definition.hitch_share_ratio == 0.0
+		and definition.mana_shield_absorb_ratio == 0.0)
+
+
 func reserve_timed_controls(count: int) -> void:
 	if use_timed_store:
 		_timed.reserve(count)
@@ -147,6 +198,212 @@ func reserve_timed_controls(count: int) -> void:
 
 func prepare_source(source: Object) -> PreparedSource:
 	return PreparedSource.new(source) if is_instance_valid(source) else null
+
+
+func _insert_control(target: Object, target_id: int, source_key: int, source_ref: WeakRef,
+		definition: BuffDefinition, group_key: StringName, duration: float,
+		retain_handle: bool, capability := -1) -> CombatTypes.Lease:
+	var token := _alloc_lease_id()
+	var version: int = INITIAL_LEASE_GENERATION
+	var row_index := _timed.insert(target_id, source_key, source_ref, definition,
+		group_key, token, version, duration, _combat_time, capability)
+	_heap_push(_timed.deadlines[row_index], token, 1, _HEAP_KIND_EXPIRE)
+	control_service.acquire_registered(target, _timed, row_index, _timed.capabilities[row_index])
+	if _timed.by_lease.has(token) or _leases.has(token):
+		buff_applied.emit(target, definition.buff_id, group_key)
+	Pressure.peak("timed_control_slots", _timed.by_lease.size())
+	return CombatTypes.Lease.create(token, version, &"buff") if retain_handle else null
+
+
+# Internal only. CombatBatchKernel verifies the entire unobservable span.
+# Timers still use the ordinary heap and IDs, including after promotion.
+func acquire_timed_control_batch(definition: BuffDefinition, prepared: PreparedSource,
+		group: StringName, targets: Array, durations: PackedFloat64Array) -> bool:
+	if (targets.is_empty() or _timeline == null or not _timeline.has_method(&"insert_stuns")
+			or not use_timed_store or _expiry_display_depth != 0 or control_service.control_changed.has_connections()
+			or prepared.validated_definition != definition or prepared.validation_owner_id != get_instance_id()
+			or prepared.validation_epoch != _asset_validation_epoch):
+		return false
+	_timed.reserve(targets.size())
+	var ok: bool = _timeline.insert_stuns(self, _timed, targets, durations, [
+		ControlService.MOVE_CAPABILITY, ControlService.KNOWN_CAPABILITIES.size(), ControlService.INLINE_MOVE_BASE,
+		prepared.instance_id, prepared.reference, definition, group, _combat_time + CONTROL_DURATION_CAP[0], _combat_time])
+	if ok and _track_hit_traits_revision:
+		hit_traits_revision += targets.size()
+	return ok
+
+
+# Ordered portion of a validated, unobserved single-capability cohort. Never
+# delay activation across another hit. A second owner uses ordinary promotion.
+func try_cohort_stun(definition: BuffDefinition, prepared: PreparedSource, target: Node,
+		group: StringName) -> bool:
+	var mark := Time.get_ticks_usec() if Pressure.profile_strike else -1
+	var id := target.get_instance_id()
+	if (prepared.validated_definition != definition or prepared.validation_owner_id != get_instance_id()
+			or prepared.validation_epoch != _asset_validation_epoch or _expiry_display_depth > 0
+			or not target.is_in_group(&"enemy") or target.is_queued_for_deletion()
+			or control_service._target_caps.has(id) or not target.immune_tags.is_empty()
+			or target.is_magic_immune()):
+		return false
+	var window: float = _hard_control_windows.get(id, -1.0)
+	if window >= 0.0 and _combat_time >= window and _combat_time < window + CONTROL_RESIST_WINDOW[0]:
+		return false
+	var controls: ControlService.UnitControls = control_service._registered_units[id]
+	if controls.move_generation != 0 or id <= 0 or id >= ControlService.FLAT_LEASE_BASE:
+		return false
+	if controls.movement_transition != target._apply_movement_control:
+		return false
+	window = _combat_time + CONTROL_DURATION_CAP[0]
+	_hard_control_windows[id] = window
+	var configured: float = target.clazz.hard_control_resist
+	var resistance := clampf(configured, 0.0, 0.95) if configured >= 0.0 else ENEMY_RESISTANCE[0]
+	var duration := minf(definition.duration * (1.0 - resistance), window - _combat_time)
+	if duration < 0.0:
+		return false
+	if mark >= 0:
+		mark = Pressure.strike_mark(&"control_check", mark)
+	_invalidate_hit_traits(id)
+	_burn_cache.erase(id)
+	if not _hooked_targets.has(id):
+		_ensure_target_hooks(target, id)
+	if mark >= 0:
+		mark = Pressure.strike_mark(&"control_hook", mark)
+	var token := _alloc_lease_id()
+	var row: int = _timed.insert(id, prepared.instance_id, prepared.reference, definition, group, token,
+			INITIAL_LEASE_GENERATION, duration, _combat_time, ControlService.MOVE_CAPABILITY)
+	_heap_push(_timed.deadlines[row], token, 1, _HEAP_KIND_EXPIRE)
+	if mark >= 0:
+		mark = Pressure.strike_mark(&"control_store", mark)
+	control_service.acquire_cohort_move(controls, _timed, row)
+	if mark >= 0:
+		Pressure.strike_mark(&"control_move", mark)
+	return true
+
+
+# The caller has already checked isolated CanMove, normal enemy and registered
+# control state. Validate the first application through the full service.
+func apply_prepared_stun(definition: BuffDefinition, prepared: PreparedSource, target: Node,
+		ordinary_enemy := false) -> void:
+	var id := target.get_instance_id()
+	if (prepared.validated_definition != definition or prepared.validation_owner_id != get_instance_id()
+			or prepared.validation_epoch != _asset_validation_epoch or _expiry_display_depth > 0
+			or not target.is_in_group(&"enemy") or target.is_queued_for_deletion()):
+		acquire(definition, prepared.reference.get_ref(), target, {}, prepared, false)
+		return
+	var duration: float
+	if (ControlService.direct_movement and ordinary_enemy
+			and not control_service._target_caps.has(id) and not _hard_control_windows.has(id)
+			and target.immune_tags.is_empty() and &"buff" not in definition.tags):
+		# The first unopposed lock opens a full tier-zero resistance window.
+		var immune: bool = target.is_invulnerable() if definition.pierces_magic_immune else target.is_magic_immune()
+		if immune:
+			return
+		var configured: float = target.clazz.hard_control_resist
+		var resistance: float = clampf(configured, 0.0, 0.95) if configured >= 0.0 else ENEMY_RESISTANCE[0]
+		var window: float = _combat_time + CONTROL_DURATION_CAP[0]
+		_hard_control_windows[id] = window
+		duration = minf(definition.duration * (1.0 - resistance), window - _combat_time)
+	else:
+		if _is_immune(target, definition):
+			return
+		duration = _resisted_control_duration(definition, target, target.get(&"clazz"), 0)
+	if duration < 0.0:
+		return
+	_invalidate_hit_traits(id)
+	_burn_cache.erase(id)
+	if not _hooked_targets.has(id):
+		_ensure_target_hooks(target, id)
+	var group := definition.group_id if definition.group_id != &"" else definition.buff_id
+	_insert_control(target, id, prepared.instance_id, prepared.reference, definition, group, duration,
+		false, ControlService.MOVE_CAPABILITY)
+
+
+# An already-full, non-timed STACK does not acquire a lease. Preserve
+# immunity, invalidation and synchronous buff_updated, including reentry.
+# Only emitters which do not expose an invalid handle may take this path.
+func notify_full_stack(definition: BuffDefinition, prepared: PreparedSource, target: Object, tid: int) -> bool:
+	if (prepared == null or prepared.validated_definition != definition
+			or prepared.validation_epoch != _asset_validation_epoch or prepared.validation_owner_id != get_instance_id()
+			or definition.lifetime_mode != CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+			or definition.stacking != CombatTypes.StackingPolicy.STACK or definition.max_stacks <= 0
+			or _expiry_display_depth > 0 or not _hooked_targets.has(tid)):
+		return false
+	var groups: Variant = _groups.get(tid)
+	if groups == null:
+		return false
+	var key := definition.group_id if definition.group_id != &"" else definition.buff_id
+	var group: Variant = groups.get(key)
+	if group == null or group.definition != definition or group.stacking != CombatTypes.StackingPolicy.STACK:
+		return false
+	if group.lease_ids.size() < definition.max_stacks:
+		return false
+	if (target is Node and target.is_queued_for_deletion()) or (target.has_method(&"is_alive") and not target.call(&"is_alive")) or _is_immune(target, definition):
+		return true
+	_invalidate_hit_traits(tid)
+	_burn_cache.erase(tid)
+	if Pressure.profile_scale_work:
+		Pressure.count("capped_stacks")
+		Pressure.count("capped_shortcuts")
+	buff_updated.emit(target, definition.buff_id, key)
+	return true
+
+
+# The caller owns a captured, ordered list. Never group by resistance or
+# deduplicate targets: each update can synchronously remove the next lease.
+func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: Array) -> void:
+	var prepared := prepare_source(source)
+	var empty := {}
+	var refreshed := 0
+	for target in targets:
+		if not is_instance_valid(target):
+			continue
+		if (prepared != null and is_instance_valid(source) and target is Node
+				and target.get_script() != null and target.get_script().resource_path == "res://Unit/enemy/enemy.gd"
+				and prepared.validated_definition == definition
+				and prepared.validation_epoch == _asset_validation_epoch and _expiry_display_depth == 0
+				and definition.group_id == &"move_slow" and definition.controls.is_empty()
+				and definition.stacking == CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
+				and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED
+				and _refresh_impact_slow(definition, prepared.instance_id, target)):
+			refreshed += 1
+			continue
+		acquire(definition, source, target, empty, prepared, false)
+	if Pressure.sample_damage_sources:
+		Pressure.count_work(&"impact_targets", targets.size())
+		Pressure.count_work(&"impact_refreshes", refreshed)
+
+
+func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: Node) -> bool:
+	var tid := target.get_instance_id()
+	var groups: Variant = _groups.get(tid)
+	if groups == null or not groups.has(&"move_slow") or not _hooked_targets.has(tid):
+		return false
+	var group: Dictionary = groups[&"move_slow"]
+	if group.stacking != definition.stacking:
+		return false
+	var lid: int = group.source_map.get(source_id, -1)
+	if lid < 0 or not _leases.has(lid):
+		return false
+	var entry: Dictionary = _leases[lid]
+	if (entry.get("is_alias", false) or not entry.get("context", {}).is_empty() or target.is_queued_for_deletion()
+			or not target.is_in_group(&"enemy") or not target.has_method(&"is_alive")):
+		return false
+	if not target.is_alive() or _is_immune(target, definition):
+		return false
+	var enemy_type: Variant = target.get(&"clazz")
+	if enemy_type == null:
+		return false
+	var tier := 2 if enemy_type.get(&"is_boss") == true else int(int(enemy_type.get(&"population_weight")) >= 2)
+	var effective := _resisted_enemy_buff(definition, enemy_type, tier)
+	if entry.definition != effective:
+		return false
+	_invalidate_hit_traits(tid)
+	_burn_cache.erase(tid)
+	entry.duration = effective.duration
+	group.definition = effective
+	_schedule_expire(lid, entry, effective.duration)
+	buff_updated.emit(target, effective.buff_id, &"move_slow")
+	return true
 
 
 func acquire(definition: BuffDefinition, source_token: Variant, target: Object, context: Dictionary = {}, prepared_source: PreparedSource = null, retain_handle := true) -> CombatTypes.Lease:
@@ -208,25 +465,10 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			_materialize_control(target_id)
 		elif (not _groups.has(target_id) and source_key is int and context.is_empty()
 				and control_service._registered_units.has(target_id)
-				and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED and definition.period == 0.0
-				and definition.controls.size() == 1 and definition.controls[0] in ControlService.KNOWN_CAPABILITIES
-				and definition.modifiers.is_empty() and definition.cues.is_empty()
-				and definition.status_meta_flag == &"" and definition.max_stack_effects.is_empty()
-				and definition.on_expire_effects.is_empty() and definition.on_owner_death_effects.is_empty()
-				and definition.damage_threshold_to_detonate == 0.0 and definition.hitch_share_ratio == 0.0
-				and definition.mana_shield_absorb_ratio == 0.0):
+				and is_isolated_control(definition)):
 			if source_ref == null:
 				source_ref = _source_weakref(source_token)
-			var token := _alloc_lease_id()
-			var version: int = _generations[token]
-			var row_index := _timed.insert(target_id, source_key, source_ref, definition,
-				group_key, token, version, duration, _combat_time)
-			_heap_push(_timed.deadlines[row_index], token, 1, _HEAP_KIND_EXPIRE)
-			control_service.acquire_registered(target, _timed, row_index, _timed.capabilities[row_index])
-			if _timed.by_lease.has(token) or _leases.has(token):
-				buff_applied.emit(target, definition.buff_id, group_key)
-			Pressure.peak("timed_control_slots", _timed.by_lease.size())
-			return CombatTypes.Lease.create(token, version, &"buff") if retain_handle else null
+			return _insert_control(target, target_id, source_key, source_ref, definition, group_key, duration, retain_handle)
 	if not _groups.has(target_id):
 		_groups[target_id] = {}
 	var target_groups: Dictionary = _groups[target_id]
@@ -316,7 +558,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			if _definition_effects_differ(p_old_def, definition):
 				_reapply_entry_effects(primary_entry, target, group_key, definition)
 		var new_lid: int = _alloc_lease_id()
-		var new_gen: int = _generations[new_lid]
+		var new_gen: int = INITIAL_LEASE_GENERATION
 		var alias_entry := {
 			"target_id": target_id,
 			"group_key": group_key,
@@ -350,6 +592,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 				var e_entry: Dictionary = _leases[e_id]
 				_schedule_expire(e_id, e_entry, maxf(_get_remaining(e_entry), duration))
 	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks:
+		if Pressure.profile_scale_work:
+			Pressure.count("capped_stacks")
 		var oldest_lid: int = int(lease_ids[0])
 		for lid in lease_ids:
 			var candidate_lid: int = int(lid)
@@ -363,7 +607,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		return CombatTypes.Lease.invalid(&"buff")
 
 	var lid: int = _alloc_lease_id()
-	var gen: int = _generations[lid]
+	var gen: int = INITIAL_LEASE_GENERATION
 	if (_compact_stuns and is_new_group and prepared_source != null and context.is_empty()
 			and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED and definition.period == 0.0
 			and definition.controls.size() == 1 and definition.controls[0] == &"CanMove"
@@ -446,12 +690,19 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 	if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 		_schedule_expire(lid, new_entry, duration)
 	elif definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
-		_source_present_lids[lid] = true
+		if source_ref != null and definition.stacking == CombatTypes.StackingPolicy.STACK:
+			if not _stack_sources.has(source_ref):
+				_stack_sources[source_ref] = {}
+			_stack_sources[source_ref][lid] = true
+		else:
+			_source_present_lids[lid] = true
 	if definition.period > 0.0 and not definition.periodic_effects.is_empty():
 		if definition.lifetime_mode != CombatTypes.LifetimeMode.TIMED or definition.period <= duration + 1e-6:
 			_schedule_periodic(lid, new_entry, _combat_time + definition.period)
 	_register_source_hook(source_token, lid, definition)
 	lease_ids.append(lid)
+	if _index_auras and definition.stacking == CombatTypes.StackingPolicy.STACK:
+		_index_single_stack(target_id, group_key, definition, group)
 	if definition.stacking != CombatTypes.StackingPolicy.INDEPENDENT and definition.stacking != CombatTypes.StackingPolicy.STACK:
 		group["source_map"][source_key] = lid
 
@@ -466,7 +717,7 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 		_burn_cache.erase(target_id)
 		buff_updated.emit(target, definition.buff_id, group_key)
 
-	var created_lease := CombatTypes.Lease.create(lid, gen, &"buff")
+	var created_lease := CombatTypes.Lease.create(lid, gen, &"buff") if retain_handle else null
 	if definition.stacking == CombatTypes.StackingPolicy.STACK and definition.max_stacks > 0 and lease_ids.size() >= definition.max_stacks and not definition.max_stack_effects.is_empty():
 		var primary_entry: Dictionary = _leases.get(lid, {})
 		_execute_effect_list(definition.max_stack_effects, target, definition, primary_entry)
@@ -563,8 +814,27 @@ func _get_remaining(entry: Dictionary) -> float:
 	return maxf(0.0, exp_at - _combat_time)
 
 
+func pending_timer_count() -> int:
+	return _timeline.size() if _timeline != null else _heap_times.size()
+
+
+func _cancel_expiry(lid: int) -> void:
+	if _timeline != null:
+		_timeline.cancel(lid, _leases)
+	else:
+		var index: int = _expiry_heap_indices.get(lid, -1)
+		if index >= 0:
+			_heap_remove(index)
+
+
 func _schedule_expire(lid: int, entry: Dictionary, delay: float) -> void:
 	var exp_at := _combat_time + maxf(0.0, delay)
+	if _timeline != null:
+		var generation := int(entry.get("expire_gen", 0)) + 1
+		if _timeline.schedule(exp_at, lid, generation, true, _leases):
+			entry["expires_at"] = exp_at
+			entry["expire_gen"] = generation
+		return
 	var index: int = _expiry_heap_indices.get(lid, -1)
 	if index >= 0 and absf(_heap_times[index] - exp_at) <= 1e-7:
 		return
@@ -627,6 +897,20 @@ func _heap_swap(a: int, b: int) -> void:
 
 
 func _heap_push(time: float, lid: int, generation: int, kind: int) -> void:
+	# Early timers can precede movement setup. Replay in heap order so parents
+	# exist before their children, including any stale periodic generations.
+	if _timeline == null and _use_native_timeline and ClassDB.class_exists(&"TDBuffTimeline"):
+		_timeline = ClassDB.instantiate(&"TDBuffTimeline")
+		for i in _heap_times.size():
+			_timeline.schedule(_heap_times[i], _heap_lids[i], _heap_generations[i], _heap_kinds[i] == _HEAP_KIND_EXPIRE, _leases)
+		_heap_times.clear()
+		_heap_lids.clear()
+		_heap_generations.clear()
+		_heap_kinds.clear()
+		_expiry_heap_indices.clear()
+	if _timeline != null:
+		_timeline.schedule(time, lid, generation, kind == _HEAP_KIND_EXPIRE, _leases)
+		return
 	_heap_times.append(time)
 	_heap_lids.append(lid)
 	_heap_generations.append(generation)
@@ -686,7 +970,7 @@ func _heap_sift_down(index: int) -> void:
 
 func advance(delta: float) -> void:
 	_combat_time += delta
-	if delta <= 0.0 or (_heap_times.is_empty() and _source_present_lids.is_empty() and _active_sustained.is_empty()):
+	if delta <= 0.0 or (pending_timer_count() == 0 and _source_present_lids.is_empty() and _stack_sources.is_empty() and _active_sustained.is_empty()):
 		return
 	var expired_lids: Array[int] = []
 	if not _source_present_lids.is_empty():
@@ -694,6 +978,14 @@ func advance(delta: float) -> void:
 			var s_ref: Variant = _leases[lid].get("source_ref")
 			if s_ref is WeakRef and not is_instance_valid((s_ref as WeakRef).get_ref()):
 				expired_lids.append(int(lid))
+
+	var expired_before := expired_lids.size()
+	for reference: WeakRef in _stack_sources:
+		if reference.get_ref() == null:
+			for lid in _stack_sources[reference]:
+				expired_lids.append(lid)
+	if expired_lids.size() > expired_before:
+		expired_lids.sort() # Merge with ordinary source deaths in original lease order.
 
 	# A single equal-deadline cohort has the same order as ascending lease
 	# IDs. Remove the whole heap before firing any reentrant listener.
@@ -707,17 +999,33 @@ func advance(delta: float) -> void:
 		_heap_generations.clear()
 		_heap_kinds.clear()
 		_expiry_heap_indices.clear()
-	while not _heap_times.is_empty() and _heap_times[0] <= _combat_time + 1e-6:
-		var ev_time := _heap_times[0]
-		var lid := _heap_lids[0]
-		var kind := _heap_kinds[0]
-		var gen := _heap_generations[0]
-		_heap_remove(0)
-		if use_timed_store and _timed.by_lease.has(lid):
-			expired_lids.append(lid)
-			continue
-		if not _leases.has(lid):
-			continue
+	while true:
+		var ev_time: float
+		var lid: int
+		var gen: int
+		var kind := _HEAP_KIND_PERIODIC
+		if _timeline != null:
+			if _timeline.next_time() > _combat_time + 1e-6:
+				break
+			var tick: Array = _timeline.drain(_combat_time + 1e-6, _leases, _timed.by_lease if use_timed_store else {}, expired_lids)
+			if tick.is_empty():
+				break
+			ev_time = tick[0]
+			lid = tick[1]
+			gen = tick[2]
+		else:
+			if _heap_times.is_empty() or _heap_times[0] > _combat_time + 1e-6:
+				break
+			ev_time = _heap_times[0]
+			lid = _heap_lids[0]
+			kind = _heap_kinds[0]
+			gen = _heap_generations[0]
+			_heap_remove(0)
+			if use_timed_store and _timed.by_lease.has(lid):
+				expired_lids.append(lid)
+				continue
+			if not _leases.has(lid):
+				continue
 		var entry: Dictionary = _leases[lid]
 		if kind == _HEAP_KIND_EXPIRE:
 			if gen != int(entry.get("expire_gen", -1)):
@@ -791,8 +1099,21 @@ func advance(delta: float) -> void:
 			_remove_lease_entry(lid, not primary_due, primary_due)
 			Pressure.expiry_end(&"alias_cleanup_inclusive", alias_started)
 
-	for lid in expired_lids:
+	var offset := 0
+	while offset < expired_lids.size():
+		var lid := expired_lids[offset]
 		if use_timed_store and _timed.by_lease.has(lid):
+			if _timed.cohorts.has(lid) and _timed.resume_prefix.is_valid():
+				var resumed: int = _timed.resume_prefix.call(self, expired_lids, offset)
+				if resumed > 0:
+					if _track_hit_traits_revision:
+						hit_traits_revision += resumed
+					if Pressure.enabled:
+						Pressure.count_work(&"buff_expirations", resumed)
+						Pressure.peak("native_stun_prefix", resumed)
+					_timed.resumed_count += resumed
+					offset += resumed
+					continue
 			Pressure.count("buff_expirations")
 			_remove_control(_timed.by_lease[lid])
 		elif _leases.has(lid):
@@ -807,6 +1128,7 @@ func advance(delta: float) -> void:
 					Pressure.expiry_end(&"on_expire_effects", effect_started)
 			if _leases.has(lid):
 				_remove_lease_entry(lid)
+		offset += 1
 	Pressure.end("buff_expiry", expiry_started)
 	if profile_expiry:
 		Pressure.expiry_depth -= 1
@@ -848,7 +1170,8 @@ func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, 
 	var saved_ctx: Dictionary = entry.get("context", {})
 	var payload: CombatEventPayload = saved_ctx.get("event_payload") as CombatEventPayload
 	var exec_ctx: ExecutionContext = null
-	var t_pos: Vector3 = (target as Node3D).global_position if (target is Node3D and (target as Node3D).is_inside_tree()) else Vector3.ZERO
+	const WorldPose = preload("res://System/unit_system/world_pose.gd")
+	var t_pos: Vector3 = WorldPose.position_of(target) if (target is Node3D and (target as Node3D).is_inside_tree()) else Vector3.ZERO
 	if payload != null:
 		exec_ctx = ExecutionContext.from_event_payload(payload, source if is_instance_valid(source) else null, target)
 		exec_ctx.target_pos = t_pos
@@ -865,7 +1188,11 @@ func _execute_effect_list(effects: Array, target: Object, _def: BuffDefinition, 
 		if eff is EffectDefinition:
 			var rt := (eff as EffectDefinition).create_runtime(exec_ctx)
 			if rt != null:
+				var top := Pressure.sample_damage_sources and Pressure.death_depth > 0
+				var start := Pressure.death_clock() if top else 0
 				rt.start(exec_ctx)
+				if top:
+					Pressure.death_mark(StringName(eff.get_script().resource_path.get_file()), start)
 				if rt.is_sustained():
 					var max_dur: float = float(eff.get(&"duration")) if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0 else 10.0
 					_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})
@@ -918,6 +1245,8 @@ func hit_traits_for_damage(target_id: int) -> int:
 
 
 func _get_hit_traits(target_id: int) -> int:
+	if not _groups.has(target_id):
+		return 0
 	if _hit_traits.has(target_id):
 		return _hit_traits[target_id]
 	var traits := 0
@@ -1239,6 +1568,36 @@ func _is_stronger_entry(cand: Dictionary, current: Dictionary) -> bool:
 	return c_score > cur_score
 
 
+# Snapshot only event data before a shell break or a lethal hit. Group order,
+# duplicate group names and the strongest display lease match the HUD snapshots.
+func capture_damage_tags(target_id: int, tags: Array[StringName], stacks: Dictionary) -> void:
+	var row: int = _timed.by_target.get(target_id, -1)
+	if row >= 0:
+		_append_damage_tags(_timed.groups[row], _timed.definitions[row], 1, tags, stacks)
+		return
+	var groups: Variant = _groups.get(target_id)
+	if groups == null:
+		return
+	for key in groups:
+		var group: Dictionary = groups[key]
+		var ids: Array = group.lease_ids
+		if ids.is_empty():
+			continue
+		var display := _pick_display_entry(ids, group.stacking)
+		var definition: BuffDefinition = display.get("definition", group.definition)
+		_append_damage_tags(key, definition, ids.size(), tags, stacks)
+
+
+static func _append_damage_tags(key: StringName, definition: BuffDefinition, count: int,
+		tags: Array[StringName], stacks: Dictionary) -> void:
+	tags.append(key)
+	stacks[key] = count if (definition.stacking == CombatTypes.StackingPolicy.STACK
+			or definition.stacking == CombatTypes.StackingPolicy.INDEPENDENT) else 1
+	for tag in definition.tags:
+		if tag not in tags:
+			tags.append(tag)
+
+
 func get_active_buff_snapshots(target: Object) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	if not is_instance_valid(target):
@@ -1268,6 +1627,9 @@ func clear_target(target_id: int) -> void:
 				_remove_lease_entry(int(lid))
 	attribute_service.clear_target(target_id)
 	control_service.clear_target(target_id)
+	if _index_auras and _groups.has(target_id):
+		for key in _groups[target_id]:
+			_unindex_stack(target_id, key)
 	_groups.erase(target_id)
 	_targets.erase(target_id)
 	_hooked_targets.erase(target_id)
@@ -1307,7 +1669,10 @@ func clear_all() -> void:
 	_validated_assets.clear()
 	_asset_validation_epoch += 1
 	_resist_def_cache.clear()
+	_stack_sources.clear()
 	_source_present_lids.clear()
+	if _timeline != null:
+		_timeline.clear()
 	_heap_times.clear()
 	_heap_lids.clear()
 	_heap_generations.clear()
@@ -1326,6 +1691,7 @@ func clear_all() -> void:
 	_stun_controls.generations.clear()
 	_free_stuns.clear()
 	_groups.clear()
+	_aura_members.clear()
 	_targets.clear()
 	_hooked_targets.clear()
 	_source_leases.clear()
@@ -1342,11 +1708,23 @@ func _remove_lease_entry(lid: int, notify_update := true, alias_already_unlinked
 	var group_key: StringName = entry["group_key"]
 	var def: BuffDefinition = entry["definition"]
 	var is_alias: bool = entry.get("is_alias", false)
-	var expiry_index: int = _expiry_heap_indices.get(lid, -1)
-	if expiry_index >= 0:
-		_heap_remove(expiry_index)
+	_cancel_expiry(lid)
+	if _index_auras:
+		_unindex_stack(target_id, group_key)
 	_leases.erase(lid)
 	_source_present_lids.erase(lid)
+	var reference: WeakRef = entry.get("source_ref")
+	if reference != null and _stack_sources.has(reference):
+		var live: Dictionary = _stack_sources[reference]
+		live.erase(lid)
+		if live.is_empty():
+			_stack_sources.erase(reference)
+	var source_key: Variant = entry["source_key"]
+	if _source_leases.has(source_key):
+		var owned: Dictionary = _source_leases[source_key]
+		owned.erase(lid)
+		if owned.is_empty():
+			_source_leases.erase(source_key)
 	_invalidate_hit_traits(target_id)
 	_burn_cache.erase(target_id)
 
@@ -1450,7 +1828,6 @@ func _has_active_status_meta_flag(target_id: int, flag: StringName) -> bool:
 func _alloc_lease_id() -> int:
 	var lid: int = _next_lease_id
 	_next_lease_id += 1
-	_generations[lid] = int(_generations.get(lid, 0)) + 1
 	return lid
 
 
@@ -1500,6 +1877,8 @@ func _ensure_target_hooks(target: Object, target_id: int) -> void:
 func _on_target_ended(_arg: Variant, target_id: int) -> void:
 	if _dying_targets.has(target_id):
 		return
+	var timing := Pressure.sample_damage_sources and Pressure.death_depth > 0
+	var started := Pressure.death_clock() if timing else -1
 	_dying_targets[target_id] = true
 	var death_triggers: Array[Dictionary] = []
 	var target: Object = _get_target(target_id)
@@ -1511,10 +1890,14 @@ func _on_target_ended(_arg: Variant, target_id: int) -> void:
 				var first_entry: Dictionary = _leases.get(int(lids[0]), {})
 				death_triggers.append({"def": def, "entry": first_entry})
 	clear_target(target_id)
+	if timing:
+		started = Pressure.death_mark(&"buff_cleanup", started)
 	for dt in death_triggers:
 		var d_def: BuffDefinition = dt["def"] as BuffDefinition
 		_execute_effect_list(d_def.on_owner_death_effects, target, d_def, dt["entry"])
 	_dying_targets.erase(target_id)
+	if timing:
+		Pressure.death_mark(&"buff_triggers", started)
 
 
 func _on_target_tree_exiting(target_id: int) -> void:
@@ -1542,7 +1925,11 @@ func _register_source_hook(source_token: Variant, lid: int, definition: BuffDefi
 
 
 func _on_source_logical_death(_source: Variant, source_id: int) -> void:
+	var timing := Pressure.sample_damage_sources and Pressure.death_depth > 0
+	var started := Pressure.death_clock() if timing else -1
 	_on_source_tree_exiting(source_id)
+	if timing:
+		Pressure.death_mark(&"buff_source", started)
 
 
 func _on_source_tree_exiting(source_id: int) -> void:

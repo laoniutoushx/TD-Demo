@@ -3,6 +3,9 @@ extends ControlService.MovementLocks
 
 ## One isolated capability lock per target. The service owns the shared expiry
 ## heap so ties with periodic and full leases keep their original order.
+var cohorts := {}
+var resume_prefix: Callable
+var resumed_count := 0
 var by_target := {}
 var by_lease := {}
 var targets := PackedInt64Array()
@@ -39,7 +42,7 @@ func reserve(additional: int) -> void:
 
 
 func insert(target: int, source: int, reference: WeakRef, definition: BuffDefinition,
-		group: StringName, lid: int, version: int, duration: float, now: float) -> int:
+		group: StringName, lid: int, version: int, duration: float, now: float, capability := -1) -> int:
 	var i: int
 	if free_slots.is_empty():
 		if _next_row == ids.size():
@@ -53,7 +56,7 @@ func insert(target: int, source: int, reference: WeakRef, definition: BuffDefini
 	references[i] = reference
 	definitions[i] = definition
 	groups[i] = group
-	capabilities[i] = ControlService.KNOWN_CAPABILITIES.find(definition.controls[0])
+	capabilities[i] = capability if capability >= 0 else ControlService.KNOWN_CAPABILITIES.find(definition.controls[0])
 	leases[i] = lid
 	versions[i] = version
 	durations[i] = duration
@@ -66,6 +69,8 @@ func insert(target: int, source: int, reference: WeakRef, definition: BuffDefini
 func erase(i: int) -> void:
 	by_target.erase(targets[i])
 	by_lease.erase(leases[i])
+	if not cohorts.is_empty():
+		cohorts.erase(leases[i])
 	references[i] = null
 	definitions[i] = null
 	ids[i] = 0

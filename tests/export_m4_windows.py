@@ -1,0 +1,80 @@
+"""Export the Windows x64 test build with a relocatable native extension."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from check_m4_content import check
+from m4_pack import verify_pack
+from run_pressure import GODOT, ROOT
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--godot", type=Path, default=Path(str(GODOT).replace("_mono_win64", "_win64")))
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--recovery-mode", action="store_true", help="diagnose editor-only plugin retention")
+    args = parser.parse_args()
+    version = subprocess.check_output([args.godot, "--version"], text=True).strip()
+    templates = Path(os.environ["APPDATA"]) / "Godot/export_templates" / version.split(".official")[0]
+    src = ROOT / ".godot/native-flight"
+    dll = src / "flight_step.dll"
+    for source in (ROOT / "native/flight_step").iterdir():
+        if source.suffix in {".cpp", ".hpp"} and source.stat().st_mtime_ns > dll.stat().st_mtime_ns:
+            parser.error("rebuild native/flight_step before export")
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    audit = out / "content"
+    if not check(GODOT, audit, False):
+        raise SystemExit("Content audit failed before export")
+    build = out / "game"
+    build.mkdir()
+    exe = build / "TD-Demo.exe"
+    console = build / "TD-Demo.console.exe"
+    with (out / "export.log").open("wb") as stream:
+        subprocess.run([args.godot, "--headless", *(["--recovery-mode"] if args.recovery_mode else []), *(["--verbose"] if args.verbose else []), "--lsp-port", "16475", "--dap-port", "16476", "--path", ROOT, "--log-file", out / "engine.log",
+                        "--export-release", "Windows Desktop", exe], cwd=ROOT,
+                       stdout=stream, stderr=subprocess.STDOUT, timeout=1800, check=True)
+    if not console.exists():
+        shutil.copyfile(templates / "windows_release_x86_64_console.exe", console)
+    native = build / "native-flight"
+    native.mkdir()
+    shutil.copyfile(dll, native / dll.name)
+    descriptor = (src / "flight_step.gdextension").read_text(encoding="utf8")
+    lib = "res://.godot/native-flight/flight_step.dll"
+    if lib not in descriptor:
+        raise ValueError("unexpected native descriptor")
+    (native / "flight_step.gdextension").write_text(descriptor.replace(lib, "flight_step.dll"), encoding="utf8")
+    if not exe.is_file() or not exe.with_suffix(".pck").is_file():
+        raise ValueError("missing standalone executable or pack")
+    inventory = audit / "inventory.json"
+    coverage = verify_pack(exe.with_suffix(".pck"), inventory, build_recovery=args.recovery_mode)
+    files = {p.relative_to(build).as_posix(): sha256(p) for p in sorted(build.rglob("*")) if p.is_file()}
+    errors = []
+    for name in ("export.log", "engine.log"):
+        with (out / name).open(encoding="utf8", errors="replace") as stream:
+            errors.extend(line.strip() for line in stream if line.startswith(("ERROR:", "SHADER ERROR:", "SCRIPT ERROR:")))
+    if coverage["missing"]:
+        errors.append("missing Windows pack dependencies")
+    manifest = dict(engine=version, recovery_mode=args.recovery_mode, coverage=coverage, inventory_sha256=sha256(inventory), sha256=files, export_errors=list(dict.fromkeys(errors)), clean_export=not errors)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+    print(console)
+    if errors:
+        raise SystemExit("Export log contains errors. Keep this build for diagnosis only.")
+
+
+if __name__ == "__main__":
+    main()

@@ -21,6 +21,8 @@ var _use_custom_start: bool = false
 var _local_start: Vector3 = Vector3(0.0, 30.0, 0.0)
 var _elapsed: float = 0.0
 var _total_duration: float = 1.40
+static var _sleep_cold := "--sleep-cold-bolts" in OS.get_cmdline_user_args()
+var _cooled := false
 var _playing: bool = false
 var _attached: bool = false
 var _geometry_rng := RandomNumberGenerator.new()
@@ -48,9 +50,32 @@ func get_total_duration() -> float:
 	return _total_duration
 
 
+const MeshPage = preload("res://System/vfx_system/domain/strike_mesh_page.gd")
+var _channel: MeshPage.Slot
+var _scorch: MeshPage.Slot
+var _batched := false
+
+
+func reset_for_pool() -> void:
+	if _channel != null:
+		_channel.release()
+		_channel = null
+	if _scorch != null:
+		_scorch.release()
+		_scorch = null
+	_batched = false
+	_playing = false
+
+
+func _exit_tree() -> void:
+	reset_for_pool()
+
+
 func play() -> void:
+	reset_for_pool()
 	_elapsed = 0.0
 	_playing = true
+	_cooled = false
 	_attached = false
 	_rebuild_bolt_mesh()
 
@@ -67,7 +92,11 @@ func play() -> void:
 		bolt_mesh.set_instance_shader_parameter(&"intensity", 0.95)
 
 	if is_instance_valid(bolt_mesh):
-		bolt_mesh.visible = true
+		var system := SystemUtil.vfx_system
+		_batched = _is_ultimate and is_instance_valid(system) and system.mesh_strikes and system.session_active
+		if _batched:
+			_channel = system.register_strike_mesh(bolt_mesh, true, Color(0.02, 0.42, 0.95))
+		bolt_mesh.visible = not _batched
 	if is_instance_valid(ground_scorch):
 		var scorch_scale := 6.8 if _is_ultimate else 4.4
 		ground_scorch.scale = Vector3(scorch_scale, 1.0, scorch_scale)
@@ -87,14 +116,32 @@ func play() -> void:
 func _trigger_attachment() -> void:
 	_attached = true
 	if is_instance_valid(ground_scorch):
-		ground_scorch.visible = true
+		if _batched:
+			_scorch = SystemUtil.vfx_system.register_strike_mesh(ground_scorch, false, Color.BLACK)
+		else:
+			ground_scorch.visible = true
 	for p in [impact_sparks, impact_smoke]:
 		if is_instance_valid(p):
+			if _is_ultimate and is_instance_valid(SystemUtil.vfx_system) and SystemUtil.vfx_system.stream_strike_burst(p):
+				continue
+			p.visible = true
 			p.restart()
 			p.emitting = true
 
 
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+
+
 func _process(delta: float) -> void:
+	if Pressure.profile_phase2:
+		var started := Pressure.process_begin()
+		_step_effect(delta)
+		Pressure.process_end(&"bolt", started)
+	else:
+		_step_effect(delta)
+
+
+func _step_effect(delta: float) -> void:
 	if not _playing:
 		return
 	_elapsed += delta
@@ -104,7 +151,9 @@ func _process(delta: float) -> void:
 		var lead_t := clampf(_elapsed / LEADER_DURATION, 0.0, 1.0)
 		# Slight acceleration as the leader approaches ground potential
 		var head_p := pow(lead_t, 0.85)
-		if is_instance_valid(bolt_mesh):
+		if _batched:
+			_channel.update(Color(head_p, lerpf(0.35, 0.55, lead_t), 0.85 + 0.35 * sin(_elapsed * 110.0)))
+		elif is_instance_valid(bolt_mesh):
 			bolt_mesh.set_instance_shader_parameter(&"head_progress", head_p)
 			bolt_mesh.set_instance_shader_parameter(&"channel_thickness", lerpf(0.35, 0.55, lead_t))
 			bolt_mesh.set_instance_shader_parameter(&"intensity", 0.85 + 0.35 * sin(_elapsed * 110.0))
@@ -117,6 +166,29 @@ func _process(delta: float) -> void:
 		_trigger_attachment()
 
 	var post_t := _elapsed - LEADER_DURATION
+	if not _cooled:
+		_step_channel(post_t)
+		_cooled = _sleep_cold and post_t >= 0.48
+
+	# Ground shockwave & cooling Lichtenberg scorch starts strictly AFTER attachment
+	var scorch_t := clampf(post_t / 1.15, 0.0, 1.0)
+	if _batched:
+		if _scorch != null:
+			if scorch_t >= 1.0:
+				_scorch.release()
+				_scorch = null
+			else:
+				_scorch.update(Color(scorch_t, 0.0, 0.0))
+	elif is_instance_valid(ground_scorch):
+		ground_scorch.set_instance_shader_parameter(&"progress", scorch_t)
+		if scorch_t >= 1.0:
+			ground_scorch.visible = false
+
+	if _elapsed >= _total_duration:
+		_playing = false
+
+
+func _step_channel(post_t: float) -> void:
 	var bolt_intensity := 0.0
 	var thickness := 1.0
 	if post_t < 0.07:
@@ -139,11 +211,18 @@ func _process(delta: float) -> void:
 	else:
 		bolt_intensity = 0.0
 
-	if is_instance_valid(bolt_mesh):
+	if _batched:
+		if _channel != null:
+			if bolt_intensity <= 0.01:
+				_channel.release()
+				_channel = null
+			else:
+				_channel.update(Color(1.05, thickness, bolt_intensity))
+	elif is_instance_valid(bolt_mesh):
 		bolt_mesh.set_instance_shader_parameter(&"head_progress", 1.05)
 		bolt_mesh.set_instance_shader_parameter(&"channel_thickness", thickness)
 		bolt_mesh.set_instance_shader_parameter(&"intensity", bolt_intensity)
-	if is_instance_valid(bolt_mesh):
+	if not _batched and is_instance_valid(bolt_mesh):
 		bolt_mesh.visible = bolt_intensity > 0.01
 
 	if is_instance_valid(impact_light):
@@ -151,16 +230,6 @@ func _process(delta: float) -> void:
 		VFXSystem.update_effect_light(impact_light, peak * clampf(bolt_intensity / 2.8, 0.0, 1.15))
 		if impact_light.light_energy < 0.05:
 			VFXSystem.update_effect_light(impact_light, 0.0)
-
-	# Ground shockwave & cooling Lichtenberg scorch starts strictly AFTER attachment
-	var scorch_t := clampf(post_t / 1.15, 0.0, 1.0)
-	if is_instance_valid(ground_scorch):
-		ground_scorch.set_instance_shader_parameter(&"progress", scorch_t)
-	if is_instance_valid(ground_scorch) and scorch_t >= 1.0:
-		ground_scorch.visible = false
-
-	if _elapsed >= _total_duration:
-		_playing = false
 
 
 func _rebuild_bolt_mesh() -> void:

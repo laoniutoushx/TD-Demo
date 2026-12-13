@@ -30,6 +30,9 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _AoeBurstRuntime extends EffectRuntime:
+	static var _native_bursts := "--native-bursts" in OS.get_cmdline_user_args()
+	static var _skip_resolved := "--skip-resolved-bursts" in OS.get_cmdline_user_args()
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 	var _def: EffectDefinition
 
 	func _init(p_def: EffectDefinition) -> void:
@@ -64,12 +67,32 @@ class _AoeBurstRuntime extends EffectRuntime:
 		var rad := float(_def.get(&"radius")) * float(ctx.source_snapshot.get("element_area_multiplier", 1.0))
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else null
 		if origin != Vector3.ZERO:
-			for e in SkillSystem.query_enemies_or_all(origin, rad, false):
-				if is_instance_valid(e) and e is BaseUnit and e.is_alive() and (e as Node3D).is_inside_tree():
-					if src_group != null and e.get(&"player_group") == src_group:
-						continue
-					if WorldPose.position_of(e).distance_to(origin) <= rad:
-						targets.append(e)
+			var sampling := Pressure.sample_damage_sources and Pressure.death_depth > 0
+			var query_start := Pressure.death_clock() if sampling else -1
+			var candidates := SkillSystem.query_enemies_or_all(origin, rad, false)
+			if sampling:
+				query_start = Pressure.death_mark(&"burst_query", query_start)
+			var filtered: Variant
+			if _native_bursts and candidates.size() >= 8:
+				var loop := Engine.get_main_loop() as SceneTree
+				var su := loop.root.get_node_or_null(^"SystemUtil") if loop != null else null
+				var ss: Object = su.get(&"skill_system") if su != null else null
+				var index: Variant = ss.get(&"spatial_index") if is_instance_valid(ss) else null
+				if index is SpatialUnitIndex and index._native_query != null and index._native_query.has_method(&"burst_targets"):
+					filtered = index._native_query.burst_targets(candidates, origin, rad, src_group, Enemy)
+			if filtered is Array:
+				targets = filtered
+				if Pressure.enabled:
+					Pressure.count_work(&"native_burst_candidates", candidates.size())
+			else:
+				for e in candidates:
+					if is_instance_valid(e) and e is BaseUnit and e.is_alive() and (e as Node3D).is_inside_tree():
+						if src_group != null and e.get(&"player_group") == src_group:
+							continue
+						if WorldPose.position_of(e).distance_to(origin) <= rad:
+							targets.append(e)
+			if sampling:
+				Pressure.death_mark(&"burst_filter", query_start)
 		if targets.is_empty() and is_instance_valid(target) and target != source:
 			var tgt_is_enemy: bool = target.is_in_group(&"enemy") or (target.get_script() != null and String(target.get_script().resource_path).ends_with("/enemy.gd"))
 			var is_same_ally: bool = (not tgt_is_enemy) and src_group != null and target.get(&"player_group") == src_group
@@ -103,8 +126,17 @@ class _AoeBurstRuntime extends EffectRuntime:
 		var selector := _def.get(&"target_selector") as TargetSelector
 		if selector != null:
 			targets = selector.select(source, targets)
+		var resolver = load("res://System/damage_system/damage_resolver.gd")
+		var can_skip := _skip_resolved and buff_def == null and bs_scale_grp == &""
+		var skipped := 0
 		for e in targets:
 			if not is_instance_valid(e):
+				continue
+			# An earlier hit can trigger another burst and kill later targets.
+			# Only elide calls that the unmodified resolver would immediately reject.
+			if (can_skip and e is Enemy and e.get_script() == Enemy
+					and (not e.is_alive() or e.is_queued_for_deletion()) and not resolver.damage_trace.is_valid()):
+				skipped += 1
 				continue
 			if _def.get(&"exclude_bosses") and e.clazz != null and e.clazz.get(&"is_boss") == true:
 				continue
@@ -133,7 +165,7 @@ class _AoeBurstRuntime extends EffectRuntime:
 				f_ctx.pierces_magic_immune = bool(_def.get(&"pierces_magic_immune"))
 				f_ctx.hit_role = role_name
 				ctx.apply_lineage_to_damage(f_ctx)
-				load("res://System/damage_system/damage_resolver.gd").apply_combat_context_defaults(f_ctx, source)
+				resolver.apply_combat_context_defaults(f_ctx, source)
 				if not bool(_def.get(&"apply_source_modifiers")) and e.has_method(&"receive_damage"):
 					e.call(&"receive_damage", f_ctx, false, true)
 				else:
@@ -141,3 +173,6 @@ class _AoeBurstRuntime extends EffectRuntime:
 			if bs != null and buff_def != null:
 				for stack in stack_count:
 					bs.acquire(buff_def, source if is_instance_valid(source) else self, e, ctx.source_snapshot)
+		if Pressure.sample_damage_sources:
+			Pressure.count_work(&"burst_targets", targets.size())
+			Pressure.count_work(&"burst_already_resolved", skipped)

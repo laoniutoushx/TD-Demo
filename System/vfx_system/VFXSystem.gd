@@ -1,6 +1,8 @@
 extends Node3D
 class_name VFXSystem
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 signal pressure_vfx_acquired(node: Node3D, key: String, pool_hit: bool)
 signal pressure_vfx_recycled(node: Node3D, key: String)
 
@@ -28,6 +30,133 @@ class StrikeBatch:
 	var ground := PackedVector3Array()
 	var sky := PackedVector3Array()
 	var impact := PackedVector3Array()
+	var count := 0
+	var frame := -1
+
+# A page reserves complete bursts. Do not reuse a full page until its
+# last particle has expired, even if the free clock submits many frames.
+class StrikePage:
+	var emitter: GPUParticles3D
+	var reserved := 0
+	var recycle_at := 0.0
+
+
+const StrikeMeshPage = preload("res://System/vfx_system/domain/strike_mesh_page.gd")
+var mesh_strikes := "--mesh-strikes" in OS.get_cmdline_user_args()
+var _strike_meshes := {}
+
+
+func register_strike_mesh(source: MeshInstance3D, channel: bool, initial: Color) -> StrikeMeshPage.Slot:
+	var pages: Array = _strike_meshes.get_or_add(source.mesh, [])
+	for page: StrikeMeshPage in pages:
+		if page.slots.size() < StrikeMeshPage.CAPACITY:
+			return page.allocate(source.global_transform, initial)
+	var page := StrikeMeshPage.new()
+	page.configure(source, channel)
+	add_child(page)
+	page.global_transform = Transform3D.IDENTITY
+	pages.append(page)
+	return page.allocate(source.global_transform, initial)
+
+
+class StrikeBurst:
+	var page: StrikePage
+	var origin: Transform3D
+	var start: float
+	var count: int
+	var interval: float
+	var submitted := 0
+
+
+const BURSTS_PER_PAGE := 48
+var stream_strikes := "--stream-strikes" in OS.get_cmdline_user_args()
+var stream_contacts := "--stream-strike-contacts" in OS.get_cmdline_user_args()
+var _particle_rng := RandomNumberGenerator.new()
+var _particle_pages := {}
+var _bursts: Array[StrikeBurst] = []
+var streamed_bursts := 0
+var streamed_particles := 0
+var stream_pages := 0
+
+
+func stream_strike_burst(p: GPUParticles3D) -> bool:
+	if (not stream_strikes or not session_active or not p.is_inside_tree() or not p.one_shot
+			or p.local_coords or p.amount_ratio != 1.0 or p.speed_scale != 1.0 or p.randomness != 0.0
+			or p.draw_passes != 1 or p.draw_pass_1 == null or not p.process_material is ParticleProcessMaterial
+			or p.trail_enabled or p.preprocess > 0.0 or p.get_script() != null or p.finished.has_connections()):
+		return false
+	var material := p.process_material as ParticleProcessMaterial
+	if material.emission_shape != ParticleProcessMaterial.EMISSION_SHAPE_POINT and (
+			material.emission_shape != ParticleProcessMaterial.EMISSION_SHAPE_SPHERE or not stream_contacts):
+		return false
+	var pages: Array = _particle_pages.get_or_add(p.process_material, [])
+	var batch: StrikePage
+	for candidate: StrikePage in pages:
+		var emitter := candidate.emitter
+		if emitter.draw_pass_1 != p.draw_pass_1 or emitter.amount != p.amount * BURSTS_PER_PAGE or emitter.lifetime != p.lifetime:
+			continue
+		if candidate.recycle_at < _recycle_clock:
+			candidate.reserved = 0
+		if candidate.reserved < BURSTS_PER_PAGE:
+			batch = candidate
+			break
+	if batch == null:
+		batch = StrikePage.new()
+		var emitter := GPUParticles3D.new()
+		emitter.emitting = false
+		emitter.amount = p.amount * BURSTS_PER_PAGE
+		emitter.lifetime = p.lifetime
+		emitter.fixed_fps = p.fixed_fps
+		emitter.process_material = p.process_material
+		emitter.draw_pass_1 = p.draw_pass_1
+		emitter.cast_shadow = p.cast_shadow
+		emitter.layers = p.layers
+		emitter.top_level = true
+		add_child(emitter)
+		emitter.global_transform = Transform3D.IDENTITY
+		batch.emitter = emitter
+		pages.append(batch)
+		stream_pages += 1
+	var bounds := p.global_transform * p.visibility_aabb
+	batch.emitter.visibility_aabb = bounds if batch.reserved == 0 else batch.emitter.visibility_aabb.merge(bounds)
+	batch.reserved += 1
+	var burst := StrikeBurst.new()
+	burst.page = batch
+	burst.origin = p.global_transform
+	burst.start = _recycle_clock
+	burst.count = p.amount
+	burst.interval = p.lifetime * (1.0 - p.explosiveness) / p.amount
+	batch.recycle_at = _recycle_clock + p.lifetime + burst.interval * burst.count + 0.15
+	streamed_bursts += 1
+	p.set_meta(&"_streamed_strike", true)
+	p.visible = false
+	p.emitting = false
+	if not _submit_burst(burst):
+		_bursts.append(burst)
+	return true
+
+
+func _submit_burst(burst: StrikeBurst) -> bool:
+	var emitter := burst.page.emitter
+	while burst.submitted < burst.count and burst.start + burst.submitted * burst.interval <= _recycle_clock + 1e-7:
+		var origin := burst.origin
+		# Explicit position bypasses the process material's spawn volume.
+		var material := emitter.process_material as ParticleProcessMaterial
+		if material.emission_shape == ParticleProcessMaterial.EMISSION_SHAPE_SPHERE:
+			var z := _particle_rng.randf_range(-1.0, 1.0)
+			var angle := _particle_rng.randf() * TAU
+			var xy := sqrt(1.0 - z * z)
+			var radius := material.emission_sphere_radius * pow(_particle_rng.randf(), 1.0 / 3.0)
+			origin = origin.translated_local(Vector3(xy * cos(angle), xy * sin(angle), z) * radius)
+		emitter.emit_particle(origin, Vector3.ZERO, Color.WHITE, Color.TRANSPARENT,
+				GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_ROTATION_SCALE)
+		burst.submitted += 1
+		streamed_particles += 1
+	if burst.submitted == burst.count:
+		burst.page.recycle_at = maxf(burst.page.recycle_at, _recycle_clock + emitter.lifetime + 0.15)
+		return true
+	return false
+
 
 var _strike_batches: Dictionary[int, StrikeBatch] = {}
 var _strike_read: StrikeBatch
@@ -53,7 +182,20 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var started := Pressure.process_begin()
+	_drain_and_recycle(delta)
+	Pressure.process_end(&"vfx", started)
+
+
+func _drain_and_recycle(delta: float) -> void:
 	_recycle_clock += delta
+	if not _bursts.is_empty():
+		var write := 0
+		for burst in _bursts:
+			if not _submit_burst(burst):
+				_bursts[write] = burst
+				write += 1
+		_bursts.resize(write)
 	var end_index := mini(_cue_write_index, _cue_read_index + MAX_STAGGERED_CUES_PER_FRAME)
 	var generation := _session_generation
 	while _cue_read_index < end_index and generation == _session_generation:
@@ -71,11 +213,16 @@ func _process(delta: float) -> void:
 			var batch := _strike_read
 			var row := _strike_offset
 			_strike_offset += 1
-			if _strike_offset == batch.targets.size():
+			if batch.frame >= 0:
+				Pressure.peak("staggered_cue_wait_frames", Engine.get_process_frames() - batch.frame)
+			if _strike_offset == batch.count:
 				_strike_read = null
 				if _strike_write == batch:
 					_strike_write = null
+			var emit_start := Pressure.process_begin() if Pressure.profile_phase2 else -1
 			batch.play.call(batch.targets[row], batch.ground[row], batch.sky[row], batch.impact[row])
+			if emit_start >= 0:
+				Pressure.process_end(&"strike_emit", emit_start)
 			Pressure.count("staggered_cues_started")
 		else:
 			var cue: Callable = _staggered_cues[index]
@@ -113,14 +260,32 @@ func enqueue_staggered_cue(cue: Callable) -> void:
 	_record_cue_enqueue()
 
 
+# Reserve one cast, but publish one row at a time. A reentrant enqueue
+# seals this page. The interrupted cast then acquires another page.
+func reserve_strike_cues(play: Callable, capacity: int) -> StrikeBatch:
+	var page := StrikeBatch.new()
+	page.play = play
+	page.targets.resize(capacity)
+	page.ground.resize(capacity)
+	page.sky.resize(capacity)
+	page.impact.resize(capacity)
+	if Pressure.enabled:
+		page.frame = Engine.get_process_frames()
+	_strike_write = page
+	_strike_batches[_cue_write_index] = page
+	session_active = true
+	return page
+
+
 func enqueue_staggered_strike(play: Callable, target_id: int, ground: Vector3, sky: Vector3, impact: Vector3) -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	session_active = true
-	if _strike_write == null or _strike_write.play != play:
+	if _strike_write == null or _strike_write.play != play or _strike_write.targets.size() != _strike_write.count:
 		_strike_write = StrikeBatch.new()
 		_strike_write.play = play
 		_strike_batches[_cue_write_index] = _strike_write
+	_strike_write.count += 1
 	_strike_write.targets.append(target_id)
 	_strike_write.ground.append(ground)
 	_strike_write.sky.append(sky)
@@ -149,7 +314,7 @@ func play_electro_shock(target: Node3D, duration: float = 0.4, use_admission_lim
 	var shock := create_vfx("electro_shock", VFX_TYPE.RUNNING)
 	if not is_instance_valid(shock):
 		return
-	target.add_child(shock)
+	WorldPose.attach_visual(target, shock)
 	if not shock.is_inside_tree():
 		recycle_vfx(shock)
 		return
@@ -349,6 +514,23 @@ func _update_scorch_batch(delta: float) -> void:
 
 var _particle_quality_ratio := 1.0
 var _light_budget := 4
+var _watch_lights := "--watch-vfx-lights" in OS.get_cmdline_user_args()
+var _lights_dirty := true
+var _light_check_frame := -1
+
+
+func _invalidate_light(id: int) -> void:
+	if _leased_lights.has(id):
+		_lights_dirty = true
+
+
+func _watch_light(light: Light3D, id: int) -> void:
+	var invalidate := _invalidate_light.bind(id)
+	if not light.visibility_changed.is_connected(invalidate):
+		light.visibility_changed.connect(invalidate)
+	if not light.tree_exiting.is_connected(invalidate):
+		light.tree_exiting.connect(invalidate)
+	_lights_dirty = true
 
 
 func set_graphics_quality(quality: String) -> void:
@@ -374,16 +556,26 @@ func request_light_slot(light: Light3D, base_energy: float) -> bool:
 	if not is_instance_valid(light):
 		return false
 	var lid := light.get_instance_id()
-	if not _leased_lights.has(lid) and _leased_lights.size() >= _light_budget and _light_budget > 0:
+	# Only rejected requests need a sweep. Visibility and tree transitions
+	# invalidate the snapshot synchronously, including inside one frame.
+	if (not _leased_lights.has(lid) and _leased_lights.size() >= _light_budget and _light_budget > 0
+			and (not _watch_lights or _lights_dirty or _light_check_frame != Engine.get_process_frames())):
+		_lights_dirty = false
+		_light_check_frame = Engine.get_process_frames()
+		var probe := Pressure.process_begin() if Pressure.profile_phase2 else -1
 		# Prune stale/invisible leases first
 		for k in _leased_lights.keys():
 			var l_raw: Variant = (_leased_lights[k] as WeakRef).get_ref()
 			if not is_instance_valid(l_raw) or not (l_raw is Light3D) or not (l_raw as Light3D).visible or not (l_raw as Light3D).is_inside_tree():
 				_leased_lights.erase(k)
+		if probe >= 0:
+			Pressure.process_end(&"strike_lights", probe)
 	var budget := _light_budget
 	if _leased_lights.has(lid) or _leased_lights.size() < budget:
 		if not _leased_lights.has(lid):
 			_leased_lights[lid] = weakref(light)
+			if _watch_lights:
+				_watch_light(light, lid)
 		light.visible = true
 		light.light_energy = base_energy
 		return true
@@ -620,6 +812,10 @@ func _prepare_vfx_for_reuse(inst: Node3D) -> void:
 				var gp := p as GPUParticles3D
 				var orig_r: float = float(gp.get_meta(&"_orig_amount_ratio")) if gp.has_meta(&"_orig_amount_ratio") else 1.0
 				gp.amount_ratio = minf(orig_r, q_ratio)
+				if gp.has_meta(&"_streamed_strike"):
+					gp.remove_meta(&"_streamed_strike")
+					gp.visible = true
+					continue # Explicitly restarted by play() or the bolt impact.
 				gp.restart()
 				gp.emitting = true
 	if inst.has_meta(&"_vfx_cpu_parts"):
@@ -639,6 +835,12 @@ func reset_session() -> void:
 	session_active = false
 	_staggered_cues.clear()
 	_strike_batches.clear()
+	_particle_pages.clear()
+	_strike_meshes.clear()
+	_bursts.clear()
+	streamed_bursts = 0
+	streamed_particles = 0
+	stream_pages = 0
 	_strike_read = null
 	_strike_write = null
 	_strike_offset = 0
@@ -649,6 +851,7 @@ func reset_session() -> void:
 	_vfx_generations.clear()
 	_pending_recycles.clear()
 	_leased_lights.clear()
+	_lights_dirty = true
 	_active_vfx_counts.clear()
 	_scorch_slots.clear()
 	_scorch_cursor = 0

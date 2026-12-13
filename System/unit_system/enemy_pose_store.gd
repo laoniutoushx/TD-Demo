@@ -6,6 +6,7 @@ extends RefCounted
 var native: Variant
 var direct := false
 var _native_columns := false
+var _position_column := false
 var transforms: Array[Transform3D] = []
 var velocities := PackedVector3Array()
 var distances := PackedFloat64Array()
@@ -18,6 +19,7 @@ var _owners := PackedInt64Array()
 func _init() -> void:
 	if ClassDB.class_exists(&"TDEnemyPoses"):
 		native = ClassDB.instantiate(&"TDEnemyPoses")
+		_position_column = native.has_method(&"position_at")
 		_native_columns = native.has_method(&"write_pose")
 		direct = native.has_method(&"direction") and "--pose-authority" in OS.get_cmdline_user_args()
 
@@ -73,7 +75,7 @@ func get_world_transform(slot: int) -> Transform3D:
 
 
 func get_world_position(slot: int) -> Vector3:
-	return get_world_transform(slot).origin
+	return native.position_at(slot) if direct and _position_column else get_world_transform(slot).origin
 
 
 func sync_actor_pose(actor: Node3D, slot: int) -> void:

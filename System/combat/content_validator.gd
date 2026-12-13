@@ -106,20 +106,13 @@ static func scan_project(roots: Array = ["res://System", "res://Unit", "res://Le
 
 
 static func _collect_tres(dir_path: String, out: Array[String]) -> void:
-	var dir := DirAccess.open(dir_path)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var entry := dir.get_next()
-	while entry != "":
-		if not entry.begins_with("."):
-			var full := dir_path.path_join(entry)
-			if dir.current_is_dir():
-				_collect_tres(full, out)
-			elif entry.ends_with(".tres"):
-				out.append(full)
-		entry = dir.get_next()
-	dir.list_dir_end()
+	for entry in ResourceLoader.list_directory(dir_path):
+		if entry.begins_with("."):
+			continue
+		if entry.ends_with("/"):
+			_collect_tres(dir_path.path_join(entry.trim_suffix("/")), out)
+		elif entry.ends_with(".tres"):
+			out.append(dir_path.path_join(entry))
 
 
 static func _validate_packed_scene_root(scene: PackedScene, expected_script_suffix: String, path: String, field: String, diag: CombatCompiler.Diagnostics) -> void:

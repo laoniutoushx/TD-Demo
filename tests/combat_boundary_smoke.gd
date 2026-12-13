@@ -254,12 +254,12 @@ func _run() -> void:
 	refresh.stacking = types.StackingPolicy.REFRESH
 	refresh.lifetime_mode = types.LifetimeMode.TIMED
 	refresh.duration = 0.5
-	var initial_heap_size: int = buff_service._heap_times.size()
+	var initial_heap_size: int = buff_service.pending_timer_count()
 	for source in 20:
 		buff_service.acquire(refresh, source, tower)
 	for repeat in 100:
 		buff_service.acquire(refresh, 0, tower)
-	assert(buff_service._heap_times.size() == initial_heap_size + 20)
+	assert(buff_service.pending_timer_count() == initial_heap_size + 20)
 	buff_service.advance(0.6)
 	assert(not buff_service.has_active_group(tower, refresh.buff_id))
 

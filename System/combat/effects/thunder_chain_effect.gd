@@ -118,12 +118,12 @@ class _ThunderChainRuntime extends EffectRuntime:
 		if show_arc and is_instance_valid(vfx_sys) and is_instance_valid(tgt_u):
 			var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null)
 			if is_instance_valid(sparks):
-				tgt_u.add_child(sparks)
+				WorldPose.attach_visual(tgt_u, sparks)
 				sparks.position.y = tgt_u._height * 0.5
 				if sparks.has_method("play"):
 					sparks.call("play")
 		if show_arc and is_instance_valid(tgt_u):
-			RTS_CTRL.add_trauma(0.12, tgt_u.global_position)
+			RTS_CTRL.add_trauma(0.12, WorldPose.position_of(tgt_u))
 		var dmg_caster: BaseUnit = _skill.unit if (is_instance_valid(_skill) and is_instance_valid(_skill.unit)) else src_u
 		if is_instance_valid(dmg_caster) and is_instance_valid(tgt_u) and is_instance_valid(dmg_sys):
 			dmg_sys.call(&"skill_damage", _skill, dmg_caster, tgt_u)
@@ -152,7 +152,7 @@ class _ThunderChainRuntime extends EffectRuntime:
 				hit_ids[u.get_instance_id()] = true
 		var best: BaseUnit = null
 		var best_dist_sq := INF
-		var origin_pos: Vector3 = origin_unit.global_position
+		var origin_pos: Vector3 = WorldPose.position_of(origin_unit)
 		for c in candidates:
 			if not is_instance_valid(c) or hit_ids.has(c.get_instance_id()):
 				continue

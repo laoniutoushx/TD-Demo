@@ -52,6 +52,11 @@ var cursor_policy: Node
 
 func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
+		if argument in ["--scale-real-combat", "--scale-real-soak"]:
+			var benchmark := preload("res://tests/m4_campaign.gd").new()
+			add_child(benchmark)
+			benchmark.call_deferred("launch", self, argument == "--scale-real-soak")
+			break
 		if argument.begins_with("--balance-scenario="):
 			var simulation := preload("res://System/combat/balance_simulation.gd").new()
 			add_child(simulation)

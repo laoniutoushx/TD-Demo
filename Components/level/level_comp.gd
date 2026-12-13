@@ -65,7 +65,9 @@ func level_up() -> void:
 		reference.level_up.emit(reference, new_lv)
 	if reference.has_signal(&"level_changed"):
 		reference.level_changed.emit(reference, new_lv)
-	if reference.has_signal(&"hud_state_changed"):
+	if reference.has_method(&"notify_hud_state_changed"):
+		reference.call(&"notify_hud_state_changed")
+	elif reference.has_signal(&"hud_state_changed"):
 		reference.hud_state_changed.emit(reference)
 	if is_instance_valid(SignalBus):
 		SignalBus.unit_level_up.emit(reference.get_instance_id(), reference, new_lv)

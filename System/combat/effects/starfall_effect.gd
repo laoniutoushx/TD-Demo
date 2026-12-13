@@ -1,6 +1,9 @@
 class_name StarfallEffect
 extends EffectDefinition
 
+const BatchHits = preload("res://System/combat/combat_batch_kernel.gd")
+static var batch_starfall := "--batch-starfall" in OS.get_cmdline_user_args()
+
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
@@ -122,6 +125,13 @@ class _StarfallRuntime extends EffectRuntime:
 					nearest_d2 = d2
 					nearest = enemy
 
+		if StarfallEffect.batch_starfall and _ctx != null and not in_zone.is_empty() and is_instance_valid(SystemUtil.buff_system):
+			var batch := BatchHits.new(_ctx, _source, _def.wave_damage, SystemUtil.buff_system.buff_service)
+			var assign_amount := func(enemy: BaseUnit) -> void:
+				batch._damage = _def.wave_damage + (_def.primary_bonus_damage if (include_primary_bonus and enemy == nearest) else 0.0)
+			batch.submit(in_zone, null, assign_amount, func(_unit): pass, true)
+			RTS_CTRL.add_trauma(0.28 if include_primary_bonus else 0.12, _center)
+			return
 		for enemy in in_zone:
 			var dmg := _def.wave_damage + (_def.primary_bonus_damage if (include_primary_bonus and enemy == nearest) else 0.0)
 			var dctx: Variant = dmg_ctx_cls.new(_source, enemy, dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)

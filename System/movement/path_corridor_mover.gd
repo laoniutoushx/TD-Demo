@@ -24,11 +24,48 @@ var pose_authority := false
 var native_revision := -1
 var native_moved := false
 var range_bound := false
+var _held_in_range := false
+var _resume_pending := false
+static var advancing_ranges := 0
+# The built-in animation consumer always runs before optional content listeners.
+# Keep it separate so the hot path can check has_connections without arrays.
+var animation_sink: Callable
+static var native_holds := "--native-holds" in OS.get_cmdline_user_args()
+
+
+func set_crowd_hold(enemy: Object, held: bool) -> bool:
+	if not native_holds or advancing_ranges != 0 or not range_bound or not pose_authority or enemy._ap != null:
+		return false
+	if not held and not _held_in_range:
+		return false
+	if not pose_store.native.has_method(&"hold_range"):
+		return false
+	if locomotion_updated.has_connections():
+		return false
+	if not pose_store.native.hold_range(pose_slot, pose_store.generations[pose_slot], held):
+		return false
+	_held_in_range = held
+	_resume_pending = not held
+	_has_motion_sample = false
+	if held:
+		_smoothed_speed = 0.0
+		_emit_locomotion_if_changed(0.0, 0.0, false, false)
+	return true
 
 
 func restore_motion() -> void:
 	if range_bound:
 		range_bound = false
+		_held_in_range = false
+		if _resume_pending:
+			_resume_pending = false
+			var speeds: Vector2 = pose_store.native.resumed_speed_at(pose_slot)
+			if speeds.x >= 0.0:
+				_last_emitted_speed = speeds.x
+				_last_emitted_desired = speeds.y
+				_last_emitted_moving = true
+				_last_emitted_can_move = true
+				_has_motion_sample = true
 		progress = pose_store.native.distance_at(pose_slot)
 		var state: Vector3 = pose_store.native.finish_range(pose_slot)
 		_cached_yaw = state.x
@@ -277,7 +314,10 @@ func _emit_locomotion_if_changed(actual_speed: float, desired_speed: float, is_m
 		_last_emitted_moving = is_moving
 		_last_emitted_can_move = can_move
 		callback_revision += 1
-		locomotion_updated.emit(actual_speed, desired_speed, is_moving, can_move)
+		if animation_sink.is_valid():
+			animation_sink.call(actual_speed, desired_speed, is_moving, can_move)
+		if locomotion_updated.has_connections():
+			locomotion_updated.emit(actual_speed, desired_speed, is_moving, can_move)
 
 
 func _sample_horizontal_speed(delta: float, reference_speed: float, cur_pos: Vector3) -> float:

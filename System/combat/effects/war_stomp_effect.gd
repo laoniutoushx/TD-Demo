@@ -117,7 +117,7 @@ class _WarStompRuntime extends EffectRuntime:
 					if is_instance_valid(vfx_sys) and (not vfx_sys.has_method(&"admit_repeated_cue") or bool(vfx_sys.call(&"admit_repeated_cue", &"stun_stars", 16))):
 						var stars: Node3D = vfx_sys.call(&"create_vfx", "stun_stars", VFXSystem.VFX_TYPE.RUNNING) as Node3D
 						if is_instance_valid(stars):
-							enemy.add_child(stars)
+							WorldPose.attach_visual(enemy, stars)
 							if stars.has_method(&"attach_above_unit"):
 								stars.call(&"attach_above_unit", enemy, _def.stun_duration)
 							else:

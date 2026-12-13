@@ -170,22 +170,22 @@ class _OmnislashZone extends RefCounted:
 
 		_next_target_ref = weakref(target)
 		var s3d := source as Node3D
-		var t3d := target as Node3D
+		var target_position := WorldPose.position_of(target)
 		_spawn_afterimage(s3d)
 
-		var offset_dir := (s3d.global_position - WorldPose.position_of(t3d))
+		var offset_dir := (s3d.global_position - target_position)
 		offset_dir.y = 0.0
 		if offset_dir.length_squared() < 0.01:
 			offset_dir = Vector3(1.0, 0.0, 0.0)
 		else:
 			offset_dir = offset_dir.normalized()
-		var slash_pos := WorldPose.position_of(t3d) + offset_dir * 1.35
+		var slash_pos := target_position + offset_dir * 1.35
 		slash_pos.y = _home_pos.y
 		s3d.global_position = slash_pos
-		var look_tgt := Vector3(WorldPose.position_of(t3d).x, slash_pos.y, WorldPose.position_of(t3d).z)
+		var look_tgt := Vector3(target_position.x, slash_pos.y, target_position.z)
 		if look_tgt.distance_squared_to(slash_pos) > 0.001:
 			s3d.look_at(look_tgt, Vector3.UP)
-		_last_slash_pos = WorldPose.position_of(t3d)
+		_last_slash_pos = target_position
 
 		if source.has_method(&"play_attack_animation"):
 			var anim_name: StringName = source.get(&"anim_attack") if source.get(&"anim_attack") != null else &"attack"
@@ -284,7 +284,7 @@ class _OmnislashZone extends RefCounted:
 		if is_instance_valid(target) and target is Node3D:
 			var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null)
 			if is_instance_valid(sparks):
-				(target as Node).add_child(sparks)
+				WorldPose.attach_visual(target as Node, sparks)
 				var h: float = float(target.get(&"_height")) if target.get(&"_height") != null else 1.2
 				sparks.position = Vector3(0.0, h * 0.5, 0.0)
 				if sparks.has_method(&"play"):

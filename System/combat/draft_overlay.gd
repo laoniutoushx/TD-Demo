@@ -523,11 +523,11 @@ func _process(_delta: float) -> void:
 	for target in targets:
 		if not _markers.has(target):
 			var marker := Marker.new()
-			target.add_child(marker)
+			preload("res://System/unit_system/world_pose.gd").attach_visual(target, marker)
 			marker.top_level = true
 			_markers[target] = marker
 		var ring: MeshInstance3D = _markers[target]
-		ring.global_position = target.global_position + Vector3.UP * 0.17
+		ring.global_position = preload("res://System/unit_system/world_pose.gd").position_of(target) + Vector3.UP * 0.17
 		ring.call(&"style", Color("#ffe096") if target == hovered else Color("#58e7ca99"), 1.45 if target == hovered else 1.1)
 
 

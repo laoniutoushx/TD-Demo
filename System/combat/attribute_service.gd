@@ -113,7 +113,8 @@ const FOUR_STAT_ATTRS: Dictionary = {
 }
 
 var _next_id: int = 1
-var _generations: Dictionary = {} # lease_id -> generation
+# IDs increase for the service lifetime, including across clear(). Never recycle them.
+const INITIAL_LEASE_GENERATION := 1
 var _entries: Dictionary = {}     # lease_id -> Dictionary
 var _target_leases: Dictionary = {} # target_id -> Dictionary(lease_id -> true)
 var _target_attr_leases: Dictionary = {} # target_id -> { attribute -> Dictionary(lease_id -> true) }
@@ -197,8 +198,7 @@ func acquire_modifier(
 	_ensure_base_seeded(target, target_id, attribute)
 	var lease_id: int = _next_id
 	_next_id += 1
-	var gen: int = int(_generations.get(lease_id, 0)) + 1
-	_generations[lease_id] = gen
+	var gen: int = INITIAL_LEASE_GENERATION
 
 	var lease := CombatTypes.Lease.create(lease_id, gen, &"attribute")
 	_entries[lease_id] = {
@@ -451,6 +451,7 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 		return 0.0
 
 	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var total_started := Pressure.begin() if Pressure.profile_scale_work else -1
 	var layers_started := Pressure.expiry_begin()
 	var layers := _compute_attribute_layers(target, attribute)
 	Pressure.expiry_end(&"attribute_layer_compute", layers_started)
@@ -510,6 +511,9 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 	var notify_started := Pressure.expiry_begin()
 	attribute_changed.emit(target, attribute, effective, base_val)
 	Pressure.expiry_end(&"attribute_changed_signal", notify_started)
+	if total_started >= 0:
+		Pressure.end("attribute_total", total_started)
+		Pressure.count("attribute_recalculations")
 	return effective
 
 

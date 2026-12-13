@@ -33,6 +33,14 @@ func _ready() -> void:
 		add_child(_light)
 
 func play(target_pos: Vector3 = Vector3.ZERO) -> void:
+	_play_at(target_pos, null)
+
+
+func play_strike(system: VFXSystem) -> void:
+	_play_at(Vector3.ZERO, system)
+
+
+func _play_at(target_pos: Vector3, stream: VFXSystem) -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
 	_is_playing = true
@@ -52,6 +60,11 @@ func play(target_pos: Vector3 = Vector3.ZERO) -> void:
 	# 2. 激发粒子与动画
 	for p in _gpu_particles:
 		if is_instance_valid(p):
+			if stream != null and stream.stream_strike_burst(p):
+				continue
+			if p.has_meta(&"_streamed_strike"):
+				p.remove_meta(&"_streamed_strike")
+				p.visible = true
 			p.restart()
 			p.emitting = true
 	for p in _cpu_particles:

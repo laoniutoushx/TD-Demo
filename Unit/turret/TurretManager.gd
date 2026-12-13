@@ -4,7 +4,7 @@ const RoadPath = preload("res://System/movement/baked_path_data.gd")
 const BattleInput = preload("res://Scripts/utils/BattleInput.gd")
 const HOLOGRAM_VALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_valid_mat.tres")
 const HOLOGRAM_INVALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_invalid_mat.tres")
-const TACTICAL_GRID_SCENE: PackedScene = preload("res://Components/tactical_grid/tactical_grid_controller.tscn")
+var _tactical_grid_scene: PackedScene = load("res://Components/tactical_grid/tactical_grid_controller.tscn")
 const TowerEvolutionServiceScript = preload("res://System/combat/tower_evolution_service.gd")
 const TowerPreviewGhostScript = preload("res://Unit/turret/tower_preview_ghost.gd")
 
@@ -49,7 +49,7 @@ func _ensure_tactical_grid() -> void:
 		if is_instance_valid(existing):
 			tactical_grid = existing
 		else:
-			tactical_grid = TACTICAL_GRID_SCENE.instantiate()
+			tactical_grid = _tactical_grid_scene.instantiate()
 			tactical_grid.name = "TacticalGridController"
 			add_child(tactical_grid)
 			tactical_grid.owner = self

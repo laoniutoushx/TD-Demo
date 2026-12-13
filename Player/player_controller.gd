@@ -10,7 +10,7 @@ var _current_hovered_target: Node = null:
 		_current_hovered_target = value
 		hovered_target_changed.emit(_current_hovered_target)
 
-@onready var item_hud: PackedScene = preload("res://Components/item_indicator/item_hud.tscn")
+@onready var item_hud: PackedScene = load("res://Components/item_indicator/item_hud.tscn")
 @onready var selection_box: SelectionBox = %SelectionBox
 @onready var skill_scope_indicator: Node3D = %SkillScopeIndicator
 

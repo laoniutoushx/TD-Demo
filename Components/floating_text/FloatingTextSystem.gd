@@ -20,6 +20,9 @@ const FAN_OFFSETS: Array[Vector3] = [
 
 var _active_buckets: Dictionary = {} # bucket_key -> { "node": Node3D, "created_ms": int, "last_ms": int }
 var _target_fan_slots: Dictionary = {} # target_id -> int
+# Revisit a bounded number of historic fan offsets per frame during long waves.
+var _fan_ids: Array[int] = []
+var _fan_cursor := 0
 var _active_instances: Array[Node3D] = []
 var _spawn_budget_phys_frame: int = -1
 var _spawn_budget_proc_frame: int = -1
@@ -34,6 +37,16 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	for i in mini(_fan_ids.size(), 16):
+		if _fan_cursor >= _fan_ids.size():
+			_fan_cursor = 0
+		var id := _fan_ids[_fan_cursor]
+		if is_instance_id_valid(id):
+			_fan_cursor += 1
+		else:
+			_target_fan_slots.erase(id)
+			_fan_ids[_fan_cursor] = _fan_ids.back()
+			_fan_ids.pop_back()
 	if _active_instances.is_empty():
 		set_process(false)
 		return
@@ -61,6 +74,14 @@ func spawn(position: Vector3, text: String, color: Color = Color.WHITE, damage_t
 	set_process(true)
 
 
+func normal_damage_saturated(target_id: int) -> bool:
+	return not _target_fan_slots.has(target_id) and (
+		(available_texts.is_empty() and get_child_count() >= max_pool_size)
+		or (_spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK
+			and Engine.get_physics_frames() == _spawn_budget_phys_frame
+			and Engine.get_process_frames() == _spawn_budget_proc_frame))
+
+
 func spawn_damage(
 	target: Node,
 	position: Vector3,
@@ -71,6 +92,16 @@ func spawn_damage(
 	if amount <= 0.0:
 		return null
 	var target_id: int = target.get_instance_id() if is_instance_valid(target) else 0
+	# A target without a fan slot cannot own a mergeable bucket. Existing
+	# targets still try to merge even after both spawn limits are reached.
+	if not _target_fan_slots.has(target_id):
+		if available_texts.is_empty() and get_child_count() >= max_pool_size:
+			return null
+		if (_spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK
+				and damage_type != DamageCtx.DamageType.CRITICAL and damage_type != DamageCtx.DamageType.SPELL_CRITICAL
+				and Engine.get_physics_frames() == _spawn_budget_phys_frame
+				and Engine.get_process_frames() == _spawn_budget_proc_frame):
+			return null
 	var channel := _resolve_channel(damage_type, damage_category)
 	var bkey := "%d:%s" % [target_id, String(channel)]
 	var now_ms := Time.get_ticks_msec()
@@ -100,6 +131,8 @@ func spawn_damage(
 		if _spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK:
 			return null
 		_spawn_budget_used += 1
+	if target_id != 0 and not _target_fan_slots.has(target_id):
+		_fan_ids.append(target_id)
 	var slot_idx: int = int(_target_fan_slots.get(target_id, 0))
 	_target_fan_slots[target_id] = (slot_idx + 1) % FAN_OFFSETS.size()
 	var fan_off: Vector3 = FAN_OFFSETS[slot_idx]
@@ -147,6 +180,8 @@ func _recycle_instance(instance: Node3D) -> void:
 func reset_session() -> void:
 	_active_buckets.clear()
 	_target_fan_slots.clear()
+	_fan_ids.clear()
+	_fan_cursor = 0
 	_active_instances.clear()
 	_spawn_budget_phys_frame = -1
 	_spawn_budget_proc_frame = -1

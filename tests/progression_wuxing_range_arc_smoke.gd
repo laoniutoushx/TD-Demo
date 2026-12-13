@@ -5,6 +5,15 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 
+func _bind_progression_fixture(tower) -> void:
+	# Bind the actual scene, then isolate progression from the player skill UI.
+	tower.defer_combat_activation = true
+	root.add_child(tower)
+	tower.skill_metas = tower.skill_metas.duplicate()
+	tower.skill_metas.clear()
+	assert(load("res://System/combat/unit_contract_validator.gd").validate_bound_unit(tower).is_empty())
+
+
 func _run() -> void:
 	create_timer(30.0).timeout.connect(func():
 		printerr("TIMEOUT in progression_wuxing_range_arc_smoke")
@@ -25,7 +34,6 @@ func _run() -> void:
 	root.add_child(barrage_sys)
 
 	var BaseUnitScript = load("res://Scripts/base/BaseUnit.gd")
-	var TurretScript = load("res://Unit/turret/scenes/turret.gd")
 	var ItemScript = load("res://System/item_system/domain/Item.gd")
 	var PayloadScript = load("res://System/combat/combat_event_payload.gd")
 	var OrdinaryCards = load("res://System/combat/ordinary_cards.gd")
@@ -58,7 +66,7 @@ func _run() -> void:
 	var cannon_res = load("res://Content/towers/zhen_yue_cannon.tres")
 	assert(is_equal_approx(cannon_res.projectile_arc, 7.5), "zhen_yue_cannon projectile_arc should be 7.5")
 
-	var tower_a = TurretScript.new()
+	var tower_a = main_res.model_path.instantiate()
 	tower_a.clazz = main_res
 	tower_a.clz_name = main_res.clz_name
 	tower_a.player_group = 0
@@ -79,11 +87,11 @@ func _run() -> void:
 	tower_a.runtime.sync_base_four_stats_to_unit(tower_a)
 	assert(tower_a.can_level_up == true)
 	assert(tower_a.runtime.get_total_growth_rate() > 0.0)
-	root.add_child(tower_a)
+	_bind_progression_fixture(tower_a)
 	tower_a.set_meta(&"paid_feathers", 10)
 	battle.register_unit(tower_a)
 
-	var tower_b = TurretScript.new()
+	var tower_b = cannon_res.model_path.instantiate()
 	tower_b.clazz = cannon_res
 	tower_b.clz_name = cannon_res.clz_name
 	tower_b.player_group = 0
@@ -98,11 +106,11 @@ func _run() -> void:
 	tower_b.attack_element_type = 5
 	tower_b.runtime.roll_initial_attributes(cannon_res, rng)
 	tower_b.runtime.sync_base_four_stats_to_unit(tower_b)
-	root.add_child(tower_b)
+	_bind_progression_fixture(tower_b)
 	tower_b.set_meta(&"paid_feathers", 10)
 	battle.register_unit(tower_b)
 
-	var tower_c = TurretScript.new()
+	var tower_c = support_res.model_path.instantiate()
 	tower_c.clazz = support_res
 	tower_c.clz_name = support_res.clz_name
 	tower_c.player_group = 0
@@ -115,7 +123,7 @@ func _run() -> void:
 	assert(is_zero_approx(tower_c.runtime.get_total_growth_rate()))
 	assert(tower_c.runtime.grant_exp(500.0) == 0 and tower_c.runtime.unit_level == 1)
 	assert(tower_c.runtime.force_level_up(3) == 0 and tower_c.runtime.unit_level == 1)
-	root.add_child(tower_c)
+	_bind_progression_fixture(tower_c)
 	tower_c.set_meta(&"paid_feathers", 10)
 	battle.register_unit(tower_c)
 
@@ -179,6 +187,20 @@ func _run() -> void:
 	assert(tower_a.runtime.unit_level == pre_lv + 2)
 	assert(is_equal_approx(tower_a.runtime.constitution, pre_con_w + float(tower_a.runtime.growth_rates["con"]) * 2.0))
 
+	var potion_res = load("res://Content/items/healing_potion.tres")
+	assert(potion_res.has_runtime_effect())
+	assert(not load("res://System/item_system/domain/item_resource.gd").new().has_runtime_effect())
+	var potion = item_sys._initialize_item(tower_a, potion_res)
+	tower_a.add_child(potion)
+	tower_a.item_map[potion.code] = potion
+	var initial_hp: float = tower_a.health
+	tower_a.health = tower_a.max_health
+	assert(not item_sys.try_use_consumable(potion, attr_svc))
+	tower_a.health = tower_a.max_health * 0.5
+	assert(item_sys.try_use_consumable(potion, attr_svc))
+	assert(is_equal_approx(tower_a.health, tower_a.max_health * 0.8))
+	assert(not tower_a.item_map.has(potion_res.code))
+	tower_a.health = initial_hp
 	var elixir_res = load("res://Content/items/level_up_elixir.tres")
 	var elixir_a = ItemScript.new()
 	elixir_a.code = elixir_res.code

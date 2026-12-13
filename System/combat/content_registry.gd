@@ -157,16 +157,10 @@ static func _append_errors(dst: CombatCompiler.Diagnostics, src: CombatCompiler.
 
 static func _list_tres(dir_path: String) -> Array[String]:
 	var result: Array[String] = []
-	var dir := DirAccess.open(dir_path)
-	if dir == null:
-		return result
-	dir.list_dir_begin()
-	var entry := dir.get_next()
-	while entry != "":
-		if not entry.begins_with(".") and not dir.current_is_dir() and entry.ends_with(".tres"):
+	# Enumerate logical resource names, including remapped files in exported packs.
+	for entry in ResourceLoader.list_directory(dir_path):
+		if not entry.begins_with(".") and entry.ends_with(".tres"):
 			result.append(dir_path.path_join(entry))
-		entry = dir.get_next()
-	dir.list_dir_end()
 	result.sort()
 	return result
 

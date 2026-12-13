@@ -1,7 +1,11 @@
 @tool
 extends EditorPlugin
 
-func _enter_tree() -> void:
+# Only change project autoloads on an explicit plugin enable/disable.
+# Editor shutdown can run after ResourceUID has already been cleared.
+func _enable_plugin() -> void:
+	if ProjectSettings.has_setting("autoload/DebugMenu"):
+		return
 	add_autoload_singleton("DebugMenu", "res://addons/debug_menu/debug_menu.tscn")
 
 	# FIXME: This appears to do nothing.
@@ -23,7 +27,8 @@ func _enter_tree() -> void:
 #	ProjectSettings.save()
 
 
-func _exit_tree() -> void:
-	remove_autoload_singleton("DebugMenu")
+func _disable_plugin() -> void:
+	if ProjectSettings.has_setting("autoload/DebugMenu"):
+		remove_autoload_singleton("DebugMenu")
 	# Don't remove the project setting's value and input map action,
 	# as the plugin may be re-enabled in the future.

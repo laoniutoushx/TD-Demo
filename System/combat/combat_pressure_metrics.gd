@@ -1,13 +1,25 @@
 extends RefCounted
 
 static var enabled := false
+static var profile_pulse := "--profile-pulse" in OS.get_cmdline_user_args()
+static var profile_strike := "--profile-strike" in OS.get_cmdline_user_args()
+static var strike_usec := {}
+
+
+static func strike_mark(key: StringName, started: int) -> int:
+	var now := Time.get_ticks_usec()
+	strike_usec[key] = int(strike_usec.get(key, 0)) + now - started
+	return Time.get_ticks_usec()
+
+
 static var profile_phase2 := false
+static var profile_frame_work := false
 static var process_usec: Dictionary = {}
 static var process_calls: Dictionary = {}
 
 
 static func process_begin() -> int:
-	return Time.get_ticks_usec() if profile_phase2 else -1
+	return Time.get_ticks_usec() if profile_phase2 or profile_frame_work else -1
 
 
 static func process_end(segment: StringName, started: int) -> void:
@@ -18,6 +30,31 @@ static var counts: Dictionary = {}
 static var peaks: Dictionary = {}
 static var step_usec: Dictionary = {}
 static var damage_depth := 0
+static var death_depth := 0
+static var death_totals := {}
+
+
+# Nested chain deaths suspend their parent's diagnostic clock. Segments
+# within a single actor may still overlap, e.g. local signals and loot.
+static var death_children: Array[int] = []
+
+
+static func death_clock() -> int:
+	return Time.get_ticks_usec() - (death_children.back() if not death_children.is_empty() else 0)
+
+
+static func death_mark(key: StringName, started: int) -> int:
+	if started < 0:
+		return -1
+	var now := death_clock()
+	death_totals[key] = int(death_totals.get(key, 0)) + now - started
+	return now
+
+static var sample_damage_sources := false
+static var damage_sources := {}
+static var sampled_stacks := {}
+static var pulse_fallbacks := {}
+static var sample_index := 0
 static var audit_towers := false
 static var tower_activity: Dictionary = {}
 static var traced_towers: Dictionary = {}

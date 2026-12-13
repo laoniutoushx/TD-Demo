@@ -83,7 +83,7 @@ class _ForkedLightningRuntime extends EffectRuntime:
 			if is_instance_valid(vfx_sys):
 				var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null)
 				if is_instance_valid(sparks):
-					target.add_child(sparks)
+					WorldPose.attach_visual(target, sparks)
 					sparks.position.y = target._height * 0.5
 					if sparks.has_method("play"):
 						sparks.call("play")

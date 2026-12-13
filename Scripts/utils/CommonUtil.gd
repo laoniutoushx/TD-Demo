@@ -511,7 +511,9 @@ class ResourceLoaderUtil:
 		for directory in dir.get_directories():
 			if not directory.begins_with("."):
 				_collect_directory(path.path_join(directory), resources)
-		for file in dir.get_files():
+		var files := ResourceLoader.list_directory(path) if path.begins_with("res://") else dir.get_files()
+		files.sort()
+		for file in files:
 			if file.get_extension().to_lower() in ["tres", "tscn", "png", "svg", "wav", "mp3"]:
 				var resource = load(path.path_join(file))
 				if resource:
@@ -773,14 +775,17 @@ static func debug_log(values: Array) -> void:
 	for value in values: parts.append(str(value))
 	print(" ".join(parts))
 
+static func audio_throttled(audio_name: String, now: int) -> bool:
+	return now - int(_sfx_throttle.get(audio_name, 0)) < 35
+
+
 static func play_audio(place: Variant, audio_name: String, volume_db: float = 0.0):
 	if not is_instance_valid(place) or not place is Node or place.is_queued_for_deletion() or not place.is_inside_tree():
 		return
 	if not is_instance_valid(SOS.main) or not SOS.main.is_inside_tree() or SOS.main.config.sound_volume <= 0.0:
 		return
 	var now := Time.get_ticks_msec()
-	var last_time: int = _sfx_throttle.get(audio_name, 0)
-	if now - last_time < 35:
+	if audio_throttled(audio_name, now):
 		return
 	_sfx_throttle[audio_name] = now
 	var sound_effect = get_resource(audio_name)

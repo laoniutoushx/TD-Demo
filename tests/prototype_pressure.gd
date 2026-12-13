@@ -71,7 +71,7 @@ func _run() -> void:
 
 	var args := OS.get_cmdline_user_args()
 	var scale_mode := ""
-	for mode in ["scale-move", "scale-combat", "scale-fullscreen-skill"]:
+	for mode in ["scale-move", "scale-combat", "scale-fullscreen-skill", "scale-runtime-churn"]:
 		if "--" + mode in args:
 			scale_mode = mode
 	var scale_enemies := 1000
@@ -460,14 +460,24 @@ func _run() -> void:
 	main.barrage_system.peak_flights = main.barrage_system._flights.size()
 	var merged_baseline: int = main.barrage_system.merged_flight_visuals
 	var deferred_baseline: int = level.combat_context.triggers.deferred_steps
+	var spatial_start: int = main.skill_system.spatial_index.native_spatial_buckets
+	var trace_path := ""
+	for arg in args:
+		if arg.begins_with("--m4-trace="):
+			trace_path = arg.trim_prefix("--m4-trace=")
+	var trace := preload("res://tests/m4_frame_trace.gd").new(vp_rid, 16384) if not trace_path.is_empty() else null
 	var start := Time.get_ticks_usec()
 	var starting_tick := Engine.get_physics_frames()
+	if trace != null:
+		trace.begin(start, starting_tick)
 	var event_samples: Array[Dictionary] = []
 	var visible_samples: Array[float] = []
 	var last_bolt_frame := [-1]
 	var first_cast_last_bolt_frame := [-1]
 	var first_cast_frame := [-1]
 	var actual_bolts := [0]
+	var recycled_bolts := [0]
+	var per_frame := [0, 0]
 	var first_cast_bolt_count := [0]
 	var hasher := HashingContext.new()
 	hasher.start(HashingContext.HASH_SHA256)
@@ -482,9 +492,15 @@ func _run() -> void:
 		status.lifetime_mode = load("res://System/combat/combat_types.gd").LifetimeMode.TIMED
 		status.controls.append(&"CanMove")
 		lightning.impact_buff = status
+		main.vfx_system.pressure_vfx_recycled.connect(func(_node: Node3D, key: String) -> void:
+			if key == "vfx_%s_running" % lightning.bolt_vfx_name:
+				recycled_bolts[0] += 1
+		)
 		main.vfx_system.pressure_vfx_acquired.connect(func(_node: Node3D, key: String, _pool_hit: bool) -> void:
 			if key == "vfx_%s_running" % lightning.bolt_vfx_name:
 				actual_bolts[0] += 1
+				per_frame[0] = per_frame[0] + 1 if last_bolt_frame[0] == Engine.get_process_frames() else 1
+				per_frame[1] = maxi(per_frame[1], per_frame[0])
 				last_bolt_frame[0] = Engine.get_process_frames()
 				if actual_bolts[0] == first_cast_bolt_count[0]:
 					first_cast_last_bolt_frame[0] = last_bolt_frame[0]
@@ -502,6 +518,35 @@ func _run() -> void:
 			if offset == 60:
 				first_cast_frame[0] = Engine.get_process_frames()
 				first_cast_bolt_count[0] = Pressure.counts.get("staggered_cues_requested", 0)
+	if scale_mode == "scale-runtime-churn":
+		if vat == null or vat.native_rows == null or enemy_count <= 96:
+			push_error("Churn requires dynamic native VAT and more than 96 enemies")
+			quit(2)
+			return
+		probe_start.on_step = func(tick: int) -> void:
+			var offset := tick - starting_tick
+			if offset < 1 or offset > SAMPLE_TICKS or offset % 5 != 1:
+				return
+			var index := (floori(offset / 5.0) * 37) % enemy_count
+			var retired: Variant = enemies[index]
+			var distance: float = retired.progress
+			retired.do_logical_death("churn")
+			var fresh: Variant = main.unit_system.create_unit(enemy_definition, 1)
+			fresh.set_baked_path(baked, float(index % 7) * 0.2 - 0.6)
+			level.add_child(fresh)
+			fresh._mover.set_progress_distance(distance)
+			fresh._mover.finish_ratio = 2.0
+			fresh.move_speed = 0.25
+			fresh.base_move_speed = 0.25
+			fresh.max_health = 100000.0
+			fresh.health = fresh.max_health
+			if not vat.replace_actor(retired, fresh):
+				push_error("VAT slot replacement failed")
+				quit(2)
+				return
+			enemies[index] = fresh
+			retired.queue_free()
+			Pressure.count("churn_replacements")
 	var previous := {"time": start, "tick": starting_tick}
 	var deadline := mini(watchdog, start + duration * 1000000) if not fixed else watchdog
 	Pressure.counts.clear()
@@ -550,7 +595,7 @@ func _run() -> void:
 					if not pose.is_equal_approx(actor.global_transform):
 						shadow_checks[1] += 1
 		if Pressure.profile_phase2:
-			for segment in [&"crowd_director", &"healthbars", &"enemy_process"]:
+			for segment in [&"crowd_director", &"healthbars", &"enemy_process", &"vfx", &"crowd_vat", &"bolt", &"shock", &"strike_lights", &"strike_emit"]:
 				var row: Dictionary = process_details.get_or_add(segment, {"ms": [], "calls": 0})
 				row.ms.append(float(Pressure.process_usec.get(segment, 0)) / 1000.0)
 				row.calls += int(Pressure.process_calls.get(segment, 0))
@@ -558,6 +603,9 @@ func _run() -> void:
 			Pressure.process_calls.clear()
 		var now := Time.get_ticks_usec()
 		var cur_phys_frame := Engine.get_physics_frames()
+		if trace != null:
+			trace.frame(now, cur_phys_frame, level.get_node("EnemySimulationManager")._enemies.size(),
+				main.vfx_system._cue_write_index - main.vfx_system._cue_read_index)
 		render_samples.append(float(now - previous["time"]) / 1000.0)
 		process_samples.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 		physics_samples.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
@@ -574,6 +622,8 @@ func _run() -> void:
 	var prior_step_work := peak_step_work.duplicate()
 	var peak_expiry := {"tick": 0, "usec": 0, "sub_usec_inclusive": {}, "sub_calls": {}}
 	var sample_step := func() -> void:
+		if trace != null:
+			trace.physics(Pressure.step_usec)
 		if Pressure.profile_scale_work:
 			Pressure.peak("engaged_enemies_per_tick", engaged_this_tick.size())
 			engaged_this_tick.clear()
@@ -723,8 +773,17 @@ func _run() -> void:
 		"render_p50_ms": frame_p50, "render_p95_ms": frame_p95, "render_p99_ms": frame_p99,
 		"phase2_process": process_details,
 		"phase2_variants": {
+			"native_scores": vat.native_scores if vat != null else 0,
+			"optimized_indices": vat.optimized_indices if vat != null else 0,
+			"stream_bursts": main.vfx_system.streamed_bursts,
+			"stream_particles": main.vfx_system.streamed_particles,
+			"stream_pages": main.vfx_system.stream_pages,
+			"strike_usec": Pressure.strike_usec,
+			"vat_tiers": vat.tier_measurements if vat != null else [],
 			"vat_flash_restores": vat.flash_restores if vat != null else 0,
 			"vat_flash_frames": vat.instance_flashes if vat != null else 0,
+			"native_spatial_buckets": main.skill_system.spatial_index.native_spatial_buckets - spatial_start,
+			"native_shadow_count": level.get_node("CrowdVisualDirector")._shadow_rows.count() if level.get_node("CrowdVisualDirector")._shadow_rows != null else 0,
 			"native_vat_peak": native_vat_peak[0],
 			"shadow_checks": shadow_checks[0],
 			"shadow_mismatches": shadow_checks[1],
@@ -780,14 +839,18 @@ func _run() -> void:
 	var mean := Vector3(stats.performance_total_usec) / maxi(1, stats.performance_ticks) / 1000.0
 	var end_queue_depth: int = main.vfx_system._cue_write_index - main.vfx_system._cue_read_index
 	var enqueued_cues: int = Pressure.counts.get("staggered_cues_requested", 0)
-	if scale_mode == "scale-fullscreen-skill" and end_queue_depth > 0:
+	if scale_mode == "scale-fullscreen-skill" and enqueued_cues > 0:
 		probe_start.on_step = Callable()
 		Pressure.enabled = true
 		var drain_seconds := 90 if repeat_interval > 0 else 30
 		var drain_deadline := Time.get_ticks_usec() + drain_seconds * 1000000
-		while main.vfx_system._cue_write_index > main.vfx_system._cue_read_index and Time.get_ticks_usec() < drain_deadline:
+		while (recycled_bolts[0] < enqueued_cues or not main.vfx_system._bursts.is_empty()) and Time.get_ticks_usec() < drain_deadline:
 			await process_frame
 		Pressure.enabled = false
+	if trace != null and trace.save(trace_path) != OK:
+		push_error("Failed to save M4 frame trace")
+		quit(2)
+		return
 	var segments: Dictionary = {}
 	for name in segment_samples:
 		var samples: Array[float] = segment_samples[name]
@@ -800,6 +863,9 @@ func _run() -> void:
 			"visible_enemies_p95": _percentile(visible_samples, 0.95), "event_ticks": event_samples,
 			"event_state_sha256": hasher.finish().hex_encode(),
 			"staggered_vfx": {"enqueued_total": enqueued_cues,
+				"recycled_total": recycled_bolts[0], "max_per_frame": per_frame[1],
+				"stream_bursts": main.vfx_system.streamed_bursts,
+				"stream_particles": main.vfx_system.streamed_particles,
 				"started_total": actual_bolts[0], "last_bolt_frame": last_bolt_frame[0],
 				"all_cues_played": actual_bolts[0] == enqueued_cues,
 				"first_cast_last_cue_wait_frames": first_cast_last_bolt_frame[0] - first_cast_frame[0] if first_cast_last_bolt_frame[0] >= 0 else -1,
@@ -829,7 +895,7 @@ func _run() -> void:
 
 	var passed := false
 	match scenario_name:
-		"scale-move", "scale-combat", "scale-fullscreen-skill":
+		"scale-move", "scale-combat", "scale-fullscreen-skill", "scale-runtime-churn":
 			passed = remaining == 0 and frame_p95 <= 16.67 and frame_p99 <= 22.0
 		"empty_level":
 			passed = remaining == 0

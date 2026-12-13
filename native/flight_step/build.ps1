@@ -24,7 +24,7 @@ foreach ($required in @($bindings, (Join-Path $compilerDirectory 'g++.exe'), $sc
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 Push-Location $tools
 try {
-    & $godotExecutable --headless --dump-extension-api
+    & $godotExecutable --headless --log-file (Join-Path $tools "api-dump.log") --dump-extension-api
     if ($LASTEXITCODE -ne 0) {
         throw "Godot API export failed with exit code $LASTEXITCODE"
     }

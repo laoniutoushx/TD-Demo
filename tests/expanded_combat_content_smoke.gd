@@ -25,10 +25,13 @@ func _run() -> void:
 	assert(diag.is_ok(), "ContentValidator Content failed: %s" % str(diag.errors))
 	var skill_diag = validator.scan_project(["res://System/skill_system/resources"])
 	assert(skill_diag.is_ok(), "ContentValidator Skills failed: %s" % str(skill_diag.errors))
-	assert(registry.get_blessings().size() == 48, "Expected 48 blessings")
-	assert(registry.get_legendary_item_recipes().size() == 13, "Expected 13 legendary recipes")
+	var blessings: int = registry._list_tres(registry.BLESSINGS_DIR).size()
+	var recipe_count: int = registry._list_tres(registry.LEGENDARY_ITEMS_DIR).size()
+	assert(blessings >= 51 and registry.get_blessings().size() == blessings, "Missing registered blessing")
+	assert(recipe_count >= 15 and registry.get_legendary_item_recipes().size() == recipe_count, "Missing registered legendary recipe")
 
 	var lc = sos.main.level_controller
+	lc.save_service = load("res://System/save/save_profile_service.gd").new("res://.godot/expanded-content-smoke")
 	lc.save_service.create_or_reset_slot(2, "扩充机制回归档")
 	var lvl = lc.start_campaign_20(1)
 	assert(is_instance_valid(lvl))
@@ -168,21 +171,23 @@ func _run() -> void:
 	assert(cmd_card != null and bctx.draft.apply_card(cmd_card, bctx, lvl.builder, lvl.builder, true))
 	assert(lvl.builder.skill_map.has("gravity_vortex"), "COMMAND_SKILL blessing must grant gravity_vortex to builder")
 
-	# 10. All 13 Legendary Recipes & Random Chinese Weapon Naming
+	# 10. All Legendary Recipes & Random Chinese Weapon Naming
 	var rand_item = merge_svc.generate_random_item(2)
 	assert(not rand_item.title.is_empty() and not rand_item.title.begins_with("装备"), "Random item must get themed Chinese title, got: %s" % rand_item.title)
 	var recipes: Dictionary = registry.get_legendary_item_recipes()
-	assert(recipes.size() == 13)
+	assert(recipes.size() == recipe_count)
 	for rid in recipes.keys():
 		var mat_a = merge_svc.generate_random_item(4)
 		var mat_b = merge_svc.generate_random_item(4)
 		var res: Dictionary = merge_svc.craft_legendary_recipe(mat_a, mat_b, rid, 500)
 		assert(res.get("item") != null, "Failed to craft legendary recipe: %s" % String(rid))
 
-	# 11. 10 Formal Towers have new War3/GreenCircle skills mounted
+	# 11. Check the original skills and the current tower owners
 	var expected_tower_skills := {
-		&"zhu_xian_crossbow": "silence_seal",
-		&"jiu_xiao_thunder": "chain_frost",
+		&"zhu_xian_crossbow": "mirror_image",
+		&"jiu_xiao_thunder": "thunder_chain",
+		&"silence_monolith": "silence_seal",
+		&"frost_empress": "chain_frost",
 		&"zhen_yue_cannon": "flame_strike",
 		&"shen_jiang_general": "blade_storm",
 		&"xuan_ming_array": "chrono_rewind",

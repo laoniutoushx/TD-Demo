@@ -14,7 +14,36 @@ var shield_remaining := 0.0:
 	set(value):
 		shield_remaining = value
 		defense_mask = defense_mask | SHIELD if value != 0.0 else defense_mask & ~SHIELD
-var health := 0.0
+# One authority per unit. A detached or dead actor retains its last HP so
+# death observers and references held by queued rules can still inspect it.
+var vitals: Object
+var vitals_handle := 0
+var health := 0.0:
+	get:
+		return health if vitals == null else float(vitals.health(vitals_handle))
+	set(value):
+		if vitals == null:
+			health = value
+		else:
+			vitals.set_health(vitals_handle, value)
+
+
+func bind_vitals(store: Object) -> void:
+	if vitals == store:
+		return
+	if vitals != null:
+		var last := health
+		vitals.retire(vitals_handle)
+		vitals = null
+		vitals_handle = 0
+		health = last
+	if store != null:
+		var handle: int = store.attach(health)
+		if handle > 0:
+			vitals_handle = handle
+			vitals = store
+
+
 var temporary_shields: Dictionary[int, float] = {}
 var shield_expiry: Dictionary[int, Callable] = {}
 var legacy_critical_rolls: Dictionary[int, ProbabilityController] = {}
@@ -23,6 +52,8 @@ var legacy_evasion_rolls: Dictionary[int, ProbabilityController] = {}
 
 
 func absorb_temporary_shield_damage(amount: float) -> float:
+	if temporary_shields.is_empty():
+		return 0.0
 	var remaining := amount
 	for id in temporary_shields.keys():
 		if remaining <= 0.0:

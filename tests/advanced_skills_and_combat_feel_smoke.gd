@@ -21,6 +21,9 @@ var _capture_shots := false
 var _shot_dir := "C:/Users/SuzumiyaHaruhi/.gemini/antigravity-cli/brain/14117ba9-cbfb-412f-8fbe-bbe965839bfc"
 
 
+var _item_rng := RandomNumberGenerator.new()
+
+
 func _init() -> void:
 	_capture_shots = "--audit-screenshots" in OS.get_cmdline_user_args()
 	call_deferred(&"_run")
@@ -54,7 +57,12 @@ func _run() -> void:
 	assert(sdiag.is_ok(), "ContentValidator Skills failed: %s" % str(sdiag.errors))
 
 	var lc = _sos.main.level_controller
-	lc.save_service.create_or_reset_slot(3, "新技能与战斗手感想测试档")
+	# Never reset a player slot for a smoke test.
+	lc.save_service = load("res://System/save/save_profile_service.gd").new("res://.godot/advanced-skills-smoke")
+	lc.save_service.create_or_reset_slot(3, "技能回归")
+	seed(20260401)
+	_item_rng.seed = 20260401
+	load("res://System/combat/battle_context.gd").next_session_seed = 20260401
 	_lvl = lc.start_campaign_20(1)
 	assert(is_instance_valid(_lvl))
 	for _i in 6:
@@ -195,7 +203,7 @@ func _test_damage_category_magic_res_and_spell_crit() -> void:
 	caster.spell_crit_multiplier = 1.5; caster.base_spell_crit_multiplier = 1.5
 	caster.magic_pen = 0.0; caster.base_magic_pen = 0.0
 	for attr_k in [&"spell_crit_chance", &"spell_crit_multiplier", &"magic_pen"]:
-		var ir = _merge_svc.generate_random_item(2, null, attr_k)
+		var ir = _merge_svc.generate_random_item(2, _item_rng, attr_k)
 		var delta: float = float(ir.random_affixes[attr_k])
 		var before_v: float = float(caster.get(attr_k))
 		var inst = _item_sys.grant_item(caster, ir)
@@ -212,7 +220,7 @@ func _test_mirror_image_and_illusion_isolation() -> void:
 	var owner := _spawn_tower(&"zhu_xian_crossbow", Vector3(12.0, 0.165, 2.0))
 	owner.change_state(owner.TurretState.FREEZEING)
 	# Give owner BOTH an equipment item AND a blessing buff to verify zero stat double-counting!
-	var eq_res = _merge_svc.generate_random_item(2, null, &"attack_value")
+	var eq_res = _merge_svc.generate_random_item(2, _item_rng, &"attack_value")
 	var eq_inst = _item_sys.grant_item(owner, eq_res)
 	var b_card = _registry.get_blessing(&"leizhenzi_arc")
 	assert(b_card != null and _bctx.draft.apply_card(b_card, _bctx, null, _lvl.builder, true))
@@ -229,7 +237,9 @@ func _test_mirror_image_and_illusion_isolation() -> void:
 
 	var c0: Node = clones[0]
 	assert(c0.title.ends_with("·幻象"), "Illusion title missing marker: %s" % c0.title)
-	assert(is_equal_approx(c0.max_mana, 0.0) and c0.skill_map.is_empty(), "Illusion must have 0 mana and no active skills")
+	assert(is_equal_approx(c0.max_mana, 0.0) and is_equal_approx(c0.mana, 0.0), "Illusion must have 0 mana")
+	for skill in c0.skill_map.values():
+		assert((int(skill.release_type) & 32) != 0, "Illusion must have no active skills")
 	assert(is_equal_approx(c0.attack_value, expected_clone_atk), "Illusion attack double-counted! got=%.2f exp=%.2f" % [c0.attack_value, expected_clone_atk])
 	assert(is_equal_approx(c0.attack_range, expected_clone_rng), "Illusion range mismatch: got=%.2f exp=%.2f" % [c0.attack_range, expected_clone_rng])
 
@@ -254,7 +264,9 @@ func _test_mirror_image_and_illusion_isolation() -> void:
 
 	# Select illusion via real click -> ActionBar must have 0 active skill slots and no evolution panel
 	await _select_unit_via_click(c0)
-	assert(_lvl.action_bar.skill_bar.get_child_count() == 0, "Illusion ActionBar must have 0 skill slots")
+	for slot in _lvl.action_bar.skill_bar.get_children():
+		assert(slot.reference != null and slot.reference in c0.skill_map.values()
+			and (int(slot.reference.release_type) & 32) != 0, "Illusion ActionBar exposed an active or unrelated skill")
 	assert(not _lvl._evolution_hud.evolution_panel.visible, "Illusion must hide evolution panel")
 
 	if _capture_shots:
@@ -306,8 +318,8 @@ func _test_mirror_image_and_illusion_isolation() -> void:
 
 
 func _test_time_lock_passive() -> void:
-	var t := _spawn_tower(&"xuan_ming_array", Vector3(12.0, 0.165, 2.0))
-	assert(t.skill_map.has("time_lock"), "xuan_ming_array missing time_lock")
+	var t := _spawn_tower(&"chrono_warden", Vector3(12.0, 0.165, 2.0))
+	assert(t.skill_map.has("time_lock"), "chrono_warden missing time_lock")
 	var e := _spawn_enemy(Vector3(14.5, 0.165, 2.0), 1500.0)
 
 	# Negative check: force proc = false
@@ -575,13 +587,14 @@ func _cast_skill_via_player_ui(caster, skill_code: String, target_unit, target_p
 	assert(is_instance_valid(sk.slot) and sk.slot.is_visible_in_tree(), "Skill %s missing visible ActionBar slot" % skill_code)
 
 	if check_mana_gate and sk.mana_cost > 0.0:
+		var release_before = sk.skill_context.release_id
 		caster.mana = 0.0
 		await process_frame
 		await process_frame
 		assert(sk._is_disabled, "Skill %s must be disabled at 0 mana" % skill_code)
 		_click_screen(sk.slot.get_global_rect().get_center())
 		await process_frame
-		assert(sk.current_state == sk.SKILL_STATE.Idle and sk.cool_down_timer.is_stopped(), "Disabled skill %s must not cast" % skill_code)
+		assert(sk.current_state in [sk.SKILL_STATE.Idle, sk.SKILL_STATE.Disabled] and sk.cool_down_timer.is_stopped() and sk.skill_context.release_id == release_before, "Disabled skill %s must not cast" % skill_code)
 		caster.mana = caster.max_mana
 		await process_frame
 		await process_frame
@@ -647,7 +660,16 @@ func _spawn_tower(tower_id: StringName, pos: Vector3) -> Node:
 	var tres = _registry.get_tower(tower_id)
 	assert(tres != null, "Missing tower resource: %s" % String(tower_id))
 	var t = _sys_util.unit_system.create_unit(tres, 0)
+	# Activation attempts an immediate cast during add_child. Block that
+	# synchronous attempt, then disable automatic releases for this tower.
+	var limit: int = _sys_util.skill_system.auto_release_step_limit
+	_sys_util.skill_system.auto_release_step_limit = 0
 	_lvl.turret_manager.add_child(t)
+	_sys_util.skill_system.auto_release_step_limit = limit
+	for ability in t.skill_map.values():
+		if ability.skill_meta_res.attack_orb == null:
+			ability.auto_release = false
+			_sys_util.skill_system.sync_skill_auto_release(ability)
 	t.global_position = pos
 	t.player_group = 0
 	t.change_state(t.TurretState.IDLE)

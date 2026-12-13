@@ -3,7 +3,7 @@ extends Node
 
 signal scene_changed(code: String, scene: Node)
 
-const LEVEL_RESOURCE_GROUP = preload("res://Asserts/resources/demo_ui/LevelResourceGroup.tres")
+var _level_resource_group = load("res://Asserts/resources/demo_ui/LevelResourceGroup.tres")
 const SETTINGS_PATH = "res://Levels/setting/setting.tscn"
 const PLAYER_PATH = "res://Player/player_controller.tscn"
 const SaveProfileServiceScript = preload("res://System/save/save_profile_service.gd")
@@ -43,7 +43,7 @@ func initialize_level() -> void:
 	next_level("index")
 
 func level_res_load() -> void:
-	LEVEL_RESOURCE_GROUP.load_all_into(level_tres_arr)
+	_level_resource_group.load_all_into(level_tres_arr)
 	for resource in level_tres_arr:
 		level_tres_map[resource.code] = resource
 

@@ -46,6 +46,15 @@ func _run() -> void:
 	if not Balance.validate(_config.get("profile", {})).is_empty():
 		get_tree().quit(2)
 		return
+	if _config.get("isolated_campaign", false):
+		if not OS.has_feature("editor") or _config.profile != Balance.defaults():
+			get_tree().quit(5)
+			return
+		var saves := SaveProfileService.new("res://.godot/regression-%d" % OS.get_process_id())
+		saves.profile = saves._default_profile(1)
+		if int(_config.get("stage", 1)) == 2:
+			saves.unlock_stage(2)
+		_main.level_controller.save_service = saves
 	Balance.scenario_override = _config.profile
 	Balance.scenario_options = _config
 	var run_count := clampi(int(_config.get("runs", 30)), 1, 500)
@@ -108,6 +117,9 @@ func _run() -> void:
 		bus.unit_item_added.disconnect(equipped)
 		_main.item_system.loot_recorded.disconnect(loot)
 		_report.append({"strategy": group, "seed": run_seed, "win": _main.level_controller.result.get("is_win", false), "waves": rows, "events": _events})
+		if _config.get("isolated_campaign", false):
+			_report.back()["complete"] = not _stop and _main.level_controller.result.has("is_win")
+			_report.back()["campaign"] = _main.level_controller.current_campaign_id
 		_level = null
 		if DisplayServer.get_name() == "headless" and _config.get("write_progress", false):
 			var progress := FileAccess.open(_path + ".progress.json", FileAccess.WRITE)

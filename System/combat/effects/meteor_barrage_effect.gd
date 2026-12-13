@@ -1,7 +1,7 @@
 extends EffectDefinition
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
-const BURN_DECAL_SCENE = preload("res://VFX/scorch/vfx_burn_decal.tscn")
+const BURN_DECAL_PATH = "res://VFX/scorch/vfx_burn_decal.tscn"
 const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 @export var vfx_name: String = "fireball_another"
@@ -34,6 +34,7 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _MeteorBarrageRuntime extends EffectRuntime:
+	static var _batch_impacts := "--batch-impacts" in OS.get_cmdline_user_args()
 	var _def: EffectDefinition
 	var _skill: Skill
 	var _source: BaseUnit
@@ -266,15 +267,18 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 				var slow_def: BuffDefinition = explicit_buff
 				if slow_def == null:
 					slow_def = _get_cached_slow_def(_snap_slow_ratio, _snap_slow_duration)
-				for au in hit_units:
-					if is_instance_valid(au):
-						buff_svc.acquire(slow_def, _source, au)
+				if _batch_impacts:
+					buff_svc.acquire_impact_batch(slow_def, _source, hit_units)
+				else:
+					for au in hit_units:
+						if is_instance_valid(au):
+							buff_svc.acquire(slow_def, _source, au)
 
 		if bool(_def.get(&"spawn_burn_decal")):
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"spawn_burn_scorch"):
 				vfx_sys.call(&"spawn_burn_scorch", point)
 			elif is_instance_valid(_source) and is_instance_valid(_source.get_parent()):
-				var decal := BURN_DECAL_SCENE.instantiate()
+				var decal := (load(BURN_DECAL_PATH) as PackedScene).instantiate()
 				_source.get_parent().add_child(decal)
 				decal.global_position = point
 

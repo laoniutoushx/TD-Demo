@@ -21,7 +21,7 @@ class _ThunderclapRuntime extends EffectRuntime:
 
 		var vfx: Node3D = vfx_sys.call(&"create_vfx", "thunderclap", VFXSystem.VFX_TYPE.RUNNING) if is_instance_valid(vfx_sys) else null
 		if is_instance_valid(vfx):
-			target_unit.add_child(vfx)
+			WorldPose.attach_visual(target_unit, vfx)
 			if vfx.has_method("play"):
 				vfx.call("play", WorldPose.position_of(target_unit))
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):

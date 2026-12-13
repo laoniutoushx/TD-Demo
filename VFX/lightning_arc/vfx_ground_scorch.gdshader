@@ -34,6 +34,13 @@ float fbm(vec2 p) {
 	return v;
 }
 
+uniform bool strike_instances = false;
+varying flat float strike_state;
+
+void vertex() {
+	strike_state = strike_instances ? INSTANCE_CUSTOM.x : progress;
+}
+
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
@@ -43,17 +50,17 @@ void fragment() {
 	vec2 dir = p / max(r, 0.001);
 
 	// 1. Expanding supersonic plasma shockwave ring
-	float ring_r = mix(0.08, 0.94, pow(progress, 0.58));
-	float ring_w = mix(0.11, 0.025, progress);
-	float ring = exp(-abs(r - ring_r) / ring_w) * (1.0 - progress);
+	float ring_r = mix(0.08, 0.94, pow(strike_state, 0.58));
+	float ring_w = mix(0.11, 0.025, strike_state);
+	float ring = exp(-abs(r - ring_r) / ring_w) * (1.0 - strike_state);
 
 	// 2. Incandescent radial Lichtenberg lightning fissures on the ground
-	float crack_n = abs(fbm(dir * 7.5 + vec2(r * 5.0, progress * 1.2)) * 2.0 - 1.0);
+	float crack_n = abs(fbm(dir * 7.5 + vec2(r * 5.0, strike_state * 1.2)) * 2.0 - 1.0);
 	float cracks = pow(max(0.0, 1.0 - crack_n), 4.8) * smoothstep(0.88, 0.08, r);
-	float crack_fade = pow(max(0.0, 1.0 - progress), 1.35);
+	float crack_fade = pow(max(0.0, 1.0 - strike_state), 1.35);
 
 	// 3. Central blinding flash core
-	float center_flash = exp(-r * 4.5) * pow(max(0.0, 1.0 - progress * 2.2), 2.0);
+	float center_flash = exp(-r * 4.5) * pow(max(0.0, 1.0 - strike_state * 2.2), 2.0);
 
 	vec3 col = ember_color.rgb * cracks * crack_fade * 1.3;
 	col += shock_color.rgb * ring * 1.8;

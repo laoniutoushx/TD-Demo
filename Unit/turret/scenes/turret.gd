@@ -32,6 +32,7 @@ var _attack_cooldown: float = 0.0
 var _uses_spatial_targets := false
 var _dead_candidate_ids: Array[int] = []
 var _spatial_target_scratch: Array = []
+static var _native_first := "--native-first" in OS.get_cmdline_user_args()
 var _sim_tick: int = 0
 var _sim_order: int = 0
 
@@ -106,6 +107,8 @@ func _aim_turret_top_toward(target: Node3D, slerp_weight: float, snap: bool) -> 
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
+	if "--indexed-loot" in OS.get_cmdline_user_args():
+		add_to_group(&"drop_blocking_turrets")
 	super._ready()
 	set_process(false)
 	_sim_order = int(get_meta(&"_sim_order", 0))
@@ -365,8 +368,6 @@ func _first_target() -> BaseUnit:
 	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
 	var first := not legacy and resource.targeting_mode == TurretResource.TargetingMode.FIRST
 	var best: BaseUnit
-	var best_score := INF
-	var best_order := 0
 	var candidates := _scored_target_candidates(legacy)
 	if pressure.profile_scale_work:
 		pressure.count_work(&"target_candidates_checked", candidates.size())
@@ -378,6 +379,30 @@ func _first_target() -> BaseUnit:
 		pressure.end("tower_targeting", started)
 		pressure.tower_event(self, "empty_searches")
 		return null
+	if first and _native_first and candidates.size() >= 16 and get_script() == Turret:
+		var query: Variant = SystemUtil.skill_system.spatial_index._native_query
+		if query != null and query.has_method(&"first_candidates"):
+			var subset: Variant = query.first_candidates(candidates, Enemy)
+			if subset != null:
+				var winner := _best_candidate(subset[0], true)
+				# An unbound actor might beat every bound row. A blocked leader
+				# cannot exclude rows behind it unless that winner is at least as far.
+				if winner != null and _target_score(winner, true) <= subset[1]:
+					if pressure.enabled:
+						pressure.peak("native_first_candidates", candidates.size())
+					pressure.end("tower_targeting", started)
+					return winner
+	best = _best_candidate(candidates, first)
+	pressure.end("tower_targeting", started)
+	if best == null:
+		pressure.tower_event(self, "empty_searches")
+	return best
+
+
+func _best_candidate(candidates: Array, first: bool) -> BaseUnit:
+	var best: BaseUnit
+	var best_score := INF
+	var best_order := 0
 	for raw in candidates:
 		if not is_instance_valid(raw) or not raw is BaseUnit or not raw.is_inside_tree():
 			continue
@@ -390,9 +415,6 @@ func _first_target() -> BaseUnit:
 			best = candidate
 			best_score = score
 			best_order = id
-	pressure.end("tower_targeting", started)
-	if best == null:
-		pressure.tower_event(self, "empty_searches")
 	return best
 
 

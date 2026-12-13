@@ -1,6 +1,8 @@
 class_name AreaEffectEmitter
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var radius: float = 4.0
 @export var height: float = 10.0
 @export var shape_y_offset: float = 4.21184
@@ -72,10 +74,19 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _AreaEmitterRuntime extends EffectRuntime:
+	const AreaMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
 	const ENEMY_GROUPS := [&"enemy"]
 	const ALLY_GROUPS := [&"ally"]
 	const COMBAT_GROUPS := [&"enemy", &"ally"]
 
+	static var _fused_aura := "--fused-aura" in OS.get_cmdline_user_args()
+	var _aura_buckets := []
+	static var _native_overlap := "--native-overlap" in OS.get_cmdline_user_args()
+	static var _native_capped := "--native-capped-aura" in OS.get_cmdline_user_args()
+	var _last_capped := false
+	static var _skip_capped := "--capped-aura" in OS.get_cmdline_user_args()
+	static var _shared_aura := "--shared-aura-source" in OS.get_cmdline_user_args()
+	var _source: BuffService.PreparedSource
 	var _def: AreaEffectEmitter
 	var _ctx: ExecutionContext
 	var _hit_ids: Dictionary = {}
@@ -124,7 +135,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 
 	func _sync_spatial_overlaps() -> void:
 		var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
-		var started := metrics.begin() if metrics.profile_phase2 else -1
+		var started := metrics.begin() if metrics.profile_phase2 or metrics.profile_scale_work else -1
 		_reconcile_spatial_overlaps()
 		metrics.end("area_overlap_reconcile", started)
 
@@ -153,25 +164,60 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		elif mask == 1:
 			groups_to_query = ALLY_GROUPS
 
+		var native: Variant
+		if _native_overlap and groups_to_query == ENEMY_GROUPS and spatial_idx is SpatialUnitIndex:
+			native = spatial_idx._native_query
+			if native != null and not native.has_method(&"overlap_prefix"):
+				native = null
 		for grp in groups_to_query:
-			if _def.unordered_overlap_query:
+			if (_fused_aura and native != null and _def.unordered_overlap_query
+					and not _present_targets.is_empty() and native.has_method(&"collect_aura")):
+				if spatial_idx.collect_aura(center, r, y_min, y_max, _present_targets, _current_ids, _query_buf, _aura_buckets):
+					if AreaMetrics.profile_scale_work:
+						AreaMetrics.count("aura_unchanged")
+					return
+			elif _def.unordered_overlap_query:
 				spatial_idx.query_radius_unordered(grp, center, r, true, _query_buf)
 			else:
 				spatial_idx.query_radius(grp, center, r, true, _query_buf)
-			for unit in _query_buf:
+			var cursor := 0
+			var can_group: bool = _native_capped and native != null and native.has_method(&"capped_prefix")
+			var streak := 0
+			while cursor < _query_buf.size():
+				if can_group and streak >= 2 and _query_buf.size() - cursor >= 6:
+					cursor = _quiet_prefix(native, cursor, y_min, y_max)
+					streak = 0
+					if cursor >= _query_buf.size():
+						break
+				if native != null and not _present_targets.is_empty():
+					cursor = native.overlap_prefix(_query_buf, cursor, y_min, y_max, _present_targets, _current_ids)
+					if cursor >= _query_buf.size():
+						break
+				var unit: Variant = _query_buf[cursor]
+				cursor += 1
 				if not is_instance_valid(unit):
 					continue
-				var pos: Vector3 = unit.get(&"global_position")
+				var pos: Vector3 = WorldPose.position_of(unit)
 				if pos.y < y_min or pos.y > y_max:
 					continue
 				var tid: int = unit.get_instance_id()
 				_current_ids[tid] = unit
 				if not _present_targets.has(tid):
 					_present_targets[tid] = weakref(unit)
+					var started := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
+					_last_capped = false
 					notify_body_entered(unit)
+					streak = streak + 1 if _last_capped else 0
+					if started >= 0:
+						AreaMetrics.end("area_enter", started)
+						AreaMetrics.count("area_entries")
 
-		for tid in _present_targets.keys():
+		var exit_started := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
+		var leaving: Array = native.departures(_present_targets, _current_ids) if native != null else _present_targets.keys()
+		for tid in leaving:
 			if not _current_ids.has(tid):
+				if exit_started >= 0:
+					AreaMetrics.count("area_exits")
 				var wr: WeakRef = _present_targets[tid] as WeakRef
 				var target: Object = wr.get_ref() if wr != null else null
 				_present_targets.erase(tid)
@@ -182,6 +228,72 @@ class _AreaEmitterRuntime extends EffectRuntime:
 					if buff_svc != null:
 						buff_svc.release(_active_leases[tid])
 					_active_leases.erase(tid)
+		if exit_started >= 0:
+			AreaMetrics.end("area_leave", exit_started)
+
+	# Only the built-in passive aura and the two known no-op UI cases are eligible.
+	# Recheck listeners and the selected unit after every script boundary.
+	func _quiet_prefix(native: Object, cursor: int, low: float, high: float) -> int:
+		var selector := _def.targets
+		var buff := _def.on_enter_buff
+		if (disposed or _def.on_enter_damage_once or selector == null or selector.get_script() != TargetSelector
+				or selector.team != CombatTypes.TeamFilter.ALLY or selector.exclude_source
+				or not selector.require_alive or not selector.required_tags.is_empty()
+				or buff == null or _source == null or _source.validated_definition != buff
+				or buff.stacking != CombatTypes.StackingPolicy.STACK or buff.max_stacks != 1
+				or buff.lifetime_mode != CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+				or not buff.cues.is_empty() or &"buff" not in buff.tags
+				or &"debuff" in buff.tags or &"curse" in buff.tags):
+			return cursor
+		var svc := _get_buff_service()
+		if (svc == null or svc.get_script() != BuffService or svc._expiry_display_depth != 0
+				or _source.validation_owner_id != svc.get_instance_id()
+				or _source.validation_epoch != svc._asset_validation_epoch):
+			return cursor
+		var key := buff.group_id if buff.group_id != &"" else buff.buff_id
+		var index: BuffService.AuraMembers = svc._aura_members.get(key)
+		if index == null or index.definition != buff:
+			return cursor
+		var selected := {}
+		var handles := {}
+		var has_system := false
+		for connection in svc.buff_updated.get_connections():
+			var cb: Callable = connection.callable
+			var listener := cb.get_object()
+			if (connection.flags != 0 or not is_instance_valid(listener)
+					or cb != Callable(listener, &"_on_service_buff_updated")):
+				return cursor
+			if listener.get_script() == BuffSystem:
+				if has_system or listener.buff_service != svc:
+					return cursor
+				handles = listener._service_cue_handles
+				has_system = true
+			elif listener.get_script() == ActionBar.BuffBarComponent:
+				if not is_instance_valid(listener._action_bar):
+					return cursor
+				var chosen: Object = listener._action_bar.active_unit
+				if is_instance_valid(chosen):
+					selected[chosen.get_instance_id()] = true
+			else:
+				return cursor
+		var start := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
+		var span: Vector2i = native.capped_prefix(_query_buf, cursor, low, high, _present_targets, _current_ids, {
+			"members": index.refs, "groups": svc._groups, "leases": svc._leases, "targets": svc._targets,
+			"selected": selected, "handles": handles, "active": _active_leases,
+			"traits": svc._hit_traits, "burns": svc._burn_cache, "definition": buff, "script": Enemy,
+			"team": int(_ctx.source_snapshot.get("team", 0)), "stack": buff.stacking,
+			"key": key,
+		})
+		if BuffService._track_hit_traits_revision:
+			svc.hit_traits_revision += span.y
+		if start >= 0:
+			AreaMetrics.end("area_enter", start)
+			AreaMetrics.count_work(&"area_entries", span.y)
+			AreaMetrics.count_work(&"capped_stacks", span.y)
+			AreaMetrics.count_work(&"capped_shortcuts", span.y)
+			AreaMetrics.count_work(&"native_capped_entries", span.y)
+		return span.x
+
 
 	func _get_buff_service() -> BuffService:
 		if _buff_service_ref != null:
@@ -229,7 +341,12 @@ class _AreaEmitterRuntime extends EffectRuntime:
 					_timed_buffed_ids[tid] = true
 					buff_svc.acquire(_def.on_enter_buff, self, target, _ctx.source_snapshot)
 			elif not _active_leases.has(tid):
-				var lease := buff_svc.acquire(_def.on_enter_buff, self, target, _ctx.source_snapshot)
+				if (_shared_aura or _skip_capped) and _source == null:
+					_source = buff_svc.prepare_source(self)
+				if _skip_capped and buff_svc.notify_full_stack(_def.on_enter_buff, _source, target, tid):
+					_last_capped = true
+					return
+				var lease := buff_svc.acquire(_def.on_enter_buff, self, target, _ctx.source_snapshot, _source)
 				if lease.is_valid():
 					_active_leases[tid] = lease
 
@@ -246,6 +363,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 	func dispose() -> void:
 		if disposed:
 			return
+		var started := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
 		super.dispose()
 		var buff_svc := _get_buff_service()
 		if buff_svc != null:
@@ -255,3 +373,5 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		_present_targets.clear()
 		_timed_buffed_ids.clear()
 		_hit_ids.clear()
+		if started >= 0:
+			AreaMetrics.end("area_dispose", started)

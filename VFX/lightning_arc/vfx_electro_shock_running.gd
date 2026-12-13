@@ -149,7 +149,19 @@ func _bind_target_effects(target: Node3D) -> void:
 					break
 
 
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+
+
 func _process(delta: float) -> void:
+	if Pressure.profile_phase2:
+		var started := Pressure.process_begin()
+		_step_effect(delta)
+		Pressure.process_end(&"shock", started)
+	else:
+		_step_effect(delta)
+
+
+func _step_effect(delta: float) -> void:
 	if not _active:
 		return
 	var target: Node3D = _target_ref.get_ref() as Node3D if _target_ref != null else null

@@ -74,8 +74,28 @@ def marker(log, prefix):
                  if line.startswith(prefix)), {})
 
 
+def strike_failures(visual, pressure, variant):
+    invalid = []
+    casts = 4 if "--repeat-interval=120" in variant else 1
+    expected = casts * pressure.get("configured_enemies", 0)
+    if not expected or visual.get("enqueued_total") != expected or visual.get("started_total") != expected:
+        invalid.append(f"expected {expected} strikes to be queued and played")
+    if visual.get("recycled_total") != expected or not 0 < visual.get("max_per_frame", 0) <= 12:
+        invalid.append("incomplete strike playback or more than 12 starts per frame")
+    if "--stream-strikes" in variant:
+        contacts = "--stream-strike-contacts" in variant
+        if (visual.get("stream_bursts") != expected * (3 if contacts else 2)
+                or visual.get("stream_particles") != expected * (66 if contacts else 56)):
+            invalid.append("incomplete streamed strike particles")
+    if visual.get("post_drain_queue_depth") != 0:
+        invalid.append("strike queue did not drain")
+    return invalid
+
+
 def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT):
     engine_flags = ["--remote-debug", remote_debug] if remote_debug else []
+    if getattr(args, "frame_trace", False):
+        variant += (f"--m4-trace={args.output / (name + '.bin')}",)
     if args.profile_phase2 and "--profile-phase2" not in variant:
         variant += ("--profile-phase2",)
     if "--one-tick-per-frame" in variant:
@@ -136,6 +156,18 @@ def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT
     variants = pressure.get("phase2_variants", {})
     if "--native-crowd-buffer" in variant and not variants.get("native_vat_peak"):
         invalid.append("native crowd buffer was not exercised")
+    if "--native-vat-tiers" in variant and not variants.get("native_scores"):
+        invalid.append("no native distance samples")
+    if "--vat-cache-order" in variant and not variants.get("optimized_indices"):
+        invalid.append("no VAT triangle cache reorder")
+    if "--native-first" in variant and not pressure.get("pressure_peaks", {}).get("native_first_candidates"):
+        invalid.append("native first-target reduction inactive")
+    if "--packed-vat-tiers" in variant and not variants.get("vat_tiers"):
+        invalid.append("no VAT tier timing")
+    if "--native-spatial" in variant and not variants.get("native_spatial_buckets"):
+        invalid.append("no native spatial queries")
+    if "--native-shadows" in variant and not variants.get("native_shadow_count"):
+        invalid.append("no native shadow rows")
     if "--pose-shadow" in variant and (not variants.get("shadow_checks") or variants.get("shadow_mismatches") != 0):
         invalid.append("missing or divergent shadow poses")
     if "--ghost-vat-probe" in variant:
@@ -151,6 +183,10 @@ def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT
     for option, counter in (("--native-ranges", "native_range_rows"),
                             ("--pose-authority", "native_quiet_rows"),
                             ("--timed-control-store", "timed_control_slots"),
+                            ("--cohort-stuns", "cohort_stuns"),
+                            ("--quiet-strikes", "quiet_strikes"),
+                            ("--native-stun-insert", "native_stun_inserts"),
+                            ("--native-stun-resume", "native_stun_prefix"),
                             ("--combat-batch", "batch_damage_commits")):
         if option in variant and not pressure.get("pressure_peaks", {}).get(counter):
             invalid.append(f"{option} did not execute")
@@ -159,7 +195,15 @@ def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT
     if "--movement-kernel" in variant and not pressure.get("pressure_peaks", {}).get("kernel_moved"):
         invalid.append("movement kernel not exercised")
     phase3 = None
-    if scenario in ("scale-move", "scale-combat"):
+    if scenario == "scale-runtime-churn":
+        if workload.get("churn_replacements") != 120:
+            invalid.append("expected 120 live replacements")
+        if "--incremental-corridor" in variant and (
+            workload.get("corridor_configure", 0) or workload.get("corridor_append") != 120
+            or workload.get("corridor_remove") != 120
+        ):
+            invalid.append("incomplete incremental corridor coverage")
+    if scenario in ("scale-move", "scale-combat", "scale-runtime-churn"):
         phase3 = (pressure.get("render_p95_ms", math.inf) <= 16.67
                   and pressure.get("render_p99_ms", math.inf) <= 22
                   and pressure.get("avg_physics_steps", math.inf) <= 1.15)
@@ -167,16 +211,11 @@ def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT
             phase3 = phase3 and pressure.get("firing_towers") == 30 and pressure.get("total_damage_dealt", 0) > 0
     if scenario == "scale-fullscreen-skill":
         visual = steps.get("scale", {}).get("staggered_vfx", {})
-        casts = 4 if "--repeat-interval=120" in variant else 1
-        expected = casts * pressure.get("configured_enemies", 0)
-        if not expected or visual.get("enqueued_total") != expected or visual.get("started_total") != expected:
-            invalid.append(f"expected {expected} strikes to be queued and played")
-        if visual.get("post_drain_queue_depth") != 0:
-            invalid.append("strike queue did not drain")
+        invalid.extend(strike_failures(visual, pressure, variant))
         segments = steps.get("segments", {})
         cast = segments.get("fullscreen_cast", {}).get("peak", math.inf)
         control = segments.get("control_callbacks", {}).get("peak", math.inf)
-        phase3 = 0 < cast <= 25 and 0 < control <= 5
+        phase3 = 0 < cast <= 25 and 0 < control <= 5 and pressure.get("render_p95_ms", math.inf) <= 16.67
     if "--missile-multimesh" in variant and (
         not workload.get("missile_visual_launches")
         or not pressure.get("pressure_peaks", {}).get("missile_instances_per_bucket")
@@ -283,6 +322,41 @@ def profile_native_physics(args):
     return sample
 
 
+def pair_differences(scenario, records, intentional_damage_change=False):
+    a, b = (records[arm]["pressure"] for arm in "AB")
+    differences = [field for field in WORKLOAD if a.get(field) != b.get(field)]
+    if scenario == "scale-runtime-churn" and "workload" in differences:
+        counters = {"corridor_append", "corridor_remove", "corridor_configure"}
+        workloads = [{k: v for k, v in p.get("workload", {}).items() if k not in counters}
+                     for p in (a, b)]
+        if workloads[0] == workloads[1]:
+            differences.remove("workload")
+    if scenario == "scale-fullscreen-skill":
+        # Start timing depends on the render clock. Verify every cue after
+        # drain. The number of emit calls is internal to the batching strategy.
+        if "workload" in differences:
+            gameplay_counts = [
+                {key: value for key, value in pressure["workload"].items() if key not in ("staggered_cues_started", "damage_batch_flushes")}
+                for pressure in (a, b)
+            ]
+            if gameplay_counts[0] == gameplay_counts[1]:
+                differences.remove("workload")
+        for arm in "AB":
+            visual = records[arm]["steps"].get("scale", {}).get("staggered_vfx", {})
+            expected = a.get("configured_enemies")
+            if (not visual.get("all_cues_played") or not expected or visual.get("enqueued_total") != expected
+                    or visual.get("started_total") != expected or visual.get("post_drain_queue_depth") != 0):
+                differences.append(f"{arm} did not play all configured strikes")
+        if records["A"]["steps"].get("scale", {}).get("event_state_sha256") != records["B"]["steps"].get("scale", {}).get("event_state_sha256"):
+            differences.append("event_state_sha256")
+    if intentional_damage_change:
+        outcome_fields = {"active_buff_leases", "tower_rounds", "damage_events", "workload"}
+        differences = [field for field in differences if field not in outcome_fields]
+    elif not math.isclose(a.get("total_damage_dealt", 0.0), b.get("total_damage_dealt", 0.0), rel_tol=1e-10):
+        differences.append("total_damage_dealt")
+    return differences
+
+
 def compare(args, scenario, label, variant, baseline=(), baseline_project=ROOT, segment=None,
             variant_project=ROOT, callback_gate=False, intentional_damage_change=False,
             required_gain=0.05, gate_on_peak=False, peak_budget_ms=None):
@@ -297,26 +371,7 @@ def compare(args, scenario, label, variant, baseline=(), baseline_project=ROOT, 
             records[arm] = run_sample(args, name, scenario, flags + (variant if arm == "B" else baseline),
                                       project=variant_project if arm == "B" else baseline_project)
         a, b = (records[arm]["pressure"] for arm in "AB")
-        differences = [field for field in WORKLOAD if a.get(field) != b.get(field)]
-        if scenario == "scale-fullscreen-skill":
-            if "workload" in differences:
-                gameplay_counts = [
-                    {key: value for key, value in pressure["workload"].items() if key != "staggered_cues_started"}
-                    for pressure in (a, b)
-                ]
-                if gameplay_counts[0] == gameplay_counts[1]:
-                    differences.remove("workload")
-            for arm in "AB":
-                visual = records[arm]["steps"].get("scale", {}).get("staggered_vfx", {})
-                if not visual.get("all_cues_played") or visual.get("enqueued_total") != a.get("configured_enemies"):
-                    differences.append(f"{arm} did not play all configured strikes")
-            if records["A"]["steps"].get("scale", {}).get("event_state_sha256") != records["B"]["steps"].get("scale", {}).get("event_state_sha256"):
-                differences.append("event_state_sha256")
-        if intentional_damage_change:
-            outcome_fields = {"active_buff_leases", "tower_rounds", "damage_events", "workload"}
-            differences = [field for field in differences if field not in outcome_fields]
-        elif not math.isclose(a.get("total_damage_dealt", 0.0), b.get("total_damage_dealt", 0.0), rel_tol=1e-10):
-            differences.append("total_damage_dealt")
+        differences = pair_differences(scenario, records, intentional_damage_change)
         comparable = all(record["valid"] for record in records.values()) and not differences
         pairs.append({"pair": pair, "order": order, "comparable": comparable,
                       "different_workload": differences})
@@ -417,8 +472,12 @@ def main():
                         choices=("scale-move", "scale-combat", "scale-fullscreen-skill"))
     parser.add_argument("--enemy-count", action="append", type=int, choices=(0, 200, 500, 1000))
     parser.add_argument("--scale-clock", choices=("free", "single-step"))
+    parser.add_argument("--m4-cohorts", action="store_true", help="exercise packed tiers, FIRST and batched lightning in M4 joint B")
+    parser.add_argument("--m4-candidate", action="store_true", help="apply campaign candidate to M3 joint B samples")
     parser.add_argument("--m3-ab", choices=("poses", "effects", "ranges", "control", "damage", "vat", "joint"))
     parser.add_argument("--pose-shadow-ab", action="store_true")
+    parser.add_argument("--frame-trace", action="store_true")
+    parser.add_argument("--m4-ab", choices=("churn", "shadows", "spatial", "joint", "first", "cache"))
     parser.add_argument("--scale-ab", action="store_true", help="Compare legacy and batched full-screen lightning.")
     parser.add_argument("--crowd-control-ab", action="store_true")
     parser.add_argument("--packed-control-ab", action="store_true")
@@ -465,10 +524,19 @@ def main():
     parser.add_argument("--comparisons-only", action="store_true")
     args = parser.parse_args()
     args.output = args.output.resolve()
+    if args.m4_cohorts and not args.m4_candidate:
+        parser.error("--m4-cohorts requires --m4-candidate")
+    if args.m4_candidate and (not ladder or args.m3_ab != "joint"):
+        parser.error("--m4-candidate requires scale-ladder --m3-ab joint")
     args.output.mkdir(parents=True, exist_ok=True)
     if ladder:
         results = {}
         scenarios = ("scale-move", "scale-combat", "scale-fullscreen-skill")
+        if args.m4_ab:
+            if args.m3_ab or args.pose_shadow_ab or args.scale_mode or args.enemy_count not in (None, [1000]):
+                parser.error("M4 comparisons select their own 1000-unit scenarios")
+            args.enemy_count = [1000]
+            scenarios = ("scale-runtime-churn",) if args.m4_ab == "churn" else ("scale-combat",)
         if args.m3_ab or args.pose_shadow_ab:
             if args.enemy_count is None:
                 args.enemy_count = [1000]
@@ -484,7 +552,31 @@ def main():
                     if args.scale_clock and clock != args.scale_clock:
                         continue
                     name = f"{scenario}-{count}-{clock}"
-                    if args.m3_ab:
+                    if args.m4_ab:
+                        args.one_tick_per_frame = clock == "single-step"
+                        common = base + ("--movement-kernel", "--native-corridor", "--ghost-vat-probe",
+                                         "--dynamic-vat", "--native-crowd-buffer", "--pose-authority",
+                                         "--sparse-effects", "--native-ranges")
+                        options = {"churn": ("--incremental-corridor",), "shadows": ("--native-shadows",),
+                                   "spatial": ("--native-spatial",),
+                                   "joint": ("--native-spatial", "--native-shadows", "--incremental-corridor")}
+                        if args.m4_ab in ("first", "cache"):
+                            common += options["joint"] + ("--native-holds", "--native-buff-timeline",
+                                "--direct-movement-control", "--sparse-hud", "--native-hud", "--range-effects",
+                                "--regen-ranges", "--compact-damage-tags", "--preserve-ranges", "--indexed-loot",
+                                "--cache-enemy-layout", "--merge-vat-surfaces", "--vat-tier-diagnostics")
+                            options["first"] = ("--native-first", "--packed-vat-tiers")
+                            if args.m4_ab == "cache":
+                                common += options["first"]
+                                options["cache"] = ("--native-vat-tiers", "--vat-cache-order")
+                        name += "-" + args.m4_ab
+                        results[name] = compare(args, scenario, name, common + options[args.m4_ab], baseline=common,
+                                                callback_gate=True, segment="tower_targeting" if args.m4_ab in ("spatial", "joint", "first", "cache") else "enemy_simulation")
+                        checks = [json.loads((args.output / f"{scenario}-{name}-{i}-B.json").read_text(encoding="utf-8"))
+                                  for i in range(1, args.pairs + 1)]
+                        failures = m3_failures(results[name]["pairs"], checks, False)
+                        results[name].update(release_failures=failures, release_passed=not failures)
+                    elif args.m3_ab:
                         if count != 1000:
                             parser.error("M3 comparisons require 1000 units")
                         args.one_tick_per_frame = clock == "single-step"
@@ -503,6 +595,23 @@ def main():
                         if args.m3_ab != "joint" and args.m3_ab not in parts:
                             parser.error("control, damage and vat require scale-fullscreen-skill")
                         variant = common + (sum(parts.values(), ()) if args.m3_ab == "joint" else parts[args.m3_ab])
+                        if args.m4_candidate:
+                            if scenario == "scale-combat":
+                                variant += ("--native-spatial",)
+                            variant += ("--native-shadows", "--incremental-corridor",
+                                        "--native-holds", "--native-buff-timeline", "--direct-movement-control",
+                                        "--sparse-hud", "--native-hud", "--range-effects", "--regen-ranges",
+                                        "--compact-damage-tags", "--preserve-ranges", "--indexed-loot",
+                                        "--cache-enemy-layout", "--merge-vat-surfaces")
+                        if args.m4_cohorts:
+                            variant += ("--packed-vat-tiers", "--vat-tier-diagnostics", "--split-vitals")
+                            if scenario == "scale-combat":
+                                variant += ("--native-first",)
+                            if fullscreen:
+                                variant += ("--cohort-stuns", "--quiet-strikes", "--quiet-near-strikes",
+                                            "--native-stun-resume", "--native-stun-insert", "--watch-vfx-lights",
+                                            "--sleep-cold-bolts", "--stream-strikes", "--stream-strike-contacts",
+                                            "--mesh-strikes")
                         name += "-" + args.m3_ab
                         results[name] = compare(args, scenario, name, variant, baseline=common, callback_gate=True,
                                                 segment="fullscreen_cast" if fullscreen else "enemy_simulation",

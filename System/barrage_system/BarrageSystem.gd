@@ -1,6 +1,5 @@
 class_name BarrageSystem extends Node3D
 
-const PROJECTILE_SCENE = preload("res://System/barrage_system/projectile.tscn")
 
 const MAX_VISIBLE_FLIGHTS := 128
 const BATCHED_MISSILE := "res://VFX/projectiles/missile/vfx_missile_07_running.tscn"
@@ -91,7 +90,7 @@ func _ready() -> void:
 	missile_multimesh_enabled = "--missile-multimesh" in args and DisplayServer.get_name() != "headless"
 	managed_skill_projectiles_enabled = "--managed-skill-projectiles" in args
 	if "--native-flight-step" in args:
-		var descriptor := ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension")
+		var descriptor := OS.get_executable_path().get_base_dir().path_join("native-flight/flight_step.gdextension") if not OS.has_feature("editor") else ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension")
 		if FileAccess.file_exists(descriptor):
 			GDExtensionManager.load_extension(descriptor)
 			if ClassDB.class_exists(&"TDNativeFlightStep"):

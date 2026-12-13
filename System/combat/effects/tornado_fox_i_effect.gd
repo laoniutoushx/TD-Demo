@@ -1,11 +1,14 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 	return _TornadoFoxIRuntime.new()
 
 
 class _TornadoFoxIRuntime extends EffectRuntime:
+	var _batch := "--batch-skill-pulses" in OS.get_cmdline_user_args()
 	var _skill: Skill
 	var _source: BaseUnit
 	var _epochs_left: int = 0
@@ -45,7 +48,9 @@ class _TornadoFoxIRuntime extends EffectRuntime:
 			while float(grp["timer"]) >= step_dur and int(grp["waves_left"]) > 0:
 				grp["timer"] = float(grp["timer"]) - step_dur
 				grp["waves_left"] = int(grp["waves_left"]) - 1
-				if is_instance_valid(dmg_sys):
+				if _batch and is_instance_valid(dmg_sys) and dmg_sys.has_method(&"skill_damage_batch"):
+					dmg_sys.call(&"skill_damage_batch", _skill, _source, grp["units"])
+				elif is_instance_valid(dmg_sys):
 					for u in grp["units"]:
 						if is_instance_valid(u) and u.is_alive():
 							dmg_sys.call(&"skill_damage", _skill, _source, u)
@@ -88,7 +93,7 @@ class _TornadoFoxIRuntime extends EffectRuntime:
 				if is_instance_valid(u) and u.is_alive() and not u.has_meta(&"_active_funnel_tornado"):
 					var vfx: Node3D = vfx_sys.call(&"create_vfx", "funnel_tornado", VFXSystem.VFX_TYPE.RUNNING)
 					if is_instance_valid(vfx):
-						u.add_child(vfx)
+						WorldPose.attach_visual(u, vfx)
 						u.set_meta(&"_active_funnel_tornado", vfx)
 						_active_funnel_count += 1
 						vfxs.append({"vfx": vfx, "unit": weakref(u)})

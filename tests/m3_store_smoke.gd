@@ -7,11 +7,54 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 
+func _check_vitals() -> void:
+	var a = ClassDB.instantiate(&"TDCombatVitals")
+	var b = ClassDB.instantiate(&"TDCombatVitals")
+	var row = load("res://System/combat/unit_runtime.gd").new()
+	row.health = 50.25
+	row.bind_vitals(a)
+	var first: int = row.vitals_handle
+	var second: int = a.attach(100.0)
+	assert(a.valid(first) and a.health(first) == 50.25)
+	var hits := PackedInt64Array([first, second, first, second, first])
+	var amounts := PackedFloat64Array([0.125, 90.0, 20.0, 10.0, 1.0])
+	assert(a.commit_prefix(hits, amounts) == 3)
+	assert(row.health == 30.125 and a.health(second) == 10.0)
+	row.bind_vitals(b)
+	assert(not a.valid(first) and row.health == 30.125)
+	var recycled: int = a.attach(70.0)
+	assert(recycled != first and not a.set_health(first, 0.0) and not a.retire(first))
+	assert(a.commit_prefix(hits, amounts) == 0 and a.health(recycled) == 70.0)
+	assert(a.commit_prefix(PackedInt64Array([recycled]), amounts) == 0)
+	assert(a.commit_prefix(PackedInt64Array([recycled]), PackedFloat64Array([NAN])) == 0)
+	row.health = 0.125
+	assert(b.health(row.vitals_handle) == 0.125)
+	row.bind_vitals(null)
+	assert(row.health == 0.125 and row.vitals_handle == 0)
+	print("M4_NATIVE_VITALS_OK")
+
+
+func _assert_damage_tags(svc: BuffService, actor: Node) -> void:
+	var expected: Array[StringName] = []
+	var counts := {}
+	for buff in svc.get_active_buff_snapshots(actor):
+		expected.append(buff.group_key)
+		counts[buff.group_key] = buff.stacks
+		for tag in buff.tags:
+			if tag not in expected:
+				expected.append(tag)
+	var tags: Array[StringName] = []
+	var stacks := {}
+	svc.capture_damage_tags(actor.get_instance_id(), tags, stacks)
+	assert(tags == expected and counts == stacks)
+
+
 func _run() -> void:
 	var descriptor := "res://.godot/native-flight/flight_step.gdextension"
 	if "--stage" in OS.get_cmdline_user_args():
 		descriptor = descriptor.replace("native-flight/", "native-flight-stage/")
 	GDExtensionManager.load_extension(ProjectSettings.globalize_path(descriptor))
+	_check_vitals()
 	var poses := Store.new()
 	var actor := Node3D.new()
 	root.add_child(actor)
@@ -57,10 +100,31 @@ func _run() -> void:
 	buff.duration = 1.0
 	var noop := func(_name, _allowed): pass
 	svc.control_service.register_unit_target(actor, noop, noop)
+	if "--inline-move-lease" in OS.get_cmdline_user_args():
+		var controls := svc.control_service
+		var locks := ControlService.MovementLocks.new()
+		locks.ids.resize(2)
+		locks.generations.resize(2)
+		controls.acquire_movement(actor, locks, 0)
+		controls.acquire_movement(actor, locks, 1)
+		var stale := locks.generations[0]
+		assert(locks.ids[0] >= ControlService.INLINE_MOVE_BASE and locks.ids[1] < ControlService.INLINE_MOVE_BASE)
+		controls.release_movement(locks.ids[0], stale)
+		assert(not controls.is_allowed(actor, &"CanMove"))
+		controls.acquire_movement(actor, locks, 0)
+		controls.release_movement(locks.ids[1], locks.generations[1])
+		controls.release_movement(locks.ids[0], stale)
+		assert(not controls.is_allowed(actor, &"CanMove"))
+		controls.release_movement(locks.ids[0], locks.generations[0])
+		assert(controls.is_allowed(actor, &"CanMove"))
+		print("M4_INLINE_MOVE_OK")
 	var first := svc.acquire(buff, source, actor, {}, prepared)
+	if "--native-buff-timeline" in OS.get_cmdline_user_args():
+		assert(svc._timeline != null and svc.pending_timer_count() == 1)
 	assert(svc._timed.by_lease.has(first.id) and svc._groups.is_empty())
 	assert(svc.get_group_stacks(actor, buff.buff_id) == 1)
 	assert(svc.get_active_buff_snapshots(actor)[0].remaining == 1.0)
+	_assert_damage_tags(svc, actor)
 	assert(svc._groups.is_empty())
 	assert(not svc.control_service.is_allowed(actor, &"CanMove"))
 	svc.release(first)
@@ -73,8 +137,10 @@ func _run() -> void:
 	var a := svc.acquire(buff, source, actor, {}, prepared)
 	var b := svc.acquire(buff, source, actor, {}, prepared)
 	assert(a.id == b.id and svc._timed.by_target.is_empty())
+	_assert_damage_tags(svc, actor)
 	var other := RefCounted.new()
 	var c := svc.acquire(buff, other, actor, {}, svc.prepare_source(other))
+	_assert_damage_tags(svc, actor)
 	svc.release(a)
 	assert(not svc.control_service.is_allowed(actor, &"CanMove"))
 	svc.release(c)
@@ -104,12 +170,28 @@ func _run() -> void:
 	assert(not svc.control_service.is_allowed(actor, &"CanCast"))
 	svc.clear_target(actor.get_instance_id())
 	assert(svc.active_lease_count() == 0 and svc.control_service.is_allowed(actor, &"CanCast"))
+	var stack := BuffDefinition.new()
+	stack.buff_id = &"stack"
+	stack.tags = [&"poison", &"slow"]
+	stack.stacking = CombatTypes.StackingPolicy.STACK
+	stack.max_stacks = 3
+	stack.duration = 2.0
+	var second := stack.duplicate() as BuffDefinition
+	second.buff_id = &"slow"
+	second.tags = [&"poison", &"other"]
+	svc.acquire(stack, source, actor)
+	svc.acquire(stack, other, actor)
+	svc.acquire(second, other, actor)
+	assert(svc.get_group_stacks(actor, &"stack") == 2)
+	_assert_damage_tags(svc, actor)
+	svc.clear_target(actor.get_instance_id())
+	print("M4_DAMAGE_TAGS_OK")
 	var dying := Node.new()
 	root.add_child(dying)
 	svc.control_service.register_unit_target(dying, noop, noop)
 	svc.acquire(buff, source, dying, {}, prepared)
 	dying.free()
-	assert(svc.active_lease_count() == 0 and svc._heap_times.is_empty())
+	assert(svc.active_lease_count() == 0 and svc.pending_timer_count() == 0)
 	var batch: Array[Node] = []
 	for i in 128:
 		var unit := Node.new()
@@ -120,16 +202,110 @@ func _run() -> void:
 	assert(svc._timed.by_target.size() == 128)
 	for unit in batch:
 		assert(svc.remove_group(unit, buff.buff_id) == 1)
-	assert(svc.active_lease_count() == 0 and svc._heap_times.is_empty())
+	assert(svc.active_lease_count() == 0 and svc.pending_timer_count() == 0)
 	var order := []
 	svc.buff_removed.connect(func(target, _id, _key): order.append(target))
 	for unit in batch:
 		svc.acquire(buff, source, unit, {}, prepared)
 	svc.advance(1.0)
-	assert(order == batch and svc._heap_times.is_empty())
+	assert(order == batch and svc.pending_timer_count() == 0)
+	order.clear()
+	var aura := BuffDefinition.new()
+	aura.buff_id = &"m4_test_aura"
+	aura.lifetime_mode = CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT
+	aura.stacking = CombatTypes.StackingPolicy.STACK
+	aura.controls = [&"CanMove"]
+	var sources := _attach_auras(svc, aura, batch)
+	var updates := []
+	var observe := func(unit, _buff_id, _group): updates.append(unit)
+	svc.buff_updated.connect(observe)
+	assert(not svc.notify_full_stack(aura, prepared, batch[0], batch[0].get_instance_id()))
+	var capped := svc.acquire(aura, source, batch[0], {}, prepared)
+	assert(not capped.is_valid() and updates == [batch[0]])
+	assert(svc.notify_full_stack(aura, prepared, batch[0], batch[0].get_instance_id()))
+	assert(updates == [batch[0], batch[0]] and svc.active_lease_count() == batch.size())
+	svc.buff_updated.disconnect(observe)
+	print("M4_CAPPED_AURA_OK")
+	assert(svc._stack_sources.size() == 1 and svc._source_present_lids.size() == 64)
+	svc.advance(0.1)
+	assert(order.is_empty())
+	sources.clear()
+	svc.advance(0.1)
+	assert(order == batch and svc._stack_sources.is_empty() and svc._source_leases.is_empty())
+	print("M4_SHARED_AURA_OK")
 	for unit in batch:
 		unit.free()
-	assert(svc.active_lease_count() == 0 and svc._heap_times.is_empty())
+	assert(svc.active_lease_count() == 0 and svc.pending_timer_count() == 0)
 	actor.free()
+	if "--native-buff-timeline" in OS.get_cmdline_user_args():
+		var oracle := _timeline_trace(false)
+		var candidate := _timeline_trace(true)
+		var migrated := _timeline_trace(true, 127)
+		assert(not oracle.is_empty() and candidate == oracle and migrated == oracle)
+		print("M4_TIMELINE_PARITY_OK ", candidate.size())
 	print("M3_STORES_OK")
 	quit()
+
+
+func _timeline_trace(native: bool, switch_at := 0) -> Array:
+	var svc := BuffService.new()
+	svc._use_native_timeline = false
+	var source := RefCounted.new()
+	var actor := Node.new()
+	root.add_child(actor)
+	var defs: Array[BuffDefinition] = []
+	var log := []
+	var handles := []
+	for i in 256:
+		if i == switch_at:
+			svc._use_native_timeline = native
+		var buff := BuffDefinition.new()
+		buff.buff_id = StringName("timeline_%d" % i)
+		buff.duration = 0.25 * (1 + i % 7)
+		buff.expire_before_periodic_tick = i % 2 == 1
+		buff.period = 0.25
+		buff.periodic_effects.append(Resource.new())
+		defs.append(buff)
+		handles.append(svc.acquire(buff, source, actor))
+	assert((svc._timeline != null) == native and svc.pending_timer_count() == 512)
+	var periodic := func(_target, definition, _context):
+		log.append(["tick", definition.buff_id])
+		if definition == defs[0]:
+			svc.release(handles[2])
+			svc.acquire(defs[4], source, actor)
+			var extra := BuffDefinition.new()
+			extra.buff_id = &"reentrant"
+			extra.duration = 0.25
+			svc.acquire(extra, source, actor)
+	var removed := func(_target, id, _group): log.append(["removed", id])
+	svc.periodic_triggered.connect(periodic)
+	svc.buff_removed.connect(removed)
+	for i in range(9, 256, 3):
+		svc.release(handles[i])
+	for i in range(10, 256, 6):
+		svc._schedule_expire(handles[i].id, svc._leases[handles[i].id], 0.125)
+	for i in range(11, 256, 6):
+		svc._schedule_expire(handles[i].id, svc._leases[handles[i].id], 2.0)
+	for i in 20:
+		svc.advance(0.125)
+		log.append(["counts", svc.pending_timer_count(), svc.active_lease_count()])
+	assert(["tick", &"timeline_0"] in log and ["tick", &"timeline_2"] not in log)
+	assert(["tick", &"timeline_7"] not in log and ["removed", &"reentrant"] in log)
+	assert(svc.active_lease_count() == 0 and svc.pending_timer_count() == 0)
+	svc.periodic_triggered.disconnect(periodic)
+	svc.buff_removed.disconnect(removed)
+	svc.acquire(defs[0], source, actor)
+	svc.clear_all()
+	assert(svc.pending_timer_count() == 0)
+	actor.free()
+	return log
+
+
+func _attach_auras(svc: BuffService, aura: BuffDefinition, batch: Array[Node]) -> Array:
+	var owner := RefCounted.new()
+	var other_source := RefCounted.new()
+	var aura_source := svc.prepare_source(owner)
+	for i in batch.size():
+		var handle := svc.acquire(aura, owner if i % 2 == 0 else other_source, batch[i], {}, aura_source if i % 2 == 0 else null)
+		assert(handle.is_valid())
+	return [owner, other_source]

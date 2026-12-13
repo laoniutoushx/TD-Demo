@@ -79,8 +79,8 @@ func _ready() -> void:
 	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system):
 		var buffs: BuffService = SystemUtil.buff_system.buff_service
 		if buffs != null and buffs.use_timed_store:
-			buffs.control_service.register_unit_target(self, update_control_block_mask, _on_control_state_changed)
-			buffs._ensure_target_hooks(self, get_instance_id())
+			buffs.control_service.register_unit_target(self, update_control_block_mask, _on_control_state_changed, _apply_movement_control)
+			# BuffService connects death hooks when the first buff arrives, preserving signal order.
 	_mover.bind_body((self as Variant) as Node3D)
 	_mover.use_model_front = use_model_front
 	_mover.look_ahead_distance = look_ahead_distance
@@ -93,7 +93,9 @@ func _ready() -> void:
 		_boss_shield_timer = er.shield_interval
 		_boss_jam_timer = er.jam_interval
 
-	if not _mover.locomotion_updated.is_connected(_on_locomotion_updated):
+	if _mover.native_holds:
+		_mover.animation_sink = _on_locomotion_updated
+	elif not _mover.locomotion_updated.is_connected(_on_locomotion_updated):
 		_mover.locomotion_updated.connect(_on_locomotion_updated)
 	if not _mover.path_progress_reached_end.is_connected(_on_path_reached_end):
 		_mover.path_progress_reached_end.connect(_on_path_reached_end)
@@ -423,6 +425,14 @@ func get_world_transform() -> Transform3D:
 	return (self as Variant).global_transform
 
 
+func track_attached_visual(visual: Node) -> void:
+	if _crowd_director_ref == null or visual.get_parent() != null:
+		return
+	var director := _crowd_director_ref.get_ref() as CrowdVisualDirector
+	if director != null:
+		director.track_visual(self, visual)
+
+
 func sync_actor_pose() -> void:
 	if _mover.pose_authority and is_inside_tree():
 		_mover.pose_store.sync_actor_pose((self as Variant) as Node3D, _mover.pose_slot)
@@ -483,6 +493,23 @@ func _on_path_reached_end(_ratio: float) -> void:
 
 func take_damage(damage_ctx: DamageCtx) -> bool:
 	return super.take_damage(damage_ctx)
+
+
+func _apply_movement_control(allowed: bool) -> void:
+	if not ControlService.direct_movement or get_script() != Enemy:
+		update_control_block_mask(&"CanMove", allowed)
+		_on_control_state_changed(&"CanMove", allowed)
+		return
+	if allowed:
+		_control_block_mask &= ~CTRL_NO_MOVE
+	else:
+		_control_block_mask |= CTRL_NO_MOVE
+	if not _is_logic_alive:
+		change_state(EnemyState.DEAD)
+	elif allowed and current_state == EnemyState.STUN:
+		change_state(EnemyState.WALKING)
+	elif not allowed and current_state != EnemyState.STUN:
+		change_state(EnemyState.STUN)
 
 
 func _on_control_state_changed(capability: StringName, _allowed: bool) -> void:
@@ -555,9 +582,27 @@ func set_hit_flash(active: bool, flash_mat: Material) -> void:
 
 
 func do_logical_death(reason := "killed") -> void:
+	const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := Metrics.begin() if Metrics.profile_scale_work and Metrics.death_depth == 0 else -1
+	var sample := Metrics.sample_damage_sources
+	var entered := Time.get_ticks_usec() if sample else -1
+	Metrics.death_depth += 1
+	if sample:
+		Metrics.death_children.append(0)
+		Metrics.peak("death_depth", Metrics.death_depth)
 	if restore_crowd_visual.is_valid():
 		restore_crowd_visual.call(self)
+	if sample:
+		Metrics.death_mark(&"restore", entered)
 	super.do_logical_death(reason)
+	if sample:
+		Metrics.death_mark(&"actor_total", entered)
+		Metrics.death_children.pop_back()
+		if not Metrics.death_children.is_empty():
+			Metrics.death_children[-1] += Time.get_ticks_usec() - entered
+	Metrics.death_depth -= 1
+	if started >= 0:
+		Metrics.end("enemy_logical_death", started)
 
 
 func set_crowd_control_pose_mode(enabled: bool) -> void:
@@ -589,6 +634,8 @@ func change_state(new_state: EnemyState) -> void:
 			pre_state = current_state
 			current_state = new_state
 			_crowd_control_pose_pending = false
+			if _mover.set_crowd_hold(self, new_state == EnemyState.STUN):
+				return
 			if new_state == EnemyState.STUN:
 				_mover.reset_for_idle(0.0, false)
 			else:

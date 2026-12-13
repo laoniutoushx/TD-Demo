@@ -4,7 +4,8 @@ extends RefCounted
 signal rule_triggered(rule_id: StringName, payload: CombatEventPayload)
 
 var _next_lease_id: int = 1
-var _generations: Dictionary = {}      # lease_id -> generation
+# IDs increase for the service lifetime, including across clear(). Never recycle them.
+const INITIAL_LEASE_GENERATION := 1
 var _entries: Dictionary = {}          # lease_id -> Dictionary
 var _by_unit_event: Dictionary = {}
 var _by_event: Dictionary = {}         # event_name -> Array[int]
@@ -34,8 +35,7 @@ func register_rule(
 		return CombatTypes.Lease.invalid(&"rule")
 	var lid: int = _next_lease_id
 	_next_lease_id += 1
-	var gen: int = int(_generations.get(lid, 0)) + 1
-	_generations[lid] = gen
+	var gen: int = INITIAL_LEASE_GENERATION
 
 	var owner_id: int = owner.get_instance_id() if is_instance_valid(owner) else 0
 	var resolved_key: String = instance_key
@@ -126,6 +126,58 @@ func has_listeners(event_name: StringName, source: Object, target: Object) -> bo
 		(is_instance_valid(source) and owners.has(source.get_instance_id()))
 		or (is_instance_valid(target) and owners.has(target.get_instance_id()))
 	)
+
+
+# Only skip a dispatch when every possible listener fails its first, built-in
+# predicate. Re-read live definitions so runtime edits do not stale a cache.
+func observes_normal_damage(source: Object, target: Object) -> bool:
+	var owners: Variant = _by_unit_event.get(&"on_damage_dealt")
+	if owners != null and ((is_instance_valid(source) and owners.has(source.get_instance_id()))
+			or (is_instance_valid(target) and owners.has(target.get_instance_id()))):
+		return true
+	var globals: Array = _by_event.get(&"on_damage_dealt", EMPTY_LISTENERS)
+	for lid in globals:
+		var entry: Dictionary = _entries[lid]
+		var owner: WeakRef = entry.owner_ref
+		if owner != null and owner.get_ref() == null:
+			return true # dispatch also reclaims invalid owners
+		var rule: TriggerRuleDefinition = entry.definition
+		if rule.conditions.is_empty():
+			return true
+		var first := rule.conditions[0]
+		if first == null or first.get_script() != RuleCondition or not first.bool_value:
+			return true
+		if first.kind != RuleCondition.Kind.IS_CRITICAL and first.kind != RuleCondition.Kind.IS_SPELL_CRITICAL:
+			return true
+	return false
+
+
+# Only global rules with pure built-in conditions can be rejected before
+# payload construction. Read live cooldowns: queued actions set them on
+# execution, and may have been canceled or re-entered since the previous hit.
+func all_damage_rules_cooling(source: Object, target: Object) -> bool:
+	if _cooldowns.is_empty():
+		return false
+	var owners: Variant = _by_unit_event.get(&"on_damage_dealt")
+	if owners != null and ((is_instance_valid(source) and owners.has(source.get_instance_id()))
+			or (is_instance_valid(target) and owners.has(target.get_instance_id()))):
+		return false
+	var globals: Array = _by_event.get(&"on_damage_dealt", EMPTY_LISTENERS)
+	for lid in globals:
+		var entry: Dictionary = _entries[lid]
+		var owner: WeakRef = entry.owner_ref
+		if owner != null and owner.get_ref() == null:
+			return false
+		var rule: TriggerRuleDefinition = entry.definition
+		if (rule.get_script() != TriggerRuleDefinition or rule.scope != TriggerRuleDefinition.RuleScope.GLOBAL
+				or rule.cooldown_per_target or rule.cooldown <= 0.0
+				or float(_cooldowns.get(entry.counter_key, 0.0)) <= 0.0):
+			return false
+		for condition in rule.conditions:
+			if condition != null and (condition.get_script() != RuleCondition or (
+					condition.kind != RuleCondition.Kind.IS_CRITICAL and condition.kind != RuleCondition.Kind.IS_SPELL_CRITICAL)):
+				return false
+	return not globals.is_empty()
 
 
 func dispatch(payload: CombatEventPayload, trigger_queue) -> int:

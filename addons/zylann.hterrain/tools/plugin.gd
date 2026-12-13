@@ -334,8 +334,9 @@ func _exit_tree():
 	get_editor_interface().get_resource_previewer().remove_preview_generator(_preview_generator)
 	_preview_generator = null
 	
-	# TODO Manual clear cuz it can't do it automatically due to a Godot bug
+	_image_cache.shutdown()
 	_image_cache.clear()
+	_image_cache = null
 	
 	# TODO https://github.com/godotengine/godot/issues/6254#issuecomment-246139694
 	# This was supposed to be automatic, but was never implemented it seems...

@@ -2,7 +2,7 @@ extends Node3D
 
 const HOLOGRAM_VALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_valid_mat.tres")
 const HOLOGRAM_INVALID_MAT: Material = preload("res://Asserts/shared/shader/3d/building/hologram_invalid_mat.tres")
-const RANGE_INDICATOR_SCENE: PackedScene = preload("res://Components/range_indicator/range_indicator.tscn")
+const RANGE_PATH = "res://Components/range_indicator/range_indicator.tscn"
 
 const SKIP_NODE_NAMES := {
 	"Hud": true,
@@ -35,7 +35,7 @@ static func build_from_resource(def: BaseUnitResource) -> Node3D:
 				_copy_visual_children(raw as Node3D, ghost, ghost._visual_meshes)
 			if is_instance_valid(raw):
 				raw.free()
-	var indicator := RANGE_INDICATOR_SCENE.instantiate()
+	var indicator := (load(RANGE_PATH) as PackedScene).instantiate()
 	if is_instance_valid(indicator):
 		indicator.name = "RangeIndicator"
 		ghost.add_child(indicator)

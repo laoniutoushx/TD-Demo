@@ -26,7 +26,7 @@ var _hit_flash_prev_overlays: Array[Material] = []
 @export_group("Unit Steup")
 # ref resource
 var clazz: BaseUnitResource
-
+var _combat_weak: WeakRef
 # signal
 signal logical_death(unit: BaseUnit)
 signal health_changed(unit: BaseUnit, left_health: float)	# 生命值变化单位，剩余生命值
@@ -35,6 +35,23 @@ signal attack_unit(unit: BaseUnit, target: BaseUnit)	# 攻击单位，目标单�
 signal level_up(unit: BaseUnit, unit_level: int)	# 单位升级
 signal level_changed(unit: BaseUnit, new_level: int)
 signal hud_state_changed(unit: BaseUnit)
+signal _system_vitals_changed(unit: BaseUnit)
+static var _split_vitals := "--split-vitals" in OS.get_cmdline_user_args()
+
+
+# A built-in observer can move to the private signal only when it would
+# precede every public observer. Late registrations keep the original order.
+func system_vitals_signal() -> Signal:
+	if _split_vitals and not hud_state_changed.has_connections():
+		return _system_vitals_changed
+	return hud_state_changed
+
+
+func notify_hud_state_changed() -> void:
+	if _split_vitals:
+		_system_vitals_changed.emit(self)
+	hud_state_changed.emit(self)
+
 
 # signal physic_death(unit: BaseUnit)
 
@@ -73,9 +90,23 @@ enum ARMOR_TYPE_ENUM  {
 const RESISTANCE := 1
 const HIT_CAP := 2
 var damage_condition_mask := 0
+var _magic_store: Object
+var _magic_handle := 0
+var _magic_dirty := true
+
+
+func _sync_magic_row() -> bool:
+	var resistance := magic_resistance if use_layered_defense or not is_zero_approx(magic_resistance) else 0.0
+	var limit := max_hit_hp_ratio * max_health if max_hit_hp_ratio > 0.0 and max_health > 0.0 else -1.0
+	_magic_dirty = not _magic_store.set_magic(_magic_handle, damage_taken_mult, resistance, limit)
+	return not _magic_dirty
+
+
+
 @export var magic_resistance: float:
 	set(value):
 		magic_resistance = value
+		_magic_dirty = true
 		damage_condition_mask = damage_condition_mask | RESISTANCE if value != 0.0 else damage_condition_mask & ~RESISTANCE
 
 
@@ -91,17 +122,22 @@ var health : float :
 			health_changed.emit(self, prev - value)
 		runtime.health = clamped
 		if not is_equal_approx(prev, health):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
+		elif prev != health and effects_changed.is_valid():
+			effects_changed.call(self)
 
 var max_health : float :
 	set(value):
 		var prev := max_health
 		max_health = maxf(0.0, value)
+		_magic_dirty = true
 		var prev_hp := health
 		if health > max_health:
 			health = max_health
 		if not is_equal_approx(prev, max_health) or not is_equal_approx(prev_hp, health):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
+		elif prev != max_health and effects_changed.is_valid():
+			effects_changed.call(self)
 		
 var mana : float :
 	set(value):
@@ -110,7 +146,9 @@ var mana : float :
 		mana = clamped
 		mana_changed.emit(self, mana)
 		if not is_equal_approx(prev, mana):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
+		elif prev != mana and effects_changed.is_valid():
+			effects_changed.call(self)
 
 @export var max_mana : float :
 	set(value):
@@ -120,7 +158,9 @@ var mana : float :
 		if mana > max_mana:
 			mana = max_mana
 		if not is_equal_approx(prev, max_mana) or not is_equal_approx(prev_mp, mana):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
+		elif prev != max_mana and effects_changed.is_valid():
+			effects_changed.call(self)
 
 
 var _is_logic_alive := true
@@ -256,7 +296,10 @@ var attack_value_max: float = 0.0
 var attack_spread_ratio: float = 0.15
 var _synced_attack_value: float = -1.0
 var damage_dealt_mult : float = 1.0
-var damage_taken_mult : float = 1.0
+var damage_taken_mult : float = 1.0:
+	set(value):
+		damage_taken_mult = value
+		_magic_dirty = true
 var shell_damage_mult : float = 1.0
 var crit_chance : float = 0.0
 var crit_multiplier : float = 1.5
@@ -347,7 +390,7 @@ var _mesh_standing: MeshInstance3D
 		if player_group == value:
 			return
 		player_group = value
-		hud_state_changed.emit(self)
+		notify_hud_state_changed()
 
 
 
@@ -405,7 +448,7 @@ var _at: AnimationTree
 
 func _on_level_component_changed(new_level: int) -> void:
 	level_changed.emit(self, new_level)
-	hud_state_changed.emit(self)
+	notify_hud_state_changed()
 
 
 func get_unit_level() -> int:
@@ -454,7 +497,10 @@ var buff_map: Dictionary = {}
 var _transformed_aabb: AABB		# 当前对象全局空间 AABB 包围盒
 var _height: float				# 当前对象高度
 var _selection_local_aabb: AABB = AABB()	# 当前对象本地空间 3D 选框包围盒
-var use_layered_defense := false
+var use_layered_defense := false:
+	set(value):
+		use_layered_defense = value
+		_magic_dirty = true
 var boss_dmg: float = 0.0
 var base_boss_dmg: float = 0.0
 var armor_pen: float = 0.0
@@ -472,6 +518,7 @@ var base_percent_hp_damage_resist: float = 0.0
 var max_hit_hp_ratio: float = 0.0:
 	set(value):
 		max_hit_hp_ratio = value
+		_magic_dirty = true
 		damage_condition_mask = damage_condition_mask | HIT_CAP if value > 0.0 else damage_condition_mask & ~HIT_CAP
 var base_max_hit_hp_ratio: float = 0.0
 var base_health_recove_rate_factor: float = 0.0
@@ -495,14 +542,14 @@ var armor_shell_remaining: float:
 		var prev := runtime.armor_shell_remaining
 		runtime.armor_shell_remaining = maxf(0.0, value)
 		if not is_equal_approx(prev, runtime.armor_shell_remaining):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
 var shield_remaining: float:
 	get: return runtime.shield_remaining
 	set(value):
 		var prev := runtime.shield_remaining
 		runtime.shield_remaining = maxf(0.0, value)
 		if not is_equal_approx(prev, runtime.shield_remaining):
-			hud_state_changed.emit(self)
+			notify_hud_state_changed()
 var _last_fatal_damage_ctx: DamageCtx = null	# 致死伤害上下文 (用于物理血迹定向与动量判定)
 
 
@@ -1015,7 +1062,12 @@ func _on_logic_dead(unit: BaseUnit) -> void:
 			return
 		
 		# 逻辑死亡
+		const DeathMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
+		var timing := DeathMetrics.sample_damage_sources and DeathMetrics.death_depth > 0
+		var started := DeathMetrics.death_clock() if timing else -1
 		unit.do_after_logic_dead()
+		if timing:
+			started = DeathMetrics.death_mark(&"presentation", started)
 
 		# 爆装备
 		SystemUtil.item_system.drop_item(unit)
@@ -1026,6 +1078,8 @@ func _on_logic_dead(unit: BaseUnit) -> void:
 				if is_instance_valid(lvl):
 					bctx_ref = lvl.combat_context
 			SystemUtil.item_system.call(&"roll_roguelike_drop", unit, bctx_ref)
+		if timing:
+			DeathMetrics.death_mark(&"loot", started)
 		
 
 
@@ -1085,14 +1139,21 @@ func _resolve_damage(damage_ctx: DamageCtx, source_modifiers: bool, target_modif
 	return result.target_alive and not result.missed and not result.immune
 
 
+const DAMAGE_CONTACT_AUDIO := "击中 拳头 打击 重击 01_爱给网_aigei_com"
+
+
+func damage_contact_silent() -> bool:
+	return not is_instance_valid(SOS.main) or SOS.main.config.sound_volume <= 0.0 or CommonUtil.audio_throttled(DAMAGE_CONTACT_AUDIO, Time.get_ticks_msec())
+
+
 func play_damage_contact_audio() -> void:
 	if is_inside_tree() and is_instance_valid(SOS.main):
-		CommonUtil.play_audio(self, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
+		CommonUtil.play_audio(self, DAMAGE_CONTACT_AUDIO, -5)
 
 
-func notify_damage_resolved(damage_ctx: DamageCtx, value: float, batched := false) -> void:
-	var floating_text = SystemUtil.floating_text_system
-	var position := get_world_position()
+func notify_damage_resolved(damage_ctx: DamageCtx, value: float, batched := false, impact := Vector3.INF) -> void:
+	var floating_text := SystemUtil.floating_text_system
+	var position := impact if batched and impact.is_finite() else get_world_position()
 	if damage_ctx.immune_reason != &"":
 		if floating_text:
 			var now_ms := Time.get_ticks_msec()
@@ -1139,9 +1200,18 @@ func do_logical_death(reason := "killed") -> void:
 	if not _is_logic_alive: return
 	exit_reason = reason
 	_is_logic_alive = false
+	const DeathMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
+	var timing := DeathMetrics.sample_damage_sources and DeathMetrics.death_depth > 0
+	var started := DeathMetrics.death_clock() if timing else -1
 	deactivate_combat()
+	if timing:
+		started = DeathMetrics.death_mark(&"deactivate", started)
 	logical_death.emit(self)
+	if timing:
+		started = DeathMetrics.death_mark(&"local", started)
 	if reason == "killed": SignalBus.unit_logic_death.emit(get_instance_id(), self)
+	if timing:
+		DeathMetrics.death_mark(&"global", started)
 
 
 
@@ -1246,7 +1316,7 @@ func _create_selected_circle() -> Node3D:
 		_base_circle_radius = _selected_circle_node.get("radius") if "radius" in _selected_circle_node else 1.0
 		return _selected_circle_node
 
-	var selected_circle_scene: PackedScene = preload("res://generic-scenes-and-nodes/3d/FadedCircle3D.tscn")
+	var selected_circle_scene: PackedScene = load("res://generic-scenes-and-nodes/3d/FadedCircle3D.tscn")
 	var selected_circle: Node3D = selected_circle_scene.instantiate()
 	selected_circle.color = Color.WHITE
 	

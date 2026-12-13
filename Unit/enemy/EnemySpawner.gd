@@ -43,7 +43,14 @@ func start():
 		baked_path = BakedPathDataScript.for_path3d(_path as Path3D)
 		container = _resolve_enemies_container(_path)
 
+	var admission: Callable
+	if get_parent() is WaveManager and wave_index > 0:
+		admission = get_parent().spawn_admission
 	for i in _enemy_spawner_res.enemy_amount:
+		while not is_game_over and admission.is_valid() and not admission.call():
+			await get_tree().physics_frame
+			if not is_inside_tree():
+				return
 		if is_game_over:
 			return 
 			
@@ -54,6 +61,8 @@ func start():
 			enemy_resource = load("res://Unit/enemy/resources/%s.tres" % enemy_res_name)
 		
 		# generate enemy instance
+		const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
+		var spawn_started := Metrics.begin() if Metrics.profile_scale_work else -1
 		var enemy_instance: Enemy = SystemUtil.unit_system.create_unit(enemy_resource, 1)
 		enemy_instance.wave_index = wave_index
 		if wave_index == -1 or wave_index == -2:
@@ -69,15 +78,26 @@ func start():
 		if baked_path != null and is_instance_valid(container):
 			var lane_offset := _compute_lane_offset(i, _enemy_spawner_res.enemy_amount)
 			enemy_instance.set_baked_path(baked_path, lane_offset)
+			var ready_started := Metrics.begin() if spawn_started >= 0 else -1
 			container.add_child(enemy_instance)
+			if ready_started >= 0:
+				Metrics.end("spawn_ready", ready_started)
+			var register_started := Metrics.begin() if spawn_started >= 0 else -1
 			get_parent().register_enemy(enemy_instance, wave_index)
+			if spawn_started >= 0:
+				Metrics.end("spawn_register", register_started)
+				Metrics.end("spawn_total", spawn_started)
 
 			await CommonUtil.await_timer(_enemy_spawner_res.spawn_interval)
 			if not is_inside_tree() or is_game_over:
 				return
 		elif _path != null:
 			_path.add_child(enemy_instance)
+			var register_started := Metrics.begin() if spawn_started >= 0 else -1
 			get_parent().register_enemy(enemy_instance, wave_index)
+			if spawn_started >= 0:
+				Metrics.end("spawn_register", register_started)
+				Metrics.end("spawn_total", spawn_started)
 			await CommonUtil.await_timer(_enemy_spawner_res.spawn_interval)
 			if not is_inside_tree() or is_game_over:
 				return

@@ -1,6 +1,8 @@
 class_name CooldownAccelerateEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var reduce_seconds: float = 0.8
 @export var reduce_ratio: float = 0.0
 @export var affect_nearby_allies_radius: float = 0.0
@@ -64,7 +66,7 @@ class _CooldownAccelerateRuntime extends EffectRuntime:
 				continue
 			if not (u as BaseUnit).is_alive() or u.get(&"player_group") != src_group:
 				continue
-			var p := (u as Node3D).global_position
+			var p := WorldPose.position_of(u)
 			var dx := p.x - origin.x
 			var dz := p.z - origin.z
 			if dx * dx + dz * dz <= r_sq:
