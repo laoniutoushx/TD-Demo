@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 	return _ThunderclapRuntime.new()
@@ -21,7 +23,7 @@ class _ThunderclapRuntime extends EffectRuntime:
 		if is_instance_valid(vfx):
 			target_unit.add_child(vfx)
 			if vfx.has_method("play"):
-				vfx.call("play", target_unit.global_position)
+				vfx.call("play", WorldPose.position_of(target_unit))
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
 				vfx_sys.call(&"schedule_recycle", vfx, 2.0)
 		CommonUtil.play_audio(target_unit, "爆炸电类击中－mcx20070509_爱给网_aigei_com", 0.8)

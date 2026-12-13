@@ -1,6 +1,8 @@
 class_name PlasmaFieldEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var max_radius: float = 13.0
@@ -152,7 +154,7 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 			var uid := enemy.get_instance_id()
 			if hit_map.has(uid):
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			var dist := Vector2(pos.x - center.x, pos.z - center.z).length()
 			if dist >= lo and dist <= hi:
 				hit_map[uid] = true

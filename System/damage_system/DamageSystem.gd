@@ -3,6 +3,9 @@ class_name DamageSystem
 
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+const DISPATCH_RANGE_GRACE := 1.5
+
+var dispatch_range_grace_enabled := true
 
 class AttackCompletion extends RefCounted:
 	signal finished
@@ -68,13 +71,19 @@ func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 	Pressure.count("submitted_attacks")
 	Pressure.tower_event(source, "scheduled")
 	var attack_uid := "%d:%d" % [generation, attack_serial]
+	var delay := attack_delay(source)
+	var range_grace := 0.0
+	if dispatch_range_grace_enabled and delay > 0.0 and source is Turret and (source as Turret).can_fire_at(target):
+		range_grace = DISPATCH_RANGE_GRACE
+	if not Pressure.traced_towers.is_empty() and source is Turret:
+		Pressure.trace_attack(attack_uid, source, target, "queued", delay)
 	var extra_refs: Array[WeakRef] = []
 	for unit in additional_targets:
 		extra_refs.append(weakref(unit))
 	_scheduled_attacks.append({
-		"at": _attack_clock + attack_delay(source), "session": generation,
+		"at": _attack_clock + delay, "session": generation,
 		"uid": attack_uid, "source": weakref(source), "target": weakref(target),
-		"extra": extra_refs,
+		"extra": extra_refs, "range_grace": range_grace,
 	})
 
 
@@ -83,7 +92,9 @@ func _physics_process(delta: float) -> void:
 	if _scheduled_attacks.is_empty():
 		return
 	_attack_clock += delta
+	var started := Pressure.begin()
 	var pending := _scheduled_attacks
+	var due: Array[Dictionary] = []
 	# Attacks enqueued during dispatch belong to the next physics step.
 	_scheduled_attacks = _scheduled_attack_buffer
 	_scheduled_attack_buffer = pending
@@ -93,18 +104,27 @@ func _physics_process(delta: float) -> void:
 		if attack["at"] > _attack_clock:
 			_scheduled_attacks.append(attack)
 			continue
+		due.append(attack)
+	pending.clear()
+	Pressure.end("attack_schedule", started)
+	var dispatch_started := Pressure.begin()
+	for attack in due:
+		if attack["session"] != SOS.main.level_controller.session_id or not SOS.main.level_controller.battle_active:
+			continue
 		var source: BaseUnit = attack["source"].get_ref()
 		var target: BaseUnit = attack["target"].get_ref()
 		if not is_instance_valid(source) or not is_instance_valid(target) or not SystemUtil.skill_system._session_valid(attack["session"], source):
 			if is_instance_valid(source):
 				Pressure.tower_event(source, "invalid_at_dispatch")
 			continue
-		_fire_scheduled_attack(source, target, attack["extra"], attack["uid"])
-	pending.clear()
+		_fire_scheduled_attack(source, target, attack["extra"], attack["uid"], attack["range_grace"])
+	Pressure.end("attack_dispatch", dispatch_started)
 
 
-func _fire_scheduled_attack(source: BaseUnit, target: BaseUnit, additional_targets: Array, attack_uid: String) -> void:
-	if not source.is_alive() or (source is Turret and not (source as Turret).can_fire_at(target)):
+func _fire_scheduled_attack(source: BaseUnit, target: BaseUnit, additional_targets: Array, attack_uid: String, range_grace: float = 0.0) -> void:
+	if not Pressure.traced_towers.is_empty() and source is Turret:
+		Pressure.trace_attack(attack_uid, source, target, "dispatch")
+	if not source.is_alive() or (source is Turret and not (source as Turret).can_fire_at(target, range_grace)):
 		Pressure.tower_event(source, "ineligible_at_dispatch")
 		if Pressure.audit_towers and source is Turret and is_instance_valid(target):
 			if not target.is_targetable():
@@ -371,9 +391,9 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 		primary_event_id = hit_payload.event_id
 		source_active = is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
 	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
-		var origin: Vector3 = target.global_position
+		var origin: Vector3 = target.get_world_position()
 		for enemy in SystemUtil.skill_system.query_combat_units(&"enemy", origin, source.splash_radius):
-			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.global_position.distance_to(origin) <= source.splash_radius:
+			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.get_world_position().distance_to(origin) <= source.splash_radius:
 				var splash_ctx := DamageCtx.new(source, enemy, context.damage * _derived_ratio(source, 0.35, 0.05), context.damage_type, context.damage_source_type)
 				splash_ctx.attack_uid = context.attack_uid
 				splash_ctx.parent_event_id = primary_event_id
@@ -479,7 +499,7 @@ func _vfx_projectile_destory(target: BaseUnit):
 			if not sparks.is_inside_tree() or not target.is_inside_tree():
 				SystemUtil.vfx_system.recycle_vfx(sparks)
 				return
-			var target_pos: Vector3 = target.global_position
+			var target_pos: Vector3 = target.get_world_position()
 			var height = target._height if "_height" in target else 1.0
 			sparks.global_position = target_pos + Vector3.UP * (height * 0.5)
 			if sparks.has_method("play"):
@@ -490,7 +510,7 @@ func _vfx_projectile_destory(target: BaseUnit):
 func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1, visited: Dictionary = {}) -> BaseUnit:
 	for unit in SystemUtil.skill_system.query_combat_units(&"enemy", center_position, range_distance):
 		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and not visited.has(unit.get_instance_id()) and unit.player_group != excluded_team:
-			if unit.global_position.distance_to(center_position) <= range_distance:
+			if BaseUnit.world_position_of(unit).distance_to(center_position) <= range_distance:
 				return unit
 	return null
 
@@ -540,13 +560,14 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		visited[id] = true
 		if unit.player_group == source.player_group or not CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type):
 			continue
-		var dx: float = absf(unit.global_position.x - target_position.x)
-		var dz: float = absf(unit.global_position.z - target_position.z)
+		var world_position: Vector3 = unit.get_world_position()
+		var dx: float = absf(world_position.x - target_position.x)
+		var dz: float = absf(world_position.z - target_position.z)
 		var coarse_bound: float = affect_range + 3.0
 		if dx > coarse_bound or dz > coarse_bound:
 			continue
 		var half_size = unit._transformed_aabb.size * 0.5
-		var offset = (unit.global_position - target_position).abs()
+		var offset = (world_position - target_position).abs()
 		var edge_distance = Vector2(maxf(offset.x - half_size.x, 0.0), maxf(offset.z - half_size.z, 0.0))
 		if edge_distance.length_squared() <= affect_range * affect_range:
 			var ctx := DamageCtx.new(source, unit, dmg_val, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)

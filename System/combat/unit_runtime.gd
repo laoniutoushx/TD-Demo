@@ -3,8 +3,17 @@ extends RefCounted
 var session_id := 0
 var instance_id := 0
 
-var armor_shell_remaining := 0.0
-var shield_remaining := 0.0
+const ARMOR_SHELL := 1
+const SHIELD := 2
+var defense_mask := 0
+var armor_shell_remaining := 0.0:
+	set(value):
+		armor_shell_remaining = value
+		defense_mask = defense_mask | ARMOR_SHELL if value != 0.0 else defense_mask & ~ARMOR_SHELL
+var shield_remaining := 0.0:
+	set(value):
+		shield_remaining = value
+		defense_mask = defense_mask | SHIELD if value != 0.0 else defense_mask & ~SHIELD
 var health := 0.0
 var temporary_shields: Dictionary[int, float] = {}
 var shield_expiry: Dictionary[int, Callable] = {}

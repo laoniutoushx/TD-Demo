@@ -4,7 +4,7 @@ render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabl
 uniform vec4 hot_color : source_color = vec4(4.0, 6.0, 10.0, 1.0);
 uniform vec4 shock_color : source_color = vec4(0.35, 1.25, 4.5, 1.0);
 uniform vec4 ember_color : source_color = vec4(0.65, 0.35, 1.8, 0.9);
-uniform float progress : hint_range(0.0, 1.0) = 0.0;
+instance uniform float progress : hint_range(0.0, 1.0) = 0.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(234.34, 435.345));

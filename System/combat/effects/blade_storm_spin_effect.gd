@@ -1,6 +1,8 @@
 class_name BladeStormSpinEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var duration: float = 4.0
@@ -124,7 +126,7 @@ class _BladeStormSpinRuntime extends EffectRuntime:
 				continue
 			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
 				var dctx: Variant = dmg_ctx_cls.new(_source, node, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				dctx.damage_category = int(_def.damage_category)

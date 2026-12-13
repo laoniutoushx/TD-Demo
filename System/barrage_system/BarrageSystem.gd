@@ -3,7 +3,43 @@ class_name BarrageSystem extends Node3D
 const PROJECTILE_SCENE = preload("res://System/barrage_system/projectile.tscn")
 
 const MAX_VISIBLE_FLIGHTS := 128
+const BATCHED_MISSILE := "res://VFX/projectiles/missile/vfx_missile_07_running.tscn"
+const MISSILE_BODY := ^"SM_Bullet_07_Bullets_M_0"
+const MISSILE_CELL_SIZE := 32.0
+const TRANSFORM_STRIDE := 12
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+
+class MissileBatch:
+	var node: MultiMeshInstance3D
+	var buffer := PackedFloat32Array()
+	var count := 0
+	var bounds := AABB()
+
+class SkillProjectilePhase extends Node:
+	var active: Dictionary[int, Node3D] = {}
+	var registered_in_physics: Dictionary[int, int] = {}
+	var step_ids: Array[int] = []
+
+	func _physics_process(delta: float) -> void:
+		var started := Pressure.begin()
+		Pressure.peak("skill_projectile_phase_size", active.size())
+		var frame := Engine.get_physics_frames()
+		step_ids.assign(active.keys())
+		for id in step_ids:
+			if registered_in_physics.get(id, -1) == frame:
+				continue
+			registered_in_physics.erase(id)
+			var projectile: Node3D = active.get(id)
+			if is_instance_valid(projectile) and not projectile.is_queued_for_deletion() and projectile.can_process():
+				projectile.step_flight(delta)
+		Pressure.end("skill_projectile_advance", started)
+
+	func cancel_all() -> void:
+		for projectile: Node3D in active.values():
+			if is_instance_valid(projectile):
+				projectile.cancel_flight()
+		active.clear()
+		registered_in_physics.clear()
 
 class Flight extends RefCounted:
 	signal completed(position: Vector3, arrived: bool)
@@ -12,28 +48,56 @@ class Flight extends RefCounted:
 	var independent := false
 	var origin: Vector3
 	var speed: float
-	var arc_factor: float = 4.0
+	var arc_factor := 4.0
 	var elapsed := 0.0
 	var progress := 0.0
 	var position: Vector3
 	var visual: Node3D
+	var batch_body: MeshInstance3D
 	var scene_path: String = ""
 	var arrived := false
 	var generation: int
+	var sequence: int
 	var on_complete: Callable
 
 var _flights: Array[Flight] = []
+var _flight_origins := PackedVector3Array()
+var _flight_speeds := PackedFloat64Array()
+var _flight_arcs := PackedFloat64Array()
+var _flight_elapsed := PackedFloat64Array()
+var _flight_progress := PackedFloat64Array()
+var _completed_flights: Array[Flight] = []
+var _next_flight_sequence := 0
 var _visible_flights := 0
 var peak_flights := 0
 var merged_flight_visuals := 0
 var _generation := 0
 var _active_projectiles: Array[Node3D] = []
 var _visual_pools: Dictionary = {} # scene_path -> Array[Node3D]
+var missile_multimesh_enabled := false
+var managed_skill_projectiles_enabled := false
+var _native_flight: RefCounted
+var _use_packed_flights := false
+var _native_targets := PackedVector3Array()
+var _missile_batches: Dictionary = {}
+var _skill_projectile_phases: Dictionary[int, SkillProjectilePhase] = {}
+var _next_skill_projectile_ticket := 0
 static var _tinted_mat_cache: Dictionary = {} # "rid:rgba32" -> StandardMaterial3D
 
 
 func _ready() -> void:
 	SystemUtil.barrage_system = self
+	var args := OS.get_cmdline_user_args()
+	missile_multimesh_enabled = "--missile-multimesh" in args and DisplayServer.get_name() != "headless"
+	managed_skill_projectiles_enabled = "--managed-skill-projectiles" in args
+	if "--native-flight-step" in args:
+		var descriptor := ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension")
+		if FileAccess.file_exists(descriptor):
+			GDExtensionManager.load_extension(descriptor)
+			if ClassDB.class_exists(&"TDNativeFlightStep"):
+				_native_flight = ClassDB.instantiate(&"TDNativeFlightStep") as RefCounted
+	_use_packed_flights = _native_flight != null or "--no-packed-flight-step" not in args
+	set_process(missile_multimesh_enabled)
 	child_entered_tree.connect(_on_child_entered)
 	child_exiting_tree.connect(_on_child_exiting)
 
@@ -47,6 +111,36 @@ func _on_child_entered(node: Node) -> void:
 func _on_child_exiting(node: Node) -> void:
 	if node is Node3D:
 		_active_projectiles.erase(node)
+
+
+func register_skill_projectile(projectile: Node3D) -> int:
+	if not managed_skill_projectiles_enabled or not projectile.is_inside_tree():
+		return 0
+	var parent := projectile.get_parent()
+	var parent_id := parent.get_instance_id()
+	var phase: SkillProjectilePhase = _skill_projectile_phases.get(parent_id)
+	if not is_instance_valid(phase) or phase.is_queued_for_deletion():
+		phase = SkillProjectilePhase.new()
+		phase.name = "SkillProjectilePhase"
+		parent.add_child(phase)
+		parent.move_child(phase, projectile.get_index())
+		_skill_projectile_phases[parent_id] = phase
+		phase.tree_exited.connect(func() -> void: _skill_projectile_phases.erase(parent_id), CONNECT_ONE_SHOT)
+	_next_skill_projectile_ticket += 1
+	phase.active[_next_skill_projectile_ticket] = projectile
+	# SceneTree snapshots its physics callbacks before stepping them.
+	if Engine.is_in_physics_frame():
+		phase.registered_in_physics[_next_skill_projectile_ticket] = Engine.get_physics_frames()
+	return _next_skill_projectile_ticket
+
+
+func unregister_skill_projectile(projectile: Node3D, ticket: int) -> void:
+	if ticket == 0 or projectile.get_parent() == null:
+		return
+	var phase: SkillProjectilePhase = _skill_projectile_phases.get(projectile.get_parent().get_instance_id())
+	if is_instance_valid(phase):
+		phase.active.erase(ticket)
+		phase.registered_in_physics.erase(ticket)
 
 
 func _physics_process(delta: float) -> void:
@@ -63,7 +157,137 @@ func _physics_process(delta: float) -> void:
 		idx -= 1
 
 
+func _process(_delta: float) -> void:
+	var started := Pressure.begin()
+	for batch: MissileBatch in _missile_batches.values():
+		batch.count = 0
+	for flight in _flights:
+		var body := flight.batch_body
+		if not is_instance_valid(body) or not body.is_inside_tree():
+			continue
+		var transform := body.global_transform
+		var origin := transform.origin
+		var cell := Vector3i(floori(origin.x / MISSILE_CELL_SIZE), floori(origin.y / MISSILE_CELL_SIZE), floori(origin.z / MISSILE_CELL_SIZE))
+		var batch: MissileBatch = _missile_batches.get(cell)
+		if batch == null:
+			batch = _create_missile_batch(body)
+			_missile_batches[cell] = batch
+		var offset := batch.count * TRANSFORM_STRIDE
+		var basis := transform.basis
+		batch.buffer[offset] = basis.x.x
+		batch.buffer[offset + 1] = basis.y.x
+		batch.buffer[offset + 2] = basis.z.x
+		batch.buffer[offset + 3] = origin.x
+		batch.buffer[offset + 4] = basis.x.y
+		batch.buffer[offset + 5] = basis.y.y
+		batch.buffer[offset + 6] = basis.z.y
+		batch.buffer[offset + 7] = origin.y
+		batch.buffer[offset + 8] = basis.x.z
+		batch.buffer[offset + 9] = basis.y.z
+		batch.buffer[offset + 10] = basis.z.z
+		batch.buffer[offset + 11] = origin.z
+		var bounds := transform * body.mesh.get_aabb()
+		batch.bounds = bounds if batch.count == 0 else batch.bounds.merge(bounds)
+		batch.count += 1
+	for batch: MissileBatch in _missile_batches.values():
+		var multimesh := batch.node.multimesh
+		if batch.count > 0:
+			multimesh.custom_aabb = batch.bounds
+			multimesh.buffer = batch.buffer
+		multimesh.visible_instance_count = batch.count
+		Pressure.peak("missile_instances_per_bucket", batch.count)
+	Pressure.end("missile_visual_submit", started)
+
+
+func _create_missile_batch(body: MeshInstance3D) -> MissileBatch:
+	var batch := MissileBatch.new()
+	batch.node = MultiMeshInstance3D.new()
+	batch.node.multimesh = MultiMesh.new()
+	batch.node.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	batch.node.multimesh.mesh = body.mesh
+	batch.node.multimesh.instance_count = MAX_VISIBLE_FLIGHTS
+	batch.node.multimesh.visible_instance_count = 0
+	batch.node.material_override = body.material_override
+	batch.node.layers = body.layers
+	batch.node.cast_shadow = body.cast_shadow
+	batch.node.top_level = true
+	add_child(batch.node)
+	batch.node.global_transform = Transform3D.IDENTITY
+	batch.buffer.resize(MAX_VISIBLE_FLIGHTS * TRANSFORM_STRIDE)
+	return batch
+
+
 func _advance_flights(delta: float) -> void:
+	if _flights.is_empty():
+		return
+	if not _use_packed_flights:
+		_advance_object_flights(delta)
+		return
+	var started := Pressure.begin()
+	var native_rows := PackedInt32Array()
+	var native_positions := PackedVector3Array()
+	var native_progress := PackedFloat64Array()
+	var native_arrivals := PackedByteArray()
+	if _native_flight != null:
+		var result: Array = _run_native_flight_step(delta)
+		if result.size() == 3:
+			native_positions = result[0]
+			native_progress = result[1]
+			native_arrivals = result[2]
+			native_rows.resize(_flights.size())
+			for i in native_rows.size():
+				native_rows[i] = i
+	var slot := 0
+	while slot < _flights.size():
+		var flight := _flights[slot]
+		_flight_elapsed[slot] += delta
+		var target: BaseUnit = flight.target.get_ref()
+		if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree() or not target.is_alive() or _flight_speeds[slot] <= 0.0 or _flight_elapsed[slot] >= 15.0 or (not flight.independent and not is_instance_valid(flight.source.get_ref())):
+			_completed_flights.append(flight)
+			if not native_rows.is_empty():
+				native_rows[slot] = native_rows[_flights.size() - 1]
+			_remove_flight_slot(slot)
+			continue
+		var target_world: Vector3 = target.get_world_position()
+		var target_pos := Vector3(target_world.x, target._height * 0.5, target_world.z)
+		var progress: float
+		if native_rows.is_empty():
+			var origin := _flight_origins[slot]
+			progress = minf(1.0, _flight_progress[slot] + delta * _flight_speeds[slot] / maxf(origin.distance_to(target_pos), 0.001))
+			flight.position = origin.lerp(target_pos, progress) + Vector3.UP * _flight_arcs[slot] * progress * (1.0 - progress)
+		else:
+			progress = native_progress[native_rows[slot]]
+			flight.position = native_positions[native_rows[slot]]
+		_flight_progress[slot] = progress
+		var distance_squared := target_pos.distance_squared_to(flight.position)
+		if is_instance_valid(flight.visual) and flight.visual.is_inside_tree():
+			var visual_started := Pressure.begin() if flight.scene_path == BATCHED_MISSILE else -1
+			if distance_squared > 0.0025:
+				_set_visual_transform(flight.visual, flight.position, target_pos)
+			else:
+				flight.visual.global_position = flight.position
+			Pressure.end("missile_visual_submit", visual_started)
+		var arrived := progress >= 1.0 or distance_squared < 1.0
+		if not native_rows.is_empty():
+			arrived = native_arrivals[native_rows[slot]] == 1
+		if arrived:
+			flight.arrived = true
+			_completed_flights.append(flight)
+			if not native_rows.is_empty():
+				native_rows[slot] = native_rows[_flights.size() - 1]
+			_remove_flight_slot(slot)
+			continue
+		slot += 1
+	if _completed_flights.size() > 1:
+		_completed_flights.sort_custom(func(a: Flight, b: Flight) -> bool: return a.sequence < b.sequence)
+	Pressure.end("projectile_advance", started)
+	for flight in _completed_flights:
+		_release_visual(flight)
+		_complete_flight(flight, flight.arrived)
+	_completed_flights.clear()
+
+
+func _advance_object_flights(delta: float) -> void:
 	if _flights.is_empty():
 		return
 	var started := Pressure.begin()
@@ -75,14 +299,17 @@ func _advance_flights(delta: float) -> void:
 		if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree() or not target.is_alive() or flight.speed <= 0.0 or flight.elapsed >= 15.0 or (not flight.independent and not is_instance_valid(flight.source.get_ref())):
 			completed.append(flight)
 			continue
-		var target_pos := Vector3(target.global_position.x, target._height * 0.5, target.global_position.z)
+		var target_pos := target.get_world_position()
+		target_pos.y = target._height * 0.5
 		flight.progress = minf(1.0, flight.progress + delta * flight.speed / maxf(flight.origin.distance_to(target_pos), 0.001))
 		flight.position = flight.origin.lerp(target_pos, flight.progress) + Vector3.UP * flight.arc_factor * flight.progress * (1.0 - flight.progress)
 		if is_instance_valid(flight.visual) and flight.visual.is_inside_tree():
+			var visual_started := Pressure.begin() if flight.scene_path == BATCHED_MISSILE else -1
 			if target_pos.distance_squared_to(flight.position) > 0.0025:
 				_set_visual_transform(flight.visual, flight.position, target_pos)
 			else:
 				flight.visual.global_position = flight.position
+			Pressure.end("missile_visual_submit", visual_started)
 		if flight.progress >= 1.0 or target_pos.distance_squared_to(flight.position) < 1.0:
 			flight.arrived = true
 			completed.append(flight)
@@ -94,6 +321,37 @@ func _advance_flights(delta: float) -> void:
 	for flight in completed:
 		_release_visual(flight)
 		_complete_flight(flight, flight.arrived)
+
+
+func _run_native_flight_step(delta: float) -> Array:
+	_native_targets.resize(_flights.size())
+	for i in _flights.size():
+		var target: BaseUnit = _flights[i].target.get_ref()
+		if is_instance_valid(target) and target.is_inside_tree():
+			var world: Vector3 = target.get_world_position()
+			_native_targets[i] = Vector3(world.x, target._height * 0.5, world.z)
+	return _native_flight.call(&"step", _flight_origins, _native_targets, _flight_progress, _flight_speeds, _flight_arcs, delta)
+
+
+func native_flight_step_enabled() -> bool:
+	return _native_flight != null
+
+
+func _remove_flight_slot(slot: int) -> void:
+	var last := _flights.size() - 1
+	if slot != last:
+		_flights[slot] = _flights[last]
+		_flight_origins[slot] = _flight_origins[last]
+		_flight_speeds[slot] = _flight_speeds[last]
+		_flight_arcs[slot] = _flight_arcs[last]
+		_flight_elapsed[slot] = _flight_elapsed[last]
+		_flight_progress[slot] = _flight_progress[last]
+	_flights.pop_back()
+	_flight_origins.resize(last)
+	_flight_speeds.resize(last)
+	_flight_arcs.resize(last)
+	_flight_elapsed.resize(last)
+	_flight_progress.resize(last)
 
 
 func _set_visual_transform(visual: Node3D, from_pos: Vector3, to_pos: Vector3) -> void:
@@ -188,6 +446,9 @@ func _acquire_visual(packed: PackedScene, tint: Color, fire_pos: Vector3) -> Nod
 func _release_visual(flight: Flight) -> void:
 	var effect := flight.visual
 	flight.visual = null
+	if is_instance_valid(flight.batch_body):
+		flight.batch_body.visible = true
+	flight.batch_body = null
 	if not is_instance_valid(effect):
 		return
 	_visible_flights = maxi(0, _visible_flights - 1)
@@ -239,19 +500,37 @@ func _launch_flight(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, 
 	flight.source = weakref(source)
 	flight.target = weakref(target)
 	flight.independent = independent
-	flight.origin = fire_pos
 	flight.position = fire_pos
-	flight.speed = source.projectile_speed
-	flight.arc_factor = maxf(0.0, float(source.get(&"projectile_arc"))) if source.get(&"projectile_arc") != null else 4.0
+	_next_flight_sequence += 1
+	flight.sequence = _next_flight_sequence
 	flight.scene_path = fire_pos_mark.fire_projectile.resource_path
 	if _visible_flights < MAX_VISIBLE_FLIGHTS:
 		var effect := _acquire_visual(fire_pos_mark.fire_projectile, tint, fire_pos)
 		if effect != null:
 			flight.visual = effect
 			_visible_flights += 1
+			if flight.scene_path == BATCHED_MISSILE:
+				Pressure.count("missile_visual_launches")
+			if missile_multimesh_enabled and flight.scene_path == BATCHED_MISSILE:
+				var body := effect.get_node_or_null(MISSILE_BODY) as MeshInstance3D
+				if body != null and body.mesh != null and body.material_override == null:
+					flight.batch_body = body
+					body.visible = false
 	else:
 		merged_flight_visuals += 1
 	_flights.append(flight)
+	var arc: Variant = source.get(&"projectile_arc")
+	var arc_factor := maxf(0.0, float(arc)) if arc != null else 4.0
+	if _use_packed_flights:
+		_flight_origins.append(fire_pos)
+		_flight_speeds.append(source.projectile_speed)
+		_flight_arcs.append(arc_factor)
+		_flight_elapsed.append(0.0)
+		_flight_progress.append(0.0)
+	else:
+		flight.origin = fire_pos
+		flight.speed = source.projectile_speed
+		flight.arc_factor = arc_factor
 	peak_flights = maxi(peak_flights, _flights.size())
 	return flight
 
@@ -292,6 +571,13 @@ func reset_session() -> void:
 	_generation += 1
 	var cancelled := _flights
 	_flights = []
+	_flight_origins.clear()
+	_flight_speeds.clear()
+	_flight_arcs.clear()
+	_flight_elapsed.clear()
+	_flight_progress.clear()
+	if cancelled.size() > 1:
+		cancelled.sort_custom(func(a: Flight, b: Flight) -> bool: return a.sequence < b.sequence)
 	for flight in cancelled:
 		flight.scene_path = ""
 		_release_visual(flight)
@@ -301,10 +587,14 @@ func reset_session() -> void:
 			if is_instance_valid(v):
 				(v as Node).queue_free()
 	_visual_pools.clear()
+	_missile_batches.clear()
 	_visible_flights = 0
 	peak_flights = 0
 	merged_flight_visuals = 0
 	_active_projectiles.clear()
+	for phase: SkillProjectilePhase in _skill_projectile_phases.values():
+		if is_instance_valid(phase):
+			phase.cancel_all()
 	for projectile in get_children():
 		if projectile.has_method(&"cancel_flight"):
 			projectile.cancel_flight()

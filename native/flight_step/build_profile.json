@@ -1,0 +1,3 @@
+{
+  "enabled_classes": ["FileAccess", "OS", "RefCounted", "SceneTree", "Node3D"]
+}

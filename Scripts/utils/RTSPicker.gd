@@ -32,7 +32,7 @@ static func get_unit_world_aabb(node: Node) -> AABB:
 	# 兜底：根据节点层级视觉网格或高度
 	var h: float = node.get("_height") if "_height" in node else 2.0
 	if h <= 0.0: h = 2.0
-	var g_pos: Vector3 = node.global_position if "global_position" in node else Vector3.ZERO
+	var g_pos: Vector3 = node.get_world_position() if node is BaseUnit else (node.global_position if "global_position" in node else Vector3.ZERO)
 	return AABB(g_pos + Vector3(-1.0, 0.0, -1.0), Vector3(2.0, h, 2.0))
 
 static func _aabb_to_screen_rect(camera: Camera3D, aabb: AABB) -> Rect2:
@@ -241,7 +241,7 @@ static func pick_context(camera: Camera3D, screen_pos: Vector2, player_group: in
 		elif picked is BaseUnit:
 			result.unit = picked
 			result.target_type = PickResult.TargetType.FRIEND if picked.player_group == player_group else PickResult.TargetType.ENEMY
-			result.ground_position = picked.global_position
+			result.ground_position = picked.get_world_position()
 			return result
 			
 	var ground = pick_ground(camera, screen_pos)

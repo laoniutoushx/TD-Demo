@@ -8,6 +8,8 @@ var _generations: Dictionary = {}      # lease_id -> generation
 var _entries: Dictionary = {}          # lease_id -> Dictionary
 var _by_unit_event: Dictionary = {}
 var _by_event: Dictionary = {}         # event_name -> Array[int]
+var _listener_snapshots: Array[Array] = []
+const EMPTY_LISTENERS: Array = []
 var _wave_counts: Dictionary = {}      # counter_key -> int (persists across equipment re-mount)
 var _hit_counts: Dictionary = {}       # counter_key -> int
 var _cooldowns: Dictionary = {}        # counter_key -> float
@@ -116,6 +118,16 @@ func reset_wave_counters() -> void:
 	_wave_counts.clear()
 
 
+func has_listeners(event_name: StringName, source: Object, target: Object) -> bool:
+	if _by_event.has(event_name):
+		return true
+	var owners: Variant = _by_unit_event.get(event_name)
+	return owners != null and (
+		(is_instance_valid(source) and owners.has(source.get_instance_id()))
+		or (is_instance_valid(target) and owners.has(target.get_instance_id()))
+	)
+
+
 func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 	if payload == null:
 		return 0
@@ -123,21 +135,25 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 	if payload.damage_ctx != null and payload.damage_ctx.is_secondary:
 		is_secondary = true
 
-	var global_lids: Array = _by_event.get(payload.event_name, [])
-	var by_owner: Dictionary = _by_unit_event.get(payload.event_name, {})
+	var global_lids: Array = _by_event.get(payload.event_name, EMPTY_LISTENERS)
+	var by_owner: Variant = _by_unit_event.get(payload.event_name)
 	var source := payload.source
 	var target := payload.target
-	var source_lids: Array = by_owner.get(source.get_instance_id(), []) if is_instance_valid(source) else []
-	var target_lids: Array = by_owner.get(target.get_instance_id(), []) if is_instance_valid(target) and target != source else []
+	var source_lids: Array = by_owner.get(source.get_instance_id(), EMPTY_LISTENERS) if by_owner != null and is_instance_valid(source) else EMPTY_LISTENERS
+	var target_lids: Array = by_owner.get(target.get_instance_id(), EMPTY_LISTENERS) if by_owner != null and is_instance_valid(target) and target != source else EMPTY_LISTENERS
 	if global_lids.is_empty() and source_lids.is_empty() and target_lids.is_empty():
 		return 0
 
 	var enqueued: int = 0
 	# Snapshot before evaluating conditions or executing rules, which may change subscriptions.
-	var lids := _merge_listener_ids(global_lids, source_lids, target_lids)
+	var lids: Array = [] if _listener_snapshots.is_empty() else _listener_snapshots.pop_back()
+	var listener_count := global_lids.size() + source_lids.size() + target_lids.size()
+	if lids.size() < listener_count:
+		lids.resize(listener_count)
+	_merge_listener_ids(global_lids, source_lids, target_lids, lids)
 	var dead_lids: Array[int] = []
-	for raw_lid in lids:
-		var lid: int = int(raw_lid)
+	for i in listener_count:
+		var lid: int = lids[i]
 		if not _entries.has(lid):
 			continue
 		var entry: Dictionary = _entries[lid]
@@ -186,28 +202,41 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 		if _entries.has(dead_lid):
 			var dead_entry: Dictionary = _entries[dead_lid]
 			release(CombatTypes.Lease.create(dead_lid, int(dead_entry["generation"]), &"rule"))
+	_listener_snapshots.append(lids)
 	return enqueued
 
 
-func _merge_listener_ids(global_lids: Array, source_lids: Array, target_lids: Array) -> Array[int]:
-	var lids: Array[int] = []
+func _merge_listener_ids(global_lids: Array, source_lids: Array, target_lids: Array, lids: Array) -> void:
+	if global_lids.is_empty() and source_lids.is_empty():
+		for i in target_lids.size():
+			lids[i] = target_lids[i]
+		return
+	if global_lids.is_empty() and target_lids.is_empty():
+		for i in source_lids.size():
+			lids[i] = source_lids[i]
+		return
+	if source_lids.is_empty() and target_lids.is_empty():
+		for i in global_lids.size():
+			lids[i] = global_lids[i]
+		return
 	var global_index := 0
 	var source_index := 0
 	var target_index := 0
+	var write := 0
 	while global_index < global_lids.size() or source_index < source_lids.size() or target_index < target_lids.size():
 		var global_id: int = global_lids[global_index] if global_index < global_lids.size() else 0
 		var source_id: int = source_lids[source_index] if source_index < source_lids.size() else 0
 		var target_id: int = target_lids[target_index] if target_index < target_lids.size() else 0
 		if global_id != 0 and (source_id == 0 or global_id < source_id) and (target_id == 0 or global_id < target_id):
-			lids.append(global_id)
+			lids[write] = global_id
 			global_index += 1
 		elif source_id != 0 and (target_id == 0 or source_id < target_id):
-			lids.append(source_id)
+			lids[write] = source_id
 			source_index += 1
 		else:
-			lids.append(target_id)
+			lids[write] = target_id
 			target_index += 1
-	return lids
+		write += 1
 
 
 func _matches_scope(def: TriggerRuleDefinition, owner: Object, payload: CombatEventPayload) -> bool:

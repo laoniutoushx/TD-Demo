@@ -1,5 +1,7 @@
 class_name SkillSystem extends Node
 
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+
 
 # SkillSystem 说明
 # 加载 skill 元数据，实例化 skill
@@ -18,7 +20,9 @@ var _compiled_abilities: Dictionary = {}
 
 
 func _physics_process(delta: float) -> void:
+	var started := Pressure.begin()
 	_advance_automatic_skills()
+	Pressure.end("automatic_skills", started)
 	if is_instance_valid(SOS.main) and SOS.main.level_controller.level_map.get("level1") is Level:
 		return
 	combat_ticker.advance(delta)
@@ -473,7 +477,7 @@ func query_combat_units(group: StringName, center: Vector3, radius: float, plana
 		var order := 0
 		for node in get_tree().get_nodes_in_group(group):
 			if node is BaseUnit and node.is_inside_tree() and not node.is_queued_for_deletion():
-				var cell := _query_cell(node.global_position)
+				var cell := _query_cell(node.get_world_position())
 				index.get_or_add(cell, []).append([order, node])
 				order += 1
 		_query_grids[group] = index
@@ -498,7 +502,7 @@ func query_combat_units(group: StringName, center: Vector3, radius: float, plana
 			var unit = entry[1]
 			if not is_instance_valid(unit) or unit.is_queued_for_deletion():
 				continue
-			var offset: Vector3 = unit.global_position - center
+			var offset: Vector3 = unit.get_world_position() - center
 			if planar:
 				offset.y = 0.0
 			if offset.length_squared() <= radius_squared:
@@ -541,7 +545,7 @@ func unregister_unit_auto_release(unit: BaseUnit) -> void:
 		var sid := sk.get_instance_id()
 		auto_release_skill_command_container.erase(sid)
 		_auto_skill_order.erase(sid)
-		_ready_auto_skills.erase(sid)
+		_remove_ready_auto_skill(sid)
 
 
 func notify_auto_skill_state(skill: Skill) -> void:
@@ -551,9 +555,10 @@ func notify_auto_skill_state(skill: Skill) -> void:
 	if not auto_release_skill_command_container.has(id):
 		return
 	if skill.auto_release and skill.current_state == Skill.SKILL_STATE.Idle and not skill._is_disabled and (skill.charge_capacity == 0 or skill.charges_remaining > 0):
-		_ready_auto_skills[id] = true
+		if not _ready_auto_skills.has(id):
+			_ready_auto_skills[id] = true
 	else:
-		_ready_auto_skills.erase(id)
+		_remove_ready_auto_skill(id)
 
 
 func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
@@ -574,10 +579,21 @@ func _on_skill_auto_release(enabled: bool, context: SkillContext) -> void:
 	else:
 		auto_release_skill_command_container.erase(id)
 		_auto_skill_order.erase(id)
-		_ready_auto_skills.erase(id)
+		_remove_ready_auto_skill(id)
+
+
+func _remove_ready_auto_skill(id: int) -> void:
+	_ready_auto_skills.erase(id)
 
 
 func _advance_automatic_skills() -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.begin() if metrics.profile_phase2 else -1
+	_advance_automatic_skills_profiled()
+	metrics.end("auto_scan_and_release", started)
+
+
+func _advance_automatic_skills_profiled() -> void:
 	if _ready_auto_skills.is_empty() or not is_instance_valid(SOS.main) or not SOS.main.level_controller.battle_active:
 		return
 	if spatial_index.has_group(&"enemy"):
@@ -591,26 +607,31 @@ func _advance_automatic_skills() -> void:
 	for id in _ready_auto_skills:
 		if int(_auto_skill_order.get(id, 0)) % AUTO_QUERY_INTERVAL == phase:
 			_auto_skill_scratch.append(id)
-	var count := _auto_skill_scratch.size()
+	var candidates := _auto_skill_scratch
+	var scanned := _ready_auto_skills.size()
+	var count := candidates.size()
+	if Pressure.profile_phase2:
+		Pressure.count_work(&"auto_ready_scanned", scanned)
+		Pressure.count_work(&"auto_phase_candidates", count)
 	if count == 0:
 		_auto_phase_offsets[phase] = 0
 		return
 	var offset := _auto_phase_offsets[phase] % count
 	for step in count:
 		var index := (offset + step) % count
-		var id := _auto_skill_scratch[index]
+		var id: int = candidates[index]
 		if not auto_release_skill_command_container.has(id):
-			_ready_auto_skills.erase(id)
+			_remove_ready_auto_skill(id)
 			_auto_skill_order.erase(id)
 			continue
 		var skill: Skill = auto_release_skill_command_container[id].get_ref()
 		if not is_instance_valid(skill) or not skill.auto_release:
-			_ready_auto_skills.erase(id)
+			_remove_ready_auto_skill(id)
 			auto_release_skill_command_container.erase(id)
 			_auto_skill_order.erase(id)
 			continue
 		if skill.current_state != Skill.SKILL_STATE.Idle or skill._is_disabled or (skill.charge_capacity > 0 and skill.charges_remaining == 0):
-			_ready_auto_skills.erase(id)
+			_remove_ready_auto_skill(id)
 			continue
 		if not _try_automatic_release(skill.skill_context):
 			_auto_phase_offsets[phase] = index
@@ -628,10 +649,21 @@ func _try_automatic_release(context: SkillContext) -> bool:
 	_auto_releases_in_frame += 1
 	if not skill_release_right_now(context):
 		_auto_releases_in_frame -= 1
+		if Pressure.profile_phase2:
+			Pressure.count("auto_rejected")
+	elif Pressure.profile_phase2:
+		Pressure.count("auto_released")
 	return true
 
 
 func skill_release_right_now(context: SkillContext) -> bool:
+	var started := Pressure.begin() if Pressure.profile_phase2 else -1
+	var released := _try_release_context(context)
+	Pressure.end("skill_release_attempt", started)
+	return released
+
+
+func _try_release_context(context: SkillContext) -> bool:
 	var skill := context.skill
 	var source := context.source
 	if not is_instance_valid(skill) or not is_instance_valid(source) or not source.is_alive() or not source.is_inside_tree() or not SOS.main.level_controller.battle_active:
@@ -669,7 +701,7 @@ func skill_release_right_now(context: SkillContext) -> bool:
 		target = source
 	if is_instance_valid(target):
 		context.target = target
-		context.target_position = target.global_position
+		context.target_position = target.get_world_position()
 		skill.change_state(Skill.SKILL_STATE.Release)
 		return true
 	return false
@@ -768,15 +800,17 @@ func release_ability(
 	if not can_compile_ability(def):
 		return null
 	var plan: CombatCompiler.CompiledAbility = _compiled_abilities[key]
-	var snap := initial_snapshot.duplicate()
-	if not snap.has("wave_count") and def.wave_count > 0:
-		snap["wave_count"] = def.wave_count
-	if not snap.has("wave_interval") and def.wave_interval >= 0.0:
-		snap["wave_interval"] = def.wave_interval
+	var snap := initial_snapshot
+	var add_wave_count := not snap.has("wave_count") and def.wave_count > 0
+	var add_wave_interval := not snap.has("wave_interval") and def.wave_interval >= 0.0
+	if add_wave_count or add_wave_interval:
+		snap = initial_snapshot.duplicate()
+		if add_wave_count:
+			snap["wave_count"] = def.wave_count
+		if add_wave_interval:
+			snap["wave_interval"] = def.wave_interval
 	var buff_svc: BuffService = SystemUtil.buff_system.buff_service if SystemUtil.buff_system != null else null
 	var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if SystemUtil.buff_system != null else null
-	var validator := func(sid: int) -> bool:
-		return is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.session_id == sid
 	return combat_ticker.spawn_runner(
 		plan,
 		session_id,
@@ -786,11 +820,15 @@ func release_ability(
 		presentation_port,
 		buff_svc,
 		ctrl_svc,
-		validator,
+		_is_runner_session_valid,
 		snap,
 		on_completed,
 		commit_cost_fn
 	)
+
+
+func _is_runner_session_valid(sid: int) -> bool:
+	return is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.session_id == sid
 
 
 func reset_session() -> void:

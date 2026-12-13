@@ -1,6 +1,8 @@
 class_name FrostNovaEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var gather_duration: float = 0.60
@@ -28,6 +30,9 @@ class _FrostNovaRuntime extends EffectRuntime:
 	var _elapsed: float = 0.0
 	var _detonated: bool = false
 	var _vfx: Node3D = null
+	var _configure_vfx: Callable
+	var _advance_vfx: Callable
+
 
 	func _init(p_def: FrostNovaEffect) -> void:
 		_def = p_def
@@ -46,7 +51,7 @@ class _FrostNovaRuntime extends EffectRuntime:
 			return
 		_primary_target = ctx.get_target() as BaseUnit
 		if is_instance_valid(_primary_target):
-			_target_pos = _primary_target.global_position
+			_target_pos = WorldPose.position_of(_primary_target)
 		else:
 			_target_pos = ctx.target_pos
 		_elapsed = 0.0
@@ -59,7 +64,10 @@ class _FrostNovaRuntime extends EffectRuntime:
 			if is_instance_valid(_vfx):
 				_source.get_parent().add_child(_vfx)
 				if _vfx.has_method(&"configure"):
-					_vfx.call(&"configure", _source.global_position, _target_pos, _def.radius)
+					_configure_vfx = Callable(_vfx, &"configure")
+					_update_vfx_configuration()
+				if _vfx.has_method(&"set_stage_state"):
+					_advance_vfx = Callable(_vfx, &"set_stage_state")
 				if _vfx.has_method(&"reset_effect"):
 					_vfx.call(&"reset_effect")
 
@@ -68,12 +76,12 @@ class _FrostNovaRuntime extends EffectRuntime:
 			return
 		_elapsed += delta
 		if not _detonated and is_instance_valid(_primary_target) and _primary_target.is_alive():
-			_target_pos = _primary_target.global_position
-			if is_instance_valid(_vfx) and is_instance_valid(_source) and _vfx.has_method(&"configure"):
-				_vfx.call(&"configure", _source.global_position, _target_pos, _def.radius)
+			_target_pos = WorldPose.position_of(_primary_target)
+			if is_instance_valid(_source) and _configure_vfx.is_valid():
+				_update_vfx_configuration()
 
-		if is_instance_valid(_vfx) and _vfx.has_method(&"set_stage_state"):
-			_vfx.call(&"set_stage_state", _elapsed)
+		if _advance_vfx.is_valid():
+			_advance_vfx.call(_elapsed)
 
 		if not _detonated and _elapsed >= _def.gather_duration:
 			_detonated = true
@@ -82,6 +90,10 @@ class _FrostNovaRuntime extends EffectRuntime:
 		if _elapsed >= _def.total_duration:
 			_cleanup_vfx()
 			dispose()
+
+	func _update_vfx_configuration() -> void:
+		var caster_pos: Vector3 = _source.global_position
+		_configure_vfx.call(caster_pos, _target_pos, _def.radius)
 
 	static var _dmg_ctx_cls: Script = null
 	static var _resolver_cls: Script = null
@@ -107,7 +119,7 @@ class _FrostNovaRuntime extends EffectRuntime:
 			var enemy := node as BaseUnit
 			if not enemy.is_alive() or enemy.player_group == _source.player_group:
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			if Vector2(pos.x - _target_pos.x, pos.z - _target_pos.z).length_squared() <= r_sq:
 				var is_primary := enemy == _primary_target
 				var dmg := (_def.primary_damage + attack_value * _def.primary_attack_multiplier) if is_primary else (_def.aoe_damage + attack_value * _def.aoe_attack_multiplier)

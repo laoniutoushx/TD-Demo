@@ -123,7 +123,10 @@ func tick_locomotion_lod(delta: float, frame_idx: int) -> void:
 	if not _in_manual_lod or not is_instance_valid(_ap):
 		return
 	_loco_lod_accum += delta
-	if (frame_idx + _loco_lod_phase) % _loco_lod_interval == 0:
+	var interval := _loco_lod_interval
+	if interval > 3 and _stun_lod and get_active_semantic() == &"stunned":
+		interval = 3
+	if (frame_idx + _loco_lod_phase) % interval == 0:
 		var adv := _loco_lod_accum
 		_loco_lod_accum = 0.0
 		if adv > 0.0:
@@ -140,6 +143,36 @@ func _advance_lod_animation(delta: float) -> void:
 	pressure.native_animation_ms.append((Time.get_ticks_usec() - started) / 1000.0)
 
 
+var _stun_lod := false
+
+
+func can_defer_stun_pose() -> bool:
+	if _has_tree or _dead_locked or _loco_lod_interval < 3:
+		return false
+	if _top_override_priority() > PRIORITY_MOVE:
+		if get_active_semantic() != &"stunned":
+			return false
+		# The currently playing staggered stun already passed the clip check.
+		if _stun_lod:
+			return true
+	if not is_instance_valid(_ap):
+		return false
+	var clip := _resolve_anim_name(_get_unit(), &"stunned", {})
+	if clip != &"" and _ap.has_animation(clip):
+		var animation := _ap.get_animation(clip)
+		for track in animation.get_track_count():
+			var track_type := animation.track_get_type(track)
+			if track_type == Animation.TYPE_METHOD or track_type == Animation.TYPE_ANIMATION:
+				return false
+	return true
+
+
+func set_stun_lod(enabled: bool) -> void:
+	if _stun_lod != enabled:
+		_stun_lod = enabled
+		_sync_lod_mode()
+
+
 func _sync_lod_mode() -> void:
 	if not is_instance_valid(_ap):
 		_in_manual_lod = false
@@ -149,7 +182,7 @@ func _sync_lod_mode() -> void:
 		_loco_lod_interval > 1
 		and not _has_tree
 		and not _dead_locked
-		and _top_override_priority() <= PRIORITY_MOVE
+		and (_top_override_priority() <= PRIORITY_MOVE or (_stun_lod and get_active_semantic() == &"stunned"))
 	)
 	if should_manual == _in_manual_lod:
 		return
@@ -209,7 +242,8 @@ func set_locomotion_intent(
 	desired_speed: float,
 	is_moving: bool,
 	can_move: bool = true,
-	airborne_state: StringName = &""
+	airborne_state: StringName = &"",
+	apply_pose: bool = true
 ) -> void:
 	_loco_actual_speed = maxf(0.0, actual_speed)
 	_loco_desired_speed = maxf(0.0, desired_speed)
@@ -217,7 +251,7 @@ func set_locomotion_intent(
 	_loco_can_move = can_move
 	_loco_airborne = airborne_state
 
-	if _dead_locked:
+	if _dead_locked or not apply_pose:
 		return
 	if _top_override_priority() <= PRIORITY_MOVE:
 		_apply_base_pose()

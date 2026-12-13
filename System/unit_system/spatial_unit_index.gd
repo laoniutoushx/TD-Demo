@@ -67,7 +67,7 @@ func register_unit(group: StringName, unit: BaseUnit) -> void:
 	if g.unit_cell.has(uid):
 		update_unit(group, unit)
 		return
-	var position_value: Variant = unit.get(&"global_position")
+	var position_value: Variant = unit.get_world_position() if unit is Enemy else unit.get(&"global_position")
 	if not position_value is Vector3:
 		return
 	var pos: Vector3 = position_value
@@ -113,7 +113,7 @@ func update_unit(group: StringName, unit: BaseUnit) -> void:
 	if not g.unit_cell.has(uid):
 		register_unit(group, unit)
 		return
-	var position_value: Variant = unit.get(&"global_position")
+	var position_value: Variant = unit.get_world_position() if unit is Enemy else unit.get(&"global_position")
 	if not position_value is Vector3:
 		return
 	var pos: Vector3 = position_value
@@ -227,13 +227,10 @@ func _collect_cell(bucket: Array, center: Vector3, r2: float, planar: bool, out_
 				bucket[i] = bucket[last]
 			bucket.pop_back()
 			continue
-		var unit := raw as BaseUnit
-		if unit == null or unit.is_queued_for_deletion() or not unit.is_inside_tree():
-			continue
 		var position_node := raw as Node3D
-		if position_node == null:
+		if position_node == null or position_node.is_queued_for_deletion() or not position_node.is_inside_tree():
 			continue
-		var pos := position_node.global_position
+		var pos: Vector3 = raw.get_world_position() if raw is Enemy else position_node.global_position
 		var dx := pos.x - center.x
 		var dz := pos.z - center.z
 		var d2 := dx * dx + dz * dz
@@ -243,9 +240,12 @@ func _collect_cell(bucket: Array, center: Vector3, r2: float, planar: bool, out_
 		if not (d2 <= r2):
 			continue
 		if not find_enemy:
-			out_units.append(unit)
-		elif unit.is_alive() and unit.player_group != excluded_team:
-			return true
+			out_units.append(raw)
+		else:
+			# Only the existence query needs combat fields. Buckets contain registered BaseUnits.
+			var unit := raw as BaseUnit
+			if unit != null and unit.is_alive() and unit.player_group != excluded_team:
+				return true
 	return false
 
 

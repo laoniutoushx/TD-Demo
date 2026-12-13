@@ -1,6 +1,8 @@
 class_name MulticastEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 @export var threshold_4x: float = 0.15
@@ -147,7 +149,7 @@ class _MulticastRepeatZone extends RefCounted:
 				if not is_instance_valid(new_t):
 					return
 				echo_ctx.target = new_t as BaseUnit
-				echo_ctx.target_position = (new_t as Node3D).global_position
+				echo_ctx.target_position = WorldPose.position_of(new_t)
 
 		var loop := Engine.get_main_loop()
 		if loop is SceneTree:
@@ -182,7 +184,7 @@ class _MulticastRepeatZone extends RefCounted:
 				continue
 			if src_group != null and node.get(&"player_group") == src_group:
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			var dsq := Vector2(pos.x - origin.x, pos.z - origin.z).length_squared()
 			if dsq <= r_sq and dsq < best_dsq:
 				best_dsq = dsq

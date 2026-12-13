@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 
 @export var exclude_bosses := false
@@ -53,7 +55,7 @@ class _AoeBurstRuntime extends EffectRuntime:
 		if ctx.target_pos != Vector3.ZERO:
 			origin = ctx.target_pos
 		elif is_instance_valid(target) and target is Node3D and (target as Node3D).is_inside_tree():
-			origin = (target as Node3D).global_position
+			origin = WorldPose.position_of(target)
 		elif is_instance_valid(source) and source is Node3D and (source as Node3D).is_inside_tree():
 			origin = (source as Node3D).global_position
 		if origin == Vector3.ZERO and not is_instance_valid(target):
@@ -66,7 +68,7 @@ class _AoeBurstRuntime extends EffectRuntime:
 				if is_instance_valid(e) and e is BaseUnit and e.is_alive() and (e as Node3D).is_inside_tree():
 					if src_group != null and e.get(&"player_group") == src_group:
 						continue
-					if e.global_position.distance_to(origin) <= rad:
+					if WorldPose.position_of(e).distance_to(origin) <= rad:
 						targets.append(e)
 		if targets.is_empty() and is_instance_valid(target) and target != source:
 			var tgt_is_enemy: bool = target.is_in_group(&"enemy") or (target.get_script() != null and String(target.get_script().resource_path).ends_with("/enemy.gd"))

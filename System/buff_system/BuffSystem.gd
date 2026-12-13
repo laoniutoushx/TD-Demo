@@ -48,35 +48,42 @@ func _cue_key(target: Object, group_key: StringName) -> String:
 func _on_service_buff_applied(target: Object, buff_id: StringName, group_key: StringName) -> void:
 	if is_instance_valid(SOS.main):
 		var level := SOS.main.level_controller._cur_scene as Level
-		if is_instance_valid(level) and level.combat_context != null:
-			var snapshot := buff_service.get_group_snapshot(target, group_key)
-			level.combat_context.emit_combat_event(&"on_status_applied", CombatEventPayload.create(&"on_status_applied", "", null, target, 0, {"buff_id": buff_id, "tags": snapshot.get("tags", [])}))
+		if is_instance_valid(level) and level.combat_context != null and level.combat_context.prepare_rule_only_event(&"on_status_applied", null, target):
+			var definition := buff_service.get_group_display_definition(target, group_key)
+			var tags: Array = definition.tags.duplicate() if definition != null else []
+			level.combat_context.emit_combat_event(&"on_status_applied", CombatEventPayload.create(&"on_status_applied", "", null, target, 0, {"buff_id": buff_id, "tags": tags}))
 	_sync_service_cue(target, group_key, false)
 
 
 func _on_service_buff_updated(target: Object, _buff_id: StringName, group_key: StringName) -> void:
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := Pressure.expiry_begin()
 	_sync_service_cue(target, group_key, true)
+	Pressure.expiry_end(&"buff_updated_cue_listener", started)
 
 
 func _sync_service_cue(target: Object, group_key: StringName, allow_replace: bool) -> void:
 	if not is_instance_valid(target) or not is_inside_tree():
 		return
-	var snap := buff_service.get_group_snapshot(target, group_key)
-	if snap.is_empty():
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var lookup_started := Pressure.expiry_begin()
+	var def := buff_service.get_group_display_definition(target, group_key)
+	Pressure.expiry_end(&"buff_cue_definition_lookup", lookup_started)
+	if def == null or (def.cues.is_empty() and _service_cue_handles.is_empty()):
 		return
-	var def: BuffDefinition = snap.get("definition") as BuffDefinition
 	var key := _cue_key(target, group_key)
 	if _service_cue_handles.has(key):
 		if not allow_replace:
 			return
 		var current_rec: Dictionary = _service_cue_handles[key]
-		if def != null and current_rec.get("buff_id", &"") == def.buff_id:
+		if current_rec.get("buff_id", &"") == def.buff_id:
 			return
 		for old_h in current_rec.get("handles", []):
-			_presentation_port.stop(old_h, &"buff_replaced")
+			_stop_buff_cue(old_h, &"buff_replaced")
 		_service_cue_handles.erase(key)
-	if def == null or def.cues.is_empty():
+	if def.cues.is_empty():
 		return
+	var creation_started := Pressure.expiry_begin()
 	var ctx := ExecutionContext.create_for_cast(0, 0, target, target)
 	var handles: Array = []
 	for cue_res in def.cues:
@@ -86,18 +93,26 @@ func _sync_service_cue(target: Object, group_key: StringName, allow_replace: boo
 				handles.append(h)
 	if not handles.is_empty():
 		_service_cue_handles[key] = {"buff_id": def.buff_id, "handles": handles}
+	Pressure.expiry_end(&"buff_cue_creation", creation_started)
 
 
 func _on_service_buff_removed(target: Object, _buff_id: StringName, group_key: StringName) -> void:
-	if target == null:
+	if target == null or _service_cue_handles.is_empty():
 		return
 	var key := _cue_key(target, group_key)
 	if not _service_cue_handles.has(key):
 		return
 	var rec: Dictionary = _service_cue_handles[key]
 	for h in rec.get("handles", []):
-		_presentation_port.stop(h, &"buff_removed")
+		_stop_buff_cue(h, &"buff_removed")
 	_service_cue_handles.erase(key)
+
+
+func _stop_buff_cue(handle: Dictionary, reason: StringName) -> void:
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := Pressure.expiry_begin()
+	_presentation_port.stop(handle, reason)
+	Pressure.expiry_end(&"cue_cleanup", started)
 
 
 func _stop_all_service_cues() -> void:

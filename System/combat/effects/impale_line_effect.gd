@@ -1,6 +1,8 @@
 class_name ImpaleLineEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var max_distance: float = 18.0
@@ -59,7 +61,7 @@ class _ImpaleLineRuntime extends EffectRuntime:
 		var aim_pos: Vector3 = ctx.target_pos
 		var t_unit := ctx.get_target()
 		if is_instance_valid(t_unit) and t_unit is Node3D:
-			aim_pos = (t_unit as Node3D).global_position
+			aim_pos = WorldPose.position_of(t_unit)
 		var d := Vector3(aim_pos.x - _origin.x, 0.0, aim_pos.z - _origin.z)
 		_dir = d.normalized() if d.length_squared() > 0.01 else Vector3.FORWARD
 		_elapsed = 0.0
@@ -134,7 +136,7 @@ class _ImpaleLineRuntime extends EffectRuntime:
 			var uid: int = node.get_instance_id()
 			if _hit_ids.has(uid):
 				continue
-			var rel: Vector3 = (node as Node3D).global_position - _origin
+			var rel: Vector3 = WorldPose.position_of(node) - _origin
 			var proj_z := rel.x * _dir.x + rel.z * _dir.z
 			var proj_x := absf(rel.x * right.x + rel.z * right.z)
 			if proj_z >= (z_prev - 1.2) and proj_z <= (z_cur + 1.0) and proj_x <= half_w:
@@ -156,7 +158,7 @@ class _ImpaleLineRuntime extends EffectRuntime:
 						buff_svc.acquire(_def.stun_buff, _source, node)
 					if _def.knockup_height > 0.0 and node.get(&"v_offset") != null:
 						_knockups.append({"unit": weakref(node), "elapsed": 0.0})
-					RTS_CTRL.add_trauma(0.10, (node as Node3D).global_position)
+					RTS_CTRL.add_trauma(0.10, WorldPose.position_of(node))
 
 	func _update_knockups(delta: float) -> void:
 		var k_dur := maxf(0.1, _def.knockup_duration)

@@ -23,8 +23,7 @@ func spawn_runner(
 	var cast_id: int = _next_cast_id
 	_next_cast_id += 1
 	var ctx := ExecutionContext.create_for_cast(session_id, cast_id, source, target, target_pos)
-	for k in initial_snapshot.keys():
-		ctx.source_snapshot[k] = initial_snapshot[k]
+	ctx.source_snapshot.merge(initial_snapshot, true)
 	var runner := AbilityRunner.new(plan, ctx, presentation_port, buff_service, control_service)
 	if session_validator.is_valid():
 		runner.set_session_validator(session_validator)

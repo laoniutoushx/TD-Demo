@@ -246,7 +246,7 @@ func _on_unit_attack(source: BaseUnit, target: BaseUnit) -> void:
     if source.get_instance_id() == unit.get_instance_id() and _prob_controller.next():
         skill_context.source = source
         skill_context.target = target
-        skill_context.target_position = target.global_position
+        skill_context.target_position = BaseUnit.world_position_of(target)
 
         # 触发技能释放
         change_state(SKILL_STATE.Release)
@@ -344,11 +344,11 @@ func _handle_skill_click_cast(screen_pos: Vector2) -> void:
             # 严格施法距离校验（超出距离拒绝施法并提示）
             var eff_release_dist := get_effective_release_distance()
             if eff_release_dist > 0.0 and is_instance_valid(unit):
-                var dist: float = unit.global_position.distance_to(picked_unit.global_position)
+                var dist: float = unit.global_position.distance_to(BaseUnit.world_position_of(picked_unit))
                 if dist > eff_release_dist:
                     SOS.main.message_bar.set_message("目标超出施法距离")
                     return
-            _confirm_aim(picked_unit, picked_unit.global_position)
+            _confirm_aim(picked_unit, BaseUnit.world_position_of(picked_unit))
             return
 
     # 2. 地面 / 范围释放检查（包括石头台阶等复杂地貌）

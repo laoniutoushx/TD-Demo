@@ -142,6 +142,81 @@ func _run() -> void:
 	curve.add_point(Vector3(100, 0, 0))
 	path.curve = curve
 	root.add_child(path)
+	if "--movement-kernel" in OS.get_cmdline_user_args():
+		var driver = load("res://System/unit_system/enemy_simulation_manager.gd").new()
+		var pair := [_build_unit_with_ap(BaseUnitCls, EnemyCls), _build_unit_with_ap(BaseUnitCls, EnemyCls)]
+		var curved := Path3D.new()
+		curved.curve = Curve3D.new()
+		for point in [Vector3.ZERO, Vector3(3, 0, 0), Vector3(5, 1, 8), Vector3(40, 2, 20)]:
+			curved.curve.add_point(point)
+		root.add_child(curved)
+		for actor in pair:
+			curved.add_child(actor)
+			actor._sim_active = true
+			actor._mover.lane_offset = 0.35
+			actor._mover.finish_ratio = 2.0
+		driver.register_enemy(pair[1])
+		var authoritative := "--pose-authority" in OS.get_cmdline_user_args()
+		var committed := 0
+		if authoritative:
+			var store = load("res://System/unit_system/enemy_pose_store.gd").new()
+			pair[1]._mover.pose_slot = store.attach(pair[1], pair[1].progress)
+			pair[1]._mover.pose_store = store
+			pair[1]._mover.pose_authority = true
+		for tick in 150:
+			for actor in pair:
+				if tick == 34:
+					actor.move_speed = 7.0
+				if tick == 60:
+					actor.change_state(EnemyCls.EnemyState.STUN)
+				if tick == 65:
+					actor.change_state(EnemyCls.EnemyState.WALKING)
+				if tick == 90:
+					actor.progress = 0.5
+			pair[0].step_managed_physics(1.0 / 60.0)
+			driver._physics_process(1.0 / 60.0)
+			assert(pair[0].progress == pair[1].progress)
+			if pair[1]._mover.native_moved or pair[1]._mover.range_bound:
+				committed += 1
+			assert(pair[0].global_transform.is_equal_approx(pair[1].get_world_transform()), "Corridor pose mismatch at %d" % tick)
+		if "--native-corridor" in OS.get_cmdline_user_args():
+			assert(driver._kernel.native != null and driver._kernel.valid[0] == 1)
+		if authoritative:
+			assert(committed > 50)
+			pair[1].sync_actor_pose()
+			assert(pair[0].global_transform.is_equal_approx(pair[1].global_transform))
+		if "--native-ranges" in OS.get_cmdline_user_args():
+			assert(driver._kernel.ranges)
+			var earlier = _build_unit_with_ap(BaseUnitCls, EnemyCls)
+			curved.add_child(earlier)
+			earlier._sim_active = true
+			driver.register_enemy(earlier)
+			for i in 4:
+				driver._physics_process(1.0 / 60.0)
+			assert(pair[1]._mover.range_bound)
+			var before: float = pair[1].progress
+			earlier._mover.locomotion_updated.connect(func(_a, _b, _c, _d):
+				pair[1].move_speed = 9.0
+				pair[1].max_health = 100.0
+				pair[1].health = 50.0
+				pair[1].health_recove_rate_factor = 60.0
+			, CONNECT_ONE_SHOT)
+			earlier.move_speed = 10.0
+			driver._physics_process(1.0 / 60.0)
+			assert(is_equal_approx(pair[1].progress, before + 9.0 / 60.0))
+			assert(is_equal_approx(pair[1].health, 51.0))
+			# Retiring slot zero moves the second actor into its old kernel row.
+			driver.unregister_enemy(pair[1])
+			before = earlier.progress
+			driver._physics_process(1.0 / 60.0)
+			assert(is_equal_approx(earlier.progress, before + 10.0 / 60.0))
+			driver.unregister_enemy(earlier)
+			print("NATIVE_RANGE_REENTRY_OK")
+		else:
+			driver.unregister_enemy(pair[1])
+		driver.free()
+		curved.free()
+		print("CORRIDOR_PARITY_OK")
 
 	var enemy = _build_unit_with_ap(BaseUnitCls, EnemyCls)
 	enemy.walk_ref_speed = 3.0
@@ -151,6 +226,9 @@ func _run() -> void:
 	for _i in 4:
 		await physics_frame
 	assert(enemy.global_position.x > 0.05, "Enemy must advance along Path3D in _physics_process")
+	var mover: Variant = enemy._mover
+	var expected := Basis.from_euler(Vector3(0.0, mover._cached_yaw, 0.0)).scaled(mover._cached_scale)
+	assert(enemy.global_basis.is_equal_approx(expected), "Cached yaw basis must match the legacy world basis")
 	assert(enemy._ap.current_animation == "Run", "Moving enemy must play Run")
 	assert(absf(enemy._ap.speed_scale - 1.0) < 0.15, "Steady enemy Run speed_scale ~1.0 (got %s)" % enemy._ap.speed_scale)
 

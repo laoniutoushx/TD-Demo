@@ -2,6 +2,9 @@ class_name SkyLightningStrikeEffect
 extends EffectDefinition
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+const BatchHits = preload("res://System/combat/combat_batch_kernel.gd")
+const PreparedHits = preload("res://System/combat/prepared_skill_hits.gd")
 
 enum StrikeMode {
 	SINGLE_TARGET,
@@ -17,8 +20,9 @@ enum StrikeMode {
 @export var ground_vfx_name: String = "thunderclap"
 @export var impact_buff: BuffDefinition = null
 @export var trauma: float = 0.28
-@export var audio_impact: String = "爆炸电类击中－mcx20070509_爱给网_aigei_com"
+@export var audio_impact: String = "鐖嗙偢鐢电被鍑讳腑锛峬cx20070509_鐖辩粰缃慱aigei_com"
 @export var audio_vol: float = 0.8
+var batch_override: Variant = null
 
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
@@ -55,7 +59,7 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			return
 
 		var sys_util := _get_autoload(^"SystemUtil")
-		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
+		var vfx_sys: VFXSystem = sys_util.get(&"vfx_system") as VFXSystem if is_instance_valid(sys_util) else null
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
 		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
@@ -64,50 +68,110 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 			dmg_val = _def.damage_amount
 
 		var played_audio := false
+		var runtime := self
+		var args := OS.get_cmdline_user_args()
+		var use_batch := bool(_def.batch_override) if _def.batch_override != null else (
+			"--batch-sky-lightning" in args and "--legacy-sky-lightning" not in args)
+		var play_queued_strike: Callable
+		if use_batch and _def.strike_mode == StrikeMode.ALL_ENEMIES:
+			play_queued_strike = func(target_id: int, ground: Vector3, sky: Vector3, impact: Vector3) -> void:
+				runtime._play_strike_cue(vfx_sys, instance_from_id(target_id) as Node3D, ground, sky, true, impact)
+		var hits: PreparedHits
+		var prepared_source: BuffService.PreparedSource
+		if _def.strike_mode == StrikeMode.ALL_ENEMIES and (_def.batch_override == true or "--prepare-strike-hits" in args and _def.batch_override == null):
+			if use_batch and "--combat-batch" in args:
+				hits = BatchHits.new(ctx, source, dmg_val, buff_svc)
+			else:
+				hits = PreparedHits.new(ctx, source, dmg_val, buff_svc)
+		elif buff_svc != null and _def.impact_buff != null and _def.strike_mode == StrikeMode.ALL_ENEMIES and "--prepare-aoe-buff-source" in args:
+			prepared_source = buff_svc.prepare_source(source)
+		var enqueue := func(target: BaseUnit) -> void:
+			var ground_pos: Vector3 = target.get_world_position()
+			var sky_pos: Vector3 = ground_pos + Vector3(randf_range(-0.4, 0.4), _def.sky_height, randf_range(-0.4, 0.4))
+
+			if is_instance_valid(vfx_sys):
+				if _def.strike_mode == StrikeMode.ALL_ENEMIES:
+					var cue_started := Pressure.begin() if Pressure.profile_scale_work else -1
+					var impact_pos := ground_pos + Vector3.UP * target._height * 0.5
+					if use_batch:
+						vfx_sys.enqueue_staggered_strike(play_queued_strike, target.get_instance_id(), ground_pos, sky_pos, impact_pos)
+					else:
+						var target_ref: WeakRef = weakref(target)
+						vfx_sys.enqueue_staggered_cue(func() -> void:
+							runtime._play_strike_cue(vfx_sys, target_ref.get_ref() as Node3D, ground_pos, sky_pos, true, impact_pos)
+						)
+					Pressure.end("fullscreen_cue_enqueue", cue_started)
+				elif vfx_sys.admit_repeated_cue(&"sky_lightning", 12):
+					_play_strike_cue(vfx_sys, (target as Variant) as Node3D, ground_pos, sky_pos, false)
+
+		if hits is BatchHits:
+			var kernel := hits as BatchHits
+			kernel.submit(targets, _def.impact_buff, enqueue, func(target: BaseUnit) -> void:
+				if not _def.audio_impact.is_empty():
+					CommonUtil.play_audio(target, _def.audio_impact, _def.audio_vol)
+			)
+			RTS_CTRL.add_trauma(_def.trauma, targets[0].get_world_position())
+			return
 		for target in targets:
 			if not is_instance_valid(target) or not target.is_alive():
 				continue
-			var ground_pos: Vector3 = target.global_position
-			var sky_pos: Vector3 = ground_pos + Vector3(randf_range(-0.4, 0.4), _def.sky_height, randf_range(-0.4, 0.4))
-
-			if is_instance_valid(vfx_sys) and (not vfx_sys.has_method(&"admit_repeated_cue") or bool(vfx_sys.call(&"admit_repeated_cue", &"sky_lightning", 12))):
-				var bolt: Node3D = vfx_sys.call(&"create_vfx", _def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
-				if is_instance_valid(bolt):
-					bolt.global_position = ground_pos
-					if bolt.has_method(&"configure"):
-						bolt.call(&"configure", _def.sky_height, _def.bolt_width, _def.bolt_jitter, _def.strike_mode == StrikeMode.ALL_ENEMIES)
-					else:
-						if "arc_lift" in bolt:
-							bolt.set(&"arc_lift", 0.0)
-						if "bolt_width" in bolt:
-							bolt.set(&"bolt_width", _def.bolt_width)
-						if "jitter_amplitude" in bolt:
-							bolt.set(&"jitter_amplitude", _def.bolt_jitter)
-						if bolt.has_method(&"set_line"):
-							bolt.call(&"set_line", sky_pos, ground_pos)
-					if bolt.has_method(&"play"):
-						bolt.call(&"play")
-					var dur := float(bolt.call(&"get_total_duration")) if bolt.has_method(&"get_total_duration") else 1.25
-					if vfx_sys.has_method(&"schedule_recycle"):
-						vfx_sys.call(&"schedule_recycle", bolt, dur)
-
-				if vfx_sys.has_method(&"play_electro_shock"):
-					vfx_sys.call(&"play_electro_shock", target, 0.4)
-				var sparks: Node3D = vfx_sys.call(&"create_vfx", "hit_sparks", null) as Node3D
-				if is_instance_valid(sparks):
-					target.add_child(sparks)
-					sparks.position.y = target._height * 0.5
-					if sparks.has_method(&"play"):
-						sparks.call(&"play")
-
-			var dctx: Variant = dmg_ctx_cls.new(source, target, dmg_val, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
-			ctx.apply_lineage_to_damage(dctx)
-			var hit_ok: bool = target.take_skill_damage(dctx)
-			if hit_ok and _def.impact_buff != null and buff_svc != null and target.is_alive():
-				buff_svc.acquire(_def.impact_buff, source, target)
+			enqueue.call(target)
+			var hit_ok: bool
+			if hits != null:
+				hit_ok = hits.hit(target)
+			else:
+				var dctx: Variant = dmg_ctx_cls.new(source, target, dmg_val, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
+				ctx.apply_lineage_to_damage(dctx)
+				hit_ok = target.take_skill_damage(dctx)
+			if hit_ok and _def.impact_buff != null and buff_svc != null and is_instance_valid(target) and target.is_alive():
+				var buff_started := Pressure.begin() if Pressure.profile_scale_work else -1
+				if hits != null:
+					hits.apply_impact(target, _def.impact_buff)
+				else:
+					buff_svc.acquire(_def.impact_buff, source, target, {}, prepared_source)
+				Pressure.end("fullscreen_buff_acquire", buff_started)
 
 			if not played_audio and not _def.audio_impact.is_empty():
 				CommonUtil.play_audio(target, _def.audio_impact, _def.audio_vol)
 				played_audio = true
 
-		RTS_CTRL.add_trauma(_def.trauma, targets[0].global_position)
+		RTS_CTRL.add_trauma(_def.trauma, targets[0].get_world_position())
+
+
+	func _play_strike_cue(vfx_sys: VFXSystem, target: Node3D, ground_pos: Vector3, sky_pos: Vector3, full_screen: bool, impact_pos := Vector3.ZERO) -> void:
+		var bolt := vfx_sys.create_vfx(_def.bolt_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true, not full_screen)
+		if is_instance_valid(bolt):
+			bolt.global_position = ground_pos
+			if bolt.has_method(&"configure"):
+				bolt.call(&"configure", _def.sky_height, _def.bolt_width, _def.bolt_jitter, full_screen)
+			else:
+				if "arc_lift" in bolt:
+					bolt.set(&"arc_lift", 0.0)
+				if "bolt_width" in bolt:
+					bolt.set(&"bolt_width", _def.bolt_width)
+				if "jitter_amplitude" in bolt:
+					bolt.set(&"jitter_amplitude", _def.bolt_jitter)
+				if bolt.has_method(&"set_line"):
+					bolt.call(&"set_line", sky_pos, ground_pos)
+			if bolt.has_method(&"play"):
+				bolt.call(&"play")
+			var duration := float(bolt.call(&"get_total_duration")) if bolt.has_method(&"get_total_duration") else 1.25
+			vfx_sys.schedule_recycle(bolt, duration)
+
+		if full_screen:
+			var impact := vfx_sys.create_vfx("hit_sparks", null, true, false)
+			if is_instance_valid(impact):
+				impact.global_position = impact_pos
+				if impact.has_method(&"play"):
+					impact.call(&"play")
+		if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree():
+			return
+		vfx_sys.play_electro_shock(target, 0.4, not full_screen)
+		if full_screen:
+			return
+		var sparks := vfx_sys.create_vfx("hit_sparks", null)
+		if is_instance_valid(sparks):
+			target.add_child(sparks)
+			sparks.position.y = float(target.get(&"_height")) * 0.5
+			if sparks.has_method(&"play"):
+				sparks.call(&"play")

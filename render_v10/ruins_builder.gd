@@ -29,6 +29,7 @@ func _ready() -> void:
 		_prepare_asset(asset)
 	_build_altar_shrine()
 	_build_groundcover(layout)
+	_batch_static_scenery(layout)
 
 func model_bounds(node: Node3D, transform: Transform3D = Transform3D.IDENTITY) -> AABB:
 	var result := AABB()
@@ -177,10 +178,59 @@ func _build_groundcover(layout: Node3D) -> void:
 	fern1_source.free()
 
 func _add_groundcover(batches: Dictionary, mesh: Mesh, transform: Transform3D, variant: int, tint: Color) -> void:
-	var key := "%d_%d_%d" % [floori(transform.origin.x/16),floori(transform.origin.z/16),variant]
+	var key := "%d_%d_%d" % [floori(transform.origin.x / 32.0), floori(transform.origin.z / 32.0), variant]
 	if not batches.has(key): batches[key] = {"mesh":mesh,"transforms":[],"tints":[],"grass":variant==0}
 	batches[key].transforms.append(transform)
 	batches[key].tints.append(tint)
+
+
+func _batch_static_scenery(layout: Node3D) -> void:
+	var tree_batches: Dictionary = {} # "mesh_rid:mat_rid" -> {mesh, material, transforms}
+	for asset in layout.get_children():
+		if not (asset is Node3D) or not (asset as Node3D).visible:
+			continue
+		var kind: String = str(asset.get_meta("kind", ""))
+		if kind in ["tree0", "tree1"]:
+			for ch in asset.get_children():
+				if ch is MeshInstance3D:
+					var mi := ch as MeshInstance3D
+					if mi.mesh == null:
+						continue
+					var mat: Material = mi.material_override if mi.material_override != null else mi.get_active_material(0)
+					var mat_id := mat.get_rid().get_id() if mat != null else 0
+					var key := "%d:%d" % [mi.mesh.get_rid().get_id(), mat_id]
+					if not tree_batches.has(key):
+						tree_batches[key] = {"mesh": mi.mesh, "material": mat, "transforms": []}
+					tree_batches[key]["transforms"].append((asset as Node3D).transform * mi.transform)
+					mi.queue_free()
+		elif kind in ["rock", "shrub", "pot", "fallen"]:
+			_disable_shadows_recursive(asset)
+
+	var idx := 0
+	for batch in tree_batches.values():
+		var xforms: Array = batch["transforms"]
+		if xforms.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = batch["mesh"]
+		mm.instance_count = xforms.size()
+		for i in xforms.size():
+			mm.set_instance_transform(i, xforms[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "TreeBatch_%d" % idx
+		mmi.multimesh = mm
+		mmi.material_override = batch["material"]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		layout.add_child(mmi)
+		idx += 1
+
+
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for ch in node.get_children():
+		_disable_shadows_recursive(ch)
 
 func _init_materials() -> void:
 	meadow_material = ShaderMaterial.new()

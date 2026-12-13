@@ -413,13 +413,17 @@ class BuffBarComponent extends BaseBarComponent:
 		var svc := _get_buff_service()
 		if svc == null:
 			return
+		const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+		var started := Pressure.expiry_begin()
 		var snap := svc.get_group_snapshot(target, group_key)
 		if snap.is_empty():
+			Pressure.expiry_end(&"buff_updated_hud_listener", started)
 			return
 		if _service_slots.has(group_key) and is_instance_valid(_service_slots[group_key]):
 			(_service_slots[group_key] as BaseSlot).update_buff_snapshot(snap)
 		else:
 			_add_service_buff_slot(target, snap)
+		Pressure.expiry_end(&"buff_updated_hud_listener", started)
 
 
 	func _on_service_buff_removed(target: Object, _buff_id: StringName, group_key: StringName) -> void:

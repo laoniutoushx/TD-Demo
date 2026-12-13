@@ -34,6 +34,8 @@ var _toggle_btn: Button
 
 func _enter_tree() -> void:
 	combat_context = BattleContext.new(SOS.main.level_controller.session_id)
+	if SOS.main.level_controller._cur_scene == self:
+		load("res://System/damage_system/damage_resolver.gd").set_active_battle(combat_context)
 
 
 func _physics_process(delta: float) -> void:
@@ -45,6 +47,7 @@ func _physics_process(delta: float) -> void:
 func _exit_tree() -> void:
 	if combat_context != null:
 		combat_context.clear()
+		load("res://System/damage_system/damage_resolver.gd").clear_active_battle(combat_context)
 
 
 func _ready() -> void:

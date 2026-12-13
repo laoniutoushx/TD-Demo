@@ -70,7 +70,13 @@ enum ARMOR_TYPE_ENUM  {
 }
 @export_flags("INVINCIBLE", "NORMAL", "HERO", "ENEMY", "FRIEND") var armor_type = 0
 # 魔法抗性
-@export var magic_resistance: float
+const RESISTANCE := 1
+const HIT_CAP := 2
+var damage_condition_mask := 0
+@export var magic_resistance: float:
+	set(value):
+		magic_resistance = value
+		damage_condition_mask = damage_condition_mask | RESISTANCE if value != 0.0 else damage_condition_mask & ~RESISTANCE
 
 
 # unit status
@@ -173,7 +179,11 @@ func _bind_scene_contracts() -> void:
 	pass
 
 
-var base_move_speed : float = 0.0
+var base_move_speed : float = 0.0:
+	set(value):
+		base_move_speed = value
+		if effects_changed.is_valid():
+			effects_changed.call(self)
 var base_attack_value : float = 0.0
 var base_attack_value_min : float = 0.0
 var base_attack_value_max : float = 0.0
@@ -216,6 +226,8 @@ var base_cast_range_scale : float = 1.0
 var move_speed : float :
 	set(value):
 		move_speed = value
+		if effects_changed.is_valid():
+			effects_changed.call(self)
 		if _anim_controller != null:
 			_anim_controller.refresh_locomotion()
 
@@ -276,9 +288,22 @@ var cast_range_scale: float = 1.0
 		projectile_speed = value / 10	# 取值缩小 100 倍
 
 
-@export var health_recove_rate_factor: float = 0.0		# 生命值恢复速率
-@export var health_regen_pct: float = 0.0
-@export var mana_recove_rate_factor: float = 0.0		# 魔法值恢复速率
+var effects_changed: Callable
+@export var health_recove_rate_factor: float = 0.0:
+	set(value):
+		health_recove_rate_factor = value
+		if effects_changed.is_valid():
+			effects_changed.call(self)
+@export var health_regen_pct: float = 0.0:
+	set(value):
+		health_regen_pct = value
+		if effects_changed.is_valid():
+			effects_changed.call(self)
+@export var mana_recove_rate_factor: float = 0.0:
+	set(value):
+		mana_recove_rate_factor = value
+		if effects_changed.is_valid():
+			effects_changed.call(self)
 
 
 
@@ -444,7 +469,10 @@ var crit_damage_reduction: float = 0.0
 var base_crit_damage_reduction: float = 0.0
 var percent_hp_damage_resist: float = 0.0
 var base_percent_hp_damage_resist: float = 0.0
-var max_hit_hp_ratio: float = 0.0
+var max_hit_hp_ratio: float = 0.0:
+	set(value):
+		max_hit_hp_ratio = value
+		damage_condition_mask = damage_condition_mask | HIT_CAP if value > 0.0 else damage_condition_mask & ~HIT_CAP
 var base_max_hit_hp_ratio: float = 0.0
 var base_health_recove_rate_factor: float = 0.0
 var base_health_regen_pct: float = 0.0
@@ -839,8 +867,8 @@ func update_control_block_mask(capability: StringName, allowed: bool) -> void:
 			_control_block_mask |= bit
 
 
-func _on_control_state_changed(capability: StringName, allowed: bool) -> void:
-	update_control_block_mask(capability, allowed)
+func _on_control_state_changed(_capability: StringName, _allowed: bool) -> void:
+	pass
 
 
 func is_alive() -> bool:
@@ -1062,9 +1090,9 @@ func play_damage_contact_audio() -> void:
 		CommonUtil.play_audio(self, "击中 拳头 打击 重击 01_爱给网_aigei_com", -5)
 
 
-func notify_damage_resolved(damage_ctx: DamageCtx, value: float) -> void:
+func notify_damage_resolved(damage_ctx: DamageCtx, value: float, batched := false) -> void:
 	var floating_text = SystemUtil.floating_text_system
-	var position: Vector3 = get("global_position") if "global_position" in self else Vector3.ZERO
+	var position := get_world_position()
 	if damage_ctx.immune_reason != &"":
 		if floating_text:
 			var now_ms := Time.get_ticks_msec()
@@ -1086,7 +1114,8 @@ func notify_damage_resolved(damage_ctx: DamageCtx, value: float) -> void:
 		return
 	if value <= 0.0:
 		return
-	SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
+	if not batched:
+		SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
 	if damage_ctx.damage_type == DamageCtx.DamageType.CRITICAL or damage_ctx.damage_type == DamageCtx.DamageType.SPELL_CRITICAL:
 		var now_ms := Time.get_ticks_msec()
 		if now_ms - _last_crit_trauma_ms >= 150:
@@ -1292,11 +1321,11 @@ func _tick_regen(delta: float) -> void:
 		return
 	if mana_recove_rate_factor > 0.0 and mana < max_mana:
 		mana = minf(max_mana, mana + mana_recove_rate_factor * delta)
-	if _can_regen_health() and health < max_health:
+	if health < max_health:
 		var regen_per_sec := health_recove_rate_factor
 		if health_regen_pct > 0.0 and max_health > 0.0:
 			regen_per_sec += max_health * health_regen_pct
-		if regen_per_sec > 0.0:
+		if regen_per_sec > 0.0 and _can_regen_health():
 			health = minf(max_health, health + regen_per_sec * delta)
 
 
@@ -1309,10 +1338,23 @@ func _physics_process(delta: float) -> void:
 
 
 ## 获取用于精确选框拾取的世界空间 AABB
+## Accept both scene nodes and combat targets with a detached presentation.
+static func world_position_of(node: Object) -> Vector3:
+	if node is BaseUnit:
+		return node.get_world_position()
+	return (node as Node3D).global_position
+
+
+func get_world_position() -> Vector3:
+	return (self as Variant).global_position if "global_position" in self else Vector3.ZERO
+
+
+func get_world_transform() -> Transform3D:
+	return (self as Variant).global_transform if "global_transform" in self else Transform3D.IDENTITY
+
+
 func get_selection_aabb() -> AABB:
 	if _selection_local_aabb.size.length_squared() < 0.001:
 		refresh_selection_bounds()
-	var xform: Transform3D = Transform3D.IDENTITY
-	if 'global_transform' in self:
-		xform = (self as Variant).global_transform
+	var xform := get_world_transform()
 	return CommonUtil.transform_aabb(xform, _selection_local_aabb)

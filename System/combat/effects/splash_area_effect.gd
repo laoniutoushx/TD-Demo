@@ -1,6 +1,8 @@
 class_name SplashAreaEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var radius: float = 0.0
 @export var exclude_primary_target: bool = false
 @export var max_targets: int = 0
@@ -26,7 +28,7 @@ class _SplashAreaRuntime extends EffectRuntime:
 		var primary_target := ctx.get_target()
 		var center: Vector3 = ctx.target_pos
 		if is_instance_valid(primary_target) and primary_target is Node3D and (primary_target as Node3D).is_inside_tree():
-			center = (primary_target as Node3D).global_position
+			center = WorldPose.position_of(primary_target)
 		elif ctx.source_snapshot.has("event_payload"):
 			var payload: Variant = ctx.source_snapshot["event_payload"]
 			if payload != null and "position" in payload:
@@ -72,7 +74,7 @@ class _SplashAreaRuntime extends EffectRuntime:
 				continue
 			if not _matches_tags(node):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			var dist_sq := Vector2(pos.x - center.x, pos.z - center.z).length_squared()
 			if dist_sq <= radius_sq:
 				result.append(node)

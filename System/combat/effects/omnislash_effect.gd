@@ -1,6 +1,8 @@
 class_name OmnislashEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
 const AFTERIMAGE_MAT_PATH := "res://Asserts/shared/shader/3d/omnislash_afterimage_mat.tres"
@@ -171,19 +173,19 @@ class _OmnislashZone extends RefCounted:
 		var t3d := target as Node3D
 		_spawn_afterimage(s3d)
 
-		var offset_dir := (s3d.global_position - t3d.global_position)
+		var offset_dir := (s3d.global_position - WorldPose.position_of(t3d))
 		offset_dir.y = 0.0
 		if offset_dir.length_squared() < 0.01:
 			offset_dir = Vector3(1.0, 0.0, 0.0)
 		else:
 			offset_dir = offset_dir.normalized()
-		var slash_pos := t3d.global_position + offset_dir * 1.35
+		var slash_pos := WorldPose.position_of(t3d) + offset_dir * 1.35
 		slash_pos.y = _home_pos.y
 		s3d.global_position = slash_pos
-		var look_tgt := Vector3(t3d.global_position.x, slash_pos.y, t3d.global_position.z)
+		var look_tgt := Vector3(WorldPose.position_of(t3d).x, slash_pos.y, WorldPose.position_of(t3d).z)
 		if look_tgt.distance_squared_to(slash_pos) > 0.001:
 			s3d.look_at(look_tgt, Vector3.UP)
-		_last_slash_pos = t3d.global_position
+		_last_slash_pos = WorldPose.position_of(t3d)
 
 		if source.has_method(&"play_attack_animation"):
 			var anim_name: StringName = source.get(&"anim_attack") if source.get(&"anim_attack") != null else &"attack"
@@ -329,7 +331,7 @@ class _OmnislashZone extends RefCounted:
 				continue
 			if src_group != null and node.get(&"player_group") == src_group:
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			var d_sq := Vector2(pos.x - origin.x, pos.z - origin.z).length_squared()
 			if d_sq > r_sq:
 				continue

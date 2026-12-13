@@ -6,6 +6,8 @@ signal pressure_vfx_recycled(node: Node3D, key: String)
 
 const m_hit_flash: Material = preload("res://Asserts/materials/hit_flash.tres")
 const MAX_POOL_CAPACITY: int = 16
+const MAX_STAGGERED_CUES_PER_FRAME := 12
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 
 enum VFX_TYPE {
 	BURNING,
@@ -19,6 +21,21 @@ var session_active: bool = true
 var _session_generation: int = 1
 var _vfx_generations: Dictionary = {}  # instance_id -> int
 var _pending_recycles: Array[Dictionary] = []
+var _staggered_cues: Dictionary[int, Callable] = {}
+class StrikeBatch:
+	var play: Callable
+	var targets := PackedInt64Array()
+	var ground := PackedVector3Array()
+	var sky := PackedVector3Array()
+	var impact := PackedVector3Array()
+
+var _strike_batches: Dictionary[int, StrikeBatch] = {}
+var _strike_read: StrikeBatch
+var _strike_write: StrikeBatch
+var _strike_offset := 0
+var _cue_read_index := 0
+var _cue_write_index := 0
+var _cue_enqueued_frames: Dictionary[int, int] = {}
 var _recycle_clock: float = 0.0
 var _leased_lights: Dictionary = {}  # light_id -> WeakRef
 var _active_vfx_counts: Dictionary = {}  # vfx_key -> int
@@ -37,6 +54,38 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_recycle_clock += delta
+	var end_index := mini(_cue_write_index, _cue_read_index + MAX_STAGGERED_CUES_PER_FRAME)
+	var generation := _session_generation
+	while _cue_read_index < end_index and generation == _session_generation:
+		var index := _cue_read_index
+		_cue_read_index += 1
+		if _strike_batches.has(index):
+			_strike_read = _strike_batches[index]
+			_strike_batches.erase(index)
+			_strike_offset = 0
+		if _cue_enqueued_frames.has(index):
+			var queued_frame: int = _cue_enqueued_frames[index]
+			_cue_enqueued_frames.erase(index)
+			Pressure.peak("staggered_cue_wait_frames", Engine.get_process_frames() - queued_frame)
+		if _strike_read != null:
+			var batch := _strike_read
+			var row := _strike_offset
+			_strike_offset += 1
+			if _strike_offset == batch.targets.size():
+				_strike_read = null
+				if _strike_write == batch:
+					_strike_write = null
+			batch.play.call(batch.targets[row], batch.ground[row], batch.sky[row], batch.impact[row])
+			Pressure.count("staggered_cues_started")
+		else:
+			var cue: Callable = _staggered_cues[index]
+			_staggered_cues.erase(index)
+			if cue.is_valid():
+				cue.call()
+				Pressure.count("staggered_cues_started")
+	if _cue_read_index == _cue_write_index:
+		_cue_read_index = 0
+		_cue_write_index = 0
 	_update_scorch_batch(delta)
 	if _pending_recycles.is_empty():
 		return
@@ -55,7 +104,39 @@ func _process(delta: float) -> void:
 			recycle_vfx(n_raw as Node3D)
 
 
-func play_electro_shock(target: Node3D, duration: float = 0.4) -> void:
+func enqueue_staggered_cue(cue: Callable) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	session_active = true
+	_strike_write = null
+	_staggered_cues[_cue_write_index] = cue
+	_record_cue_enqueue()
+
+
+func enqueue_staggered_strike(play: Callable, target_id: int, ground: Vector3, sky: Vector3, impact: Vector3) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	session_active = true
+	if _strike_write == null or _strike_write.play != play:
+		_strike_write = StrikeBatch.new()
+		_strike_write.play = play
+		_strike_batches[_cue_write_index] = _strike_write
+	_strike_write.targets.append(target_id)
+	_strike_write.ground.append(ground)
+	_strike_write.sky.append(sky)
+	_strike_write.impact.append(impact)
+	_record_cue_enqueue()
+
+
+func _record_cue_enqueue() -> void:
+	if Pressure.enabled:
+		_cue_enqueued_frames[_cue_write_index] = Engine.get_process_frames()
+		Pressure.count("staggered_cues_requested")
+		Pressure.peak("staggered_cue_backlog", _cue_write_index - _cue_read_index + 1)
+	_cue_write_index += 1
+
+
+func play_electro_shock(target: Node3D, duration: float = 0.4, use_admission_limit := true) -> void:
 	if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree():
 		return
 	if target.has_meta(&"_electro_shock_vfx"):
@@ -63,7 +144,7 @@ func play_electro_shock(target: Node3D, duration: float = 0.4) -> void:
 		if is_instance_valid(existing) and existing is Node3D and not existing.is_queued_for_deletion() and existing.get_parent() == target and existing.has_method(&"apply_to_unit"):
 			existing.call(&"apply_to_unit", target, duration)
 			return
-	if not admit_repeated_cue(&"electro_shock", 10):
+	if use_admission_limit and not admit_repeated_cue(&"electro_shock", 10):
 		return
 	var shock := create_vfx("electro_shock", VFX_TYPE.RUNNING)
 	if not is_instance_valid(shock):
@@ -395,11 +476,11 @@ func acquire_scene_vfx(scene: PackedScene, world_space := false) -> Node3D:
 	return _acquire_vfx(scene, key, world_space)
 
 
-func _acquire_vfx(scene: PackedScene, key: String, world_space: bool) -> Node3D:
+func _acquire_vfx(scene: PackedScene, key: String, world_space: bool, use_burst_limit := true) -> Node3D:
 	if world_space and (not is_inside_tree() or is_queued_for_deletion()):
 		return null
 	session_active = true
-	if _is_burst_capped(key):
+	if use_burst_limit and _is_burst_capped(key):
 		return null
 	var pool_list: Array = _pool.get(key, [])
 	while not pool_list.is_empty():
@@ -436,7 +517,7 @@ func _acquire_vfx(scene: PackedScene, key: String, world_space: bool) -> Node3D:
 	return inst
 
 
-func create_vfx(vfx_name: String, vfx_type: Variant, world_space := false) -> Node3D:
+func create_vfx(vfx_name: String, vfx_type: Variant, world_space := false, use_burst_limit := true) -> Node3D:
 	var path := ""
 	if vfx_type == null or (vfx_type is String and vfx_type.is_empty()):
 		path = "vfx_%s" % vfx_name
@@ -453,7 +534,7 @@ func create_vfx(vfx_name: String, vfx_type: Variant, world_space := false) -> No
 		scene = vfx_res_map.get(path.to_lower())
 	if scene == null and vfx_type != null:
 		scene = vfx_res_map.get("vfx_%s" % vfx_name)
-	return _acquire_vfx(scene, path, world_space) if scene != null else null
+	return _acquire_vfx(scene, path, world_space, use_burst_limit) if scene != null else null
 
 
 func _bump_vfx_generation(vfx_node: Node3D) -> int:
@@ -556,6 +637,14 @@ func _prepare_vfx_for_reuse(inst: Node3D) -> void:
 
 func reset_session() -> void:
 	session_active = false
+	_staggered_cues.clear()
+	_strike_batches.clear()
+	_strike_read = null
+	_strike_write = null
+	_strike_offset = 0
+	_cue_enqueued_frames.clear()
+	_cue_read_index = 0
+	_cue_write_index = 0
 	_session_generation += 1
 	_vfx_generations.clear()
 	_pending_recycles.clear()

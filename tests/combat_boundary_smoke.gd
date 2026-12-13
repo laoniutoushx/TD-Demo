@@ -2,6 +2,13 @@ extends SceneTree
 
 const HIT_SOUND := "击中 拳头 打击 重击 01_爱给网_aigei_com"
 
+class PhysicsLaunchProbe extends Node:
+	var launch: Callable
+
+	func _physics_process(_delta: float) -> void:
+		set_physics_process(false)
+		launch.call()
+
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -33,8 +40,60 @@ func _run() -> void:
 	main.skill_system.spatial_index.update_unit(&"enemy", first)
 	main.skill_system.spatial_index.update_unit(&"enemy", second)
 	await physics_frame
+	if "--native-flight-step" in OS.get_cmdline_user_args():
+		assert(main.barrage_system.native_flight_step_enabled())
+		var kernel: RefCounted = main.barrage_system._native_flight
+		var empty: Array = kernel.call(&"step", PackedVector3Array(), PackedVector3Array(), PackedFloat64Array(), PackedFloat64Array(), PackedFloat64Array(), 0.1)
+		assert(empty.size() == 3 and empty[0].is_empty())
+		var endpoints := PackedVector3Array([Vector3.ZERO, Vector3.RIGHT * 4.0, Vector3.FORWARD])
+		var starts := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+		var rows: Array = kernel.call(&"step", starts, endpoints, PackedFloat64Array([0.0, 0.0, 0.5]), PackedFloat64Array([1.0, 8.0, 2.0]), PackedFloat64Array([4.0, 2.0, 0.0]), 0.25)
+		assert(rows[0][1].is_equal_approx(Vector3(2.0, 0.5, 0.0)))
+		assert(rows[1][1] == 0.5 and rows[2] == PackedByteArray([1, 0, 1]))
+	if "--managed-skill-projectiles" in OS.get_cmdline_user_args():
+		var projectile_script := load("res://System/skill_system/domain/SkillProjectile.gd")
+		var ordered_hits: Array[int] = []
+		for index in 3:
+			var skill_projectile = projectile_script.acquire_or_new()
+			level.turret_manager.add_child(skill_projectile)
+			skill_projectile.configure(tower, first, null, 10000.0)
+			assert(skill_projectile._managed_ticket != 0 and not skill_projectile.is_physics_processing())
+			skill_projectile.hit.connect(func(_victim: Object) -> void: ordered_hits.append(index))
+		for tick in 3:
+			await physics_frame
+		assert(ordered_hits == [0, 1, 2])
+		var launch_ticks: Array[int] = []
+		var probe := PhysicsLaunchProbe.new()
+		probe.launch = func() -> void:
+			for managed in [false, true]:
+				main.barrage_system.managed_skill_projectiles_enabled = managed
+				var skill_projectile = projectile_script.acquire_or_new()
+				level.turret_manager.add_child(skill_projectile)
+				skill_projectile.configure(tower, first, null, 10000.0)
+				skill_projectile.hit.connect(func(_victim: Object) -> void: launch_ticks.append(Engine.get_physics_frames()))
+		root.add_child(probe)
+		root.move_child(probe, main.get_index())
+		for tick in 4:
+			await physics_frame
+		assert(launch_ticks.size() == 2 and launch_ticks[0] == launch_ticks[1],
+			"Managed and legacy projectiles must first hit on the same physics tick: %s" % [launch_ticks])
+		probe.queue_free()
 	var mark: Marker3D = util.get_fire_pos(tower)[0]
 	var damage = main.damage_system
+	if main.barrage_system.missile_multimesh_enabled:
+		var saved_speed: float = tower.projectile_speed
+		tower.projectile_speed = 0.1
+		assert(main.barrage_system.launch_flight(tower, tower.global_position, second, mark, Callable()))
+		var visual: Node3D = main.barrage_system._flights.back().visual
+		var body: MeshInstance3D = visual.get_node("SM_Bullet_07_Bullets_M_0")
+		var trail: GPUParticles3D = visual.get_node("RibbonTrail")
+		assert(not body.visible and trail.emitting)
+		await process_frame
+		await process_frame
+		var batches: Array = main.barrage_system._missile_batches.values()
+		assert(batches.size() == 1 and batches[0].node.multimesh.visible_instance_count == 1)
+		main.barrage_system.reset_session()
+		tower.projectile_speed = saved_speed
 	var resolver := load("res://System/damage_system/damage_resolver.gd")
 	var roles: Dictionary = {}
 	resolver.damage_trace = func(hit: Dictionary) -> void:
@@ -55,6 +114,35 @@ func _run() -> void:
 	assert(completed[0] == 2 and roles.get("bounce") == ["primary", "bounce"],
 		"completion waits for both the primary and the bounce: %s" % [roles])
 	resolver.damage_trace = Callable()
+	tower.bounce_times = 0
+	var arrival_order: Array[int] = []
+	var arrival_ticks: Array[int] = []
+	for index in 3:
+		assert(damage._launch_attack(tower, second, mark, "ordered_%d" % index, &"primary",
+			func() -> void:
+				arrival_order.append(index)
+				arrival_ticks.append(Engine.get_physics_frames())
+		))
+	for tick in 20:
+		await physics_frame
+		if arrival_order.size() == 3:
+			break
+	assert(arrival_order == [0, 1, 2], "Same-step hit order changed: %s" % [arrival_order])
+	assert(arrival_ticks[0] == arrival_ticks[2], "Expected all three hits in one physics tick: %s" % [arrival_ticks])
+
+	var start_round: int = tower.runtime.attack_counter
+	var inside: Vector3 = Vector3.RIGHT * (tower.attack_range - 0.01)
+	assert(damage.attack_delay(tower) > 0.0)
+	for offset in [0.1, 1.51]:
+		second.global_position = tower.global_position + inside
+		assert(tower.can_fire_at(second))
+		damage.action(tower, second)
+		second.global_position = tower.global_position + Vector3.RIGHT * (tower.attack_range + offset)
+		assert(not tower.can_fire_at(second))
+		for tick in 24:
+			await physics_frame
+		assert(tower.runtime.attack_counter == start_round + 1)
+	second.position = Vector3(7.0, 0.0, 0.0)
 
 	assert(damage._launch_attack(tower, first, mark, "leave", &"primary", on_complete))
 	level.remove_child(first)
@@ -94,6 +182,71 @@ func _run() -> void:
 	assert(main.vfx_system.create_vfx("hit_sparks", null) == world_sparks)
 	assert(world_sparks.get_parent() == null)
 	main.vfx_system.recycle_vfx(world_sparks)
+
+	var lightning_targets: Array = []
+	for index in 25:
+		var unit = main.unit_system.create_unit(definition, 1)
+		level.add_child(unit)
+		unit.set_physics_process(false)
+		unit._sim_active = false
+		unit.max_health = 10000.0
+		unit.health = unit.max_health
+		unit.global_position = Vector3(8.0 + index, 0.0, 0.0)
+		main.skill_system.spatial_index.update_unit(&"enemy", unit)
+		lightning_targets.append(unit)
+	var bolt_frames: Dictionary = {}
+	var bolt_nodes: Array[Node3D] = []
+	var record_bolt := func(node: Node3D, key: String, _pool_hit: bool) -> void:
+		if key == "vfx_sky_lightning_running":
+			bolt_nodes.append(node)
+			var frame := Engine.get_process_frames()
+			bolt_frames[frame] = int(bolt_frames.get(frame, 0)) + 1
+	main.vfx_system.pressure_vfx_acquired.connect(record_bolt)
+	var lightning_script := load("res://System/combat/effects/sky_lightning_strike_effect.gd")
+	var lightning = lightning_script.new()
+	lightning.strike_mode = lightning_script.StrikeMode.ALL_ENEMIES
+	lightning.audio_impact = ""
+	var lightning_context = load("res://System/combat/execution_context.gd").create_for_cast(ctx.session_id, 0, tower)
+	var lightning_runtime = lightning.create_runtime(lightning_context)
+	lightning_runtime.start(lightning_context)
+	lightning_runtime = null
+	assert(bolt_frames.is_empty() and lightning_targets[0].health < lightning_targets[0].max_health)
+	# The captured impact position must still play if the target leaves before its cue.
+	lightning_targets.pop_back().free()
+	for frame in 4:
+		await process_frame
+	main.vfx_system.pressure_vfx_acquired.disconnect(record_bolt)
+	assert(bolt_frames.values() == [12, 12, 2], "Expected all 26 bolts across three frames: %s" % [bolt_frames])
+	var bolt_meshes: Dictionary = {}
+	var bolt_materials: Dictionary = {}
+	for bolt in bolt_nodes:
+		var ribbon: MeshInstance3D = bolt.get_node("BoltMesh")
+		bolt_meshes[ribbon.mesh] = true
+		bolt_materials[ribbon.material_override] = true
+	assert(bolt_meshes.size() == 6 and bolt_materials.size() == 1)
+	for mesh: ArrayMesh in bolt_meshes:
+		var geometry := mesh.surface_get_arrays(0)
+		# Two planes, each with 24 main segments plus four seven-segment branches.
+		assert(geometry[Mesh.ARRAY_VERTEX].size() == 416)
+		var indices: PackedInt32Array = geometry[Mesh.ARRAY_INDEX]
+		assert(indices.size() == 624 and indices[623] == 415)
+	for unit in lightning_targets:
+		unit.free()
+
+	if DisplayServer.get_name() != "headless":
+		var nova = main.vfx_system.create_vfx("frost_nova", 1, true)
+		assert(is_instance_valid(nova))
+		var ring: MultiMesh = nova._ring_mm.multimesh
+		var initial_shards: Array[Transform3D] = []
+		for index in ring.instance_count:
+			initial_shards.append(ring.get_instance_transform(index))
+		nova._position_ring_spikes(3.0, 1.0)
+		assert(ring.instance_count == 30)
+		for index in ring.instance_count:
+			var actual := ring.get_instance_transform(index)
+			assert(actual.basis.is_equal_approx(initial_shards[index].basis))
+			assert(actual.origin.is_equal_approx(initial_shards[index].origin * 3.0))
+		main.vfx_system.recycle_vfx(nova)
 
 	var buff_service = main.buff_system.buff_service
 	var refresh = load("res://System/combat/buff_definition.gd").new()

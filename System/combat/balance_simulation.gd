@@ -222,7 +222,7 @@ func _cast_available_skills(unit: BaseUnit) -> void:
 			var eff_dist: float = skill.get_effective_release_distance() if skill.has_method(&"get_effective_release_distance") else skill.release_distance
 			for enemy in skill_system.query_combat_units(&"enemy", unit.global_position, eff_dist):
 				if enemy.is_alive():
-					skill.skill_context.target_position = enemy.global_position
+					skill.skill_context.target_position = BaseUnit.world_position_of(enemy)
 					skill.change_state(Skill.SKILL_STATE.Release)
 					break
 		else:

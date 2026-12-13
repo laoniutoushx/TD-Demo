@@ -1,12 +1,12 @@
 shader_type spatial;
 render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
 
-uniform vec4 core_color : source_color = vec4(4.2, 5.8, 9.2, 1.0);
-uniform vec4 glow_color : source_color = vec4(0.24, 0.82, 3.4, 1.0);
+instance uniform vec4 core_color : source_color = vec4(4.2, 5.8, 9.2, 1.0);
+instance uniform vec4 glow_color : source_color = vec4(0.24, 0.82, 3.4, 1.0);
 uniform vec4 leader_color : source_color = vec4(1.4, 2.4, 4.5, 1.0);
-uniform float head_progress : hint_range(0.0, 1.05) = 1.0;
-uniform float channel_thickness : hint_range(0.15, 2.0) = 1.0;
-uniform float intensity : hint_range(0.0, 4.0) = 1.0;
+instance uniform float head_progress : hint_range(0.0, 1.05) = 1.0;
+instance uniform float channel_thickness : hint_range(0.15, 2.0) = 1.0;
+instance uniform float intensity : hint_range(0.0, 4.0) = 0.0;
 
 void fragment() {
 	// UV.y = 0 at sky top, 1 at ground impact. Clip anything below advancing stepped-leader head!

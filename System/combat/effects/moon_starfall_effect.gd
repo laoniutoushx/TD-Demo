@@ -1,6 +1,8 @@
 class_name MoonStarfallEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var duration: float = 20.0
@@ -83,7 +85,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 			var ref: WeakRef = st["target_ref"]
 			var tgt: BaseUnit = ref.get_ref() as BaseUnit if ref != null else null
 			if is_instance_valid(tgt) and tgt.is_alive():
-				st["last_pos"] = tgt.global_position
+				st["last_pos"] = WorldPose.position_of(tgt)
 
 			var svfx: Node3D = st["vfx"] as Node3D
 			if is_instance_valid(svfx) and svfx.has_method(&"set_strike_time"):
@@ -119,7 +121,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 			var enemy := node as BaseUnit
 			if not enemy.is_alive() or enemy.player_group == _source.player_group:
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			if Vector2(pos.x - center.x, pos.z - center.z).length_squared() <= r_sq:
 				candidates.append(enemy)
 		if candidates.is_empty():
@@ -140,7 +142,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 					_rng.randf_range(-2.6, 1.4)
 				)
 				if svfx.has_method(&"configure"):
-					svfx.call(&"configure", chosen, chosen.global_position, sky_off)
+					svfx.call(&"configure", chosen, WorldPose.position_of(chosen), sky_off)
 				if svfx.has_method(&"reset_effect"):
 					svfx.call(&"reset_effect")
 
@@ -149,7 +151,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 			"vfx": svfx,
 			"elapsed": 0.0,
 			"hit_done": false,
-			"last_pos": chosen.global_position,
+			"last_pos": WorldPose.position_of(chosen),
 		})
 
 	func _deal_single_target_hit(target: BaseUnit, impact_pos: Vector3) -> void:

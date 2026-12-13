@@ -1,6 +1,8 @@
 class_name FanCleaveEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var radius: float = 8.5
 @export_range(10.0, 360.0, 1.0) var cone_angle_deg: float = 100.0
 @export_enum("ATTACKER", "TARGET") var anchor_mode: int = 0
@@ -34,7 +36,7 @@ class _FanCleaveRuntime extends EffectRuntime:
 		if not is_instance_valid(source) or not (source is Node3D) or not is_instance_valid(primary) or not (primary is Node3D):
 			return
 		var src_pos: Vector3 = (source as Node3D).global_position
-		var pri_pos: Vector3 = (primary as Node3D).global_position
+		var pri_pos: Vector3 = WorldPose.position_of(primary)
 		var fwd_2d := Vector2(pri_pos.x - src_pos.x, pri_pos.z - src_pos.z)
 		if fwd_2d.length_squared() < 0.0001:
 			fwd_2d = Vector2(0.0, -1.0)
@@ -86,7 +88,7 @@ class _FanCleaveRuntime extends EffectRuntime:
 				continue
 			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			var rel := Vector2(pos.x - origin.x, pos.z - origin.z)
 			var d_sq := rel.length_squared()
 			if d_sq > r_sq:

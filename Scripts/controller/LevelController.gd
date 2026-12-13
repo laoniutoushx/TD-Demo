@@ -14,7 +14,11 @@ var level_tres_arr: Array[LevelResource] = []
 var level_tres_map: Dictionary = {}
 var level_map: Dictionary = {}
 var _pre_scene: Node
-var _cur_scene: Node
+var _cur_scene: Node:
+	set(value):
+		if value != _cur_scene:
+			load("res://System/damage_system/damage_resolver.gd").set_active_battle(null)
+		_cur_scene = value
 var _settings: Control
 var game_ui = preload("res://Scripts/controller/GameUiCoordinator.gd").new()
 var _transitioning := false

@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "td_native_flight_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+windows.x86_64 = "res://.godot/native-flight/flight_step.dll"

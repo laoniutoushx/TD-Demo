@@ -1,4 +1,5 @@
 extends Node3D
+const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 
 signal hit(target)
 
@@ -9,6 +10,8 @@ var max_lifetime := 15.0
 var _elapsed := 0.0
 var _visual: Node3D
 var _session_id := 0
+var _managed_ticket := 0
+var _flying := false
 
 static var _free_pool: Array = []
 const MAX_POOL_SIZE := 48
@@ -31,6 +34,10 @@ static func acquire_or_new() -> Node3D:
 
 
 func _release_to_pool() -> void:
+	if not _flying:
+		return
+	_flying = false
+	_unregister_managed_step()
 	_cleanup_visual()
 	for conn in hit.get_connections():
 		hit.disconnect(conn["callable"])
@@ -48,18 +55,22 @@ func _release_to_pool() -> void:
 
 
 func configure(origin, destination, visual: Node3D, velocity: float) -> void:
+	_unregister_managed_step()
 	source = origin
 	target = destination
 	speed = velocity
 	_visual = visual
 	_elapsed = 0.0
 	visible = true
-	set_physics_process(true)
+	_flying = true
 	_session_id = SOS.main.level_controller.session_id if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) else 0
 	if is_instance_valid(visual):
 		add_child(visual)
 	if is_instance_valid(source):
 		global_position = source.global_position + Vector3.UP * source._height * 0.5
+	if is_instance_valid(SystemUtil.barrage_system):
+		_managed_ticket = SystemUtil.barrage_system.register_skill_projectile(self)
+	set_physics_process(_managed_ticket == 0)
 
 
 func _session_valid() -> bool:
@@ -78,11 +89,34 @@ func _cleanup_visual() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var started := Pressure.begin()
+	step_flight(delta)
+	Pressure.end("skill_projectile_advance", started)
+
+
+func _exit_tree() -> void:
+	_unregister_managed_step()
+
+
+func _unregister_managed_step() -> void:
+	if _managed_ticket != 0 and is_instance_valid(SystemUtil.barrage_system):
+		SystemUtil.barrage_system.unregister_skill_projectile(self, _managed_ticket)
+	_managed_ticket = 0
+
+
+func cancel_flight() -> void:
+	_release_to_pool()
+
+
+func step_flight(delta: float) -> void:
+	if not _flying:
+		return
+	Pressure.count("skill_projectile_steps")
 	_elapsed += delta
 	if not _session_valid() or not is_instance_valid(source) or not is_instance_valid(target) or not target.is_alive() or speed <= 0.0 or _elapsed >= max_lifetime:
 		_release_to_pool()
 		return
-	var destination = target.global_position + Vector3.UP * target._height * 0.5
+	var destination = (target.get_world_position() if target is BaseUnit else target.global_position) + Vector3.UP * target._height * 0.5
 	var distance = global_position.distance_to(destination)
 	if distance <= maxf(1.0, speed * delta):
 		hit.emit(target)

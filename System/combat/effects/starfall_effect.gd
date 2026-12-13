@@ -1,6 +1,8 @@
 class_name StarfallEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var impact_start_time: float = 1.90
@@ -43,7 +45,7 @@ class _StarfallRuntime extends EffectRuntime:
 			return
 		var t_unit := ctx.get_target() as BaseUnit
 		if is_instance_valid(t_unit):
-			_center = t_unit.global_position
+			_center = WorldPose.position_of(t_unit)
 		elif ctx.target_pos != Vector3.ZERO:
 			_center = ctx.target_pos
 		else:
@@ -58,7 +60,7 @@ class _StarfallRuntime extends EffectRuntime:
 			if is_instance_valid(node) and node is BaseUnit:
 				var e := node as BaseUnit
 				if e.is_alive() and e.player_group != _source.player_group:
-					var pos: Vector3 = e.global_position
+					var pos: Vector3 = WorldPose.position_of(e)
 					if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
 						enemy_offsets.append(pos - _center)
 
@@ -112,7 +114,7 @@ class _StarfallRuntime extends EffectRuntime:
 			var enemy := node as BaseUnit
 			if not enemy.is_alive() or enemy.player_group == _source.player_group:
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			var d2 := Vector2(pos.x - _center.x, pos.z - _center.z).length_squared()
 			if d2 <= r_sq:
 				in_zone.append(enemy)

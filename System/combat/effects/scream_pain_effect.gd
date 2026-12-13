@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const PROJECTILE = preload("res://System/skill_system/domain/SkillProjectile.gd")
 
 
@@ -85,4 +87,4 @@ class _ScreamPainRuntime extends EffectRuntime:
 				var impact: Node3D = vfx_sys.call(&"create_vfx", "scream_ball", VFXSystem.VFX_TYPE.DESTORY)
 				if is_instance_valid(impact) and is_instance_valid(target.get_parent()):
 					target.get_parent().add_child(impact)
-					impact.global_position = target.global_position + Vector3.UP * maxf(0.6, target._height * 0.5)
+					impact.global_position = WorldPose.position_of(target) + Vector3.UP * maxf(0.6, target._height * 0.5)

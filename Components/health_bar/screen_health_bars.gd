@@ -41,6 +41,9 @@ const E_TILE_CENTER := Vector2(47.0 / TEX_SCALE, 40.0 / TEX_SCALE)
 
 var _font: Font = preload("res://UI/theme/fonts/display.tres")
 var states: Dictionary = {}
+var _active_ids: Dictionary = {}
+var _dirty_ids: Dictionary = {}
+var _coalesce_hud := "--legacy-unit-hud" not in OS.get_cmdline_user_args()
 ## Backward-compatible alias for tests inspecting registered unit IDs.
 var units: Dictionary:
 	get:
@@ -139,6 +142,7 @@ func _ready() -> void:
 	SignalBus.player_selection_invalidated.connect(_on_selection.bind(Vector3.ZERO, PlayerController.PLAYER_STATUS.DEFAULT))
 	SignalBus.unit_level_up.connect(_on_signalbus_unit_level_up)
 	SignalBus.unit_take_damage.connect(_on_unit_take_damage)
+	SignalBus.damage_batch.connect(_on_damage_batch)
 	get_tree().node_added.connect(_on_tree_node_added)
 	call_deferred("_initialize_bindings")
 
@@ -171,14 +175,14 @@ func _on_tree_node_added(node: Node) -> void:
 
 
 func register_unit(unit: BaseUnit) -> void:
-	if not is_instance_valid(unit):
+	if not is_instance_valid(unit) or (_coalesce_hud and not unit.is_alive()):
 		return
 	_bind_player_controller()
 	var id := unit.get_instance_id()
 	if states.has(id):
 		var existing: UnitHudState = states[id]
 		existing.sync_snapshot(unit)
-		existing.reconcile(_ally_group, selected_ids.size())
+		_reconcile_state(existing, selected_ids.size())
 		queue_redraw()
 		return
 
@@ -189,7 +193,7 @@ func register_unit(unit: BaseUnit) -> void:
 	state.is_selected = selected_ids.has(id) or (PlayerController.PlayerSelect != null and PlayerController.PlayerSelect.contains_unit(unit))
 	state.is_hovered = (id == _hovered_id)
 	state.sync_snapshot(unit)
-	state.reconcile(_ally_group, selected_ids.size())
+	_reconcile_state(state, selected_ids.size())
 	state.trail_ratio = state.hp_ratio
 	state.mp_smooth = state.mp_ratio
 	states[id] = state
@@ -229,12 +233,25 @@ func _collect_and_hide_legacy_bars(unit: BaseUnit) -> Array:
 	return refs
 
 
+func _reconcile_state(state: UnitHudState, selection_count: int) -> void:
+	state.reconcile(_ally_group, selection_count)
+	if not _coalesce_hud:
+		return
+	if state.visible_in_hud or state.trail_ratio != state.hp_ratio or state.mp_smooth != state.mp_ratio:
+		_active_ids[state.id] = true
+	else:
+		_active_ids.erase(state.id)
+
+
 func _on_unit_hud_state_changed(unit: BaseUnit, id: int) -> void:
 	if not states.has(id) or not is_instance_valid(unit):
 		return
+	if _coalesce_hud:
+		_dirty_ids[id] = true
+		return
 	var state: UnitHudState = states[id]
 	state.sync_snapshot(unit)
-	state.reconcile(_ally_group, selected_ids.size())
+	_reconcile_state(state, selected_ids.size())
 	if state.visible_in_hud:
 		queue_redraw()
 
@@ -244,7 +261,7 @@ func _on_unit_level_changed(_unit: BaseUnit, new_level: int, id: int) -> void:
 		return
 	var state: UnitHudState = states[id]
 	state.level = new_level
-	state.reconcile(_ally_group, selected_ids.size())
+	_reconcile_state(state, selected_ids.size())
 	queue_redraw()
 
 
@@ -253,7 +270,7 @@ func _on_signalbus_unit_level_up(id: int, _unit: BaseUnit, new_level: int) -> vo
 		return
 	var state: UnitHudState = states[id]
 	state.level = new_level
-	state.reconcile(_ally_group, selected_ids.size())
+	_reconcile_state(state, selected_ids.size())
 	queue_redraw()
 
 
@@ -265,7 +282,16 @@ func _on_unit_removed(_arg = null, _arg2 = null, id: int = -1) -> void:
 	var resolved_id: int = id if id >= 0 else (_arg2 if _arg2 is int else -1)
 	if resolved_id >= 0 and states.has(resolved_id):
 		states.erase(resolved_id)
+		_active_ids.erase(resolved_id)
+		_dirty_ids.erase(resolved_id)
 		queue_redraw()
+
+
+func _on_damage_batch(targets: Array[BaseUnit], amounts: PackedFloat64Array) -> void:
+	for i in targets.size():
+		var unit := targets[i]
+		if is_instance_valid(unit):
+			_on_unit_take_damage(unit.get_instance_id(), unit, amounts[i])
 
 
 func _on_unit_take_damage(target_id: int, target: BaseUnit, damage: float) -> void:
@@ -277,8 +303,11 @@ func _on_unit_take_damage(target_id: int, target: BaseUnit, damage: float) -> vo
 		return
 	var state: UnitHudState = states[target_id]
 	state.has_taken_damage = true
+	if _coalesce_hud:
+		_dirty_ids[target_id] = true
+		return
 	state.sync_snapshot(target)
-	state.reconcile(_ally_group, selected_ids.size())
+	_reconcile_state(state, selected_ids.size())
 	queue_redraw()
 
 
@@ -293,7 +322,7 @@ func _on_selection(selected: Dictionary, _point: Vector3, _player: int) -> void:
 	for id in states:
 		var state: UnitHudState = states[id]
 		state.is_selected = selected_ids.has(id)
-		state.reconcile(_ally_group, sel_count)
+		_reconcile_state(state, sel_count)
 	queue_redraw()
 
 
@@ -307,30 +336,56 @@ func _on_hovered_target_changed(target: Node) -> void:
 	if prev_id >= 0 and states.has(prev_id):
 		var prev_state: UnitHudState = states[prev_id]
 		prev_state.is_hovered = false
-		prev_state.reconcile(_ally_group, sel_count)
+		_reconcile_state(prev_state, sel_count)
 	if _hovered_id >= 0 and states.has(_hovered_id):
 		var next_state: UnitHudState = states[_hovered_id]
 		next_state.is_hovered = true
-		next_state.reconcile(_ally_group, sel_count)
+		_reconcile_state(next_state, sel_count)
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.process_begin()
+	_process_profiled(delta)
+	metrics.process_end("healthbars", started)
+
+
+func _process_profiled(delta: float) -> void:
 	if not is_instance_valid(_bound_pc):
 		_bind_player_controller()
+	if _coalesce_hud:
+		_flush_dirty_hud()
 	var has_visible := false
-	for id in states.keys():
+	var ids := _active_ids.keys() if _coalesce_hud else states.keys()
+	for id in ids:
 		var state: UnitHudState = states[id]
 		var unit: BaseUnit = state.unit_ref.get_ref()
 		if not is_instance_valid(unit) or not unit.is_alive() or not unit.is_inside_tree():
-			states.erase(id)
+			_on_unit_removed(null, id)
 			continue
 		if state.visible_in_hud:
 			has_visible = true
 		state.trail_ratio = move_toward(state.trail_ratio, state.hp_ratio, delta * 0.7)
 		state.mp_smooth = move_toward(state.mp_smooth, state.mp_ratio, delta * 1.4)
+		if _coalesce_hud and not state.visible_in_hud and state.trail_ratio == state.hp_ratio and state.mp_smooth == state.mp_ratio:
+			_active_ids.erase(id)
 	if has_visible:
 		queue_redraw()
+
+
+func _flush_dirty_hud() -> void:
+	for id in _dirty_ids:
+		var state: UnitHudState = states.get(id)
+		if state == null:
+			continue
+		var unit: BaseUnit = state.unit_ref.get_ref()
+		if is_instance_valid(unit):
+			state.sync_snapshot(unit)
+			_reconcile_state(state, selected_ids.size())
+	if not _dirty_ids.is_empty():
+		queue_redraw()
+	_dirty_ids.clear()
 
 
 func _draw() -> void:
@@ -479,9 +534,12 @@ func _draw() -> void:
 
 
 func _resolve_anchor_point(unit: BaseUnit) -> Vector3:
-	if is_instance_valid(unit._cached_health_anchor):
+	if is_instance_valid(unit._cached_health_anchor) and unit._cached_health_anchor.is_inside_tree():
+		if unit is Enemy and unit._mover.pose_authority:
+			var actor := (unit as Variant) as Node3D
+			return unit.get_world_transform() * actor.to_local(unit._cached_health_anchor.global_position)
 		return unit._cached_health_anchor.global_position
-	return Vector3(unit.global_position.x, unit.global_position.y + unit._head_anchor_offset_y, unit.global_position.z)
+	return unit.get_world_position() + Vector3.UP * unit._head_anchor_offset_y
 
 
 func _draw_bar_fill_tex_only(

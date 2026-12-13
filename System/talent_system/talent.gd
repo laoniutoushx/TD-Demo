@@ -194,13 +194,13 @@ func _handle_talent_click_cast(screen_pos: Vector2) -> void:
         if picked_unit != null:
             # 严格施法距离校验（超出距离拒绝施法并提示）
             if release_distance > 0.0 and is_instance_valid(unit):
-                var dist: float = unit.global_position.distance_to(picked_unit.global_position)
+                var dist: float = unit.global_position.distance_to(BaseUnit.world_position_of(picked_unit))
                 if dist > release_distance:
                     SOS.main.message_bar.set_message("目标超出施法距离")
                     return
             mouse_click_check = false
             talent_context.target = picked_unit
-            talent_context.target_position = picked_unit.global_position
+            talent_context.target_position = BaseUnit.world_position_of(picked_unit)
             change_state(TALENT_STATE.Release)
             return
 

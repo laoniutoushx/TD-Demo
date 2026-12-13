@@ -117,6 +117,9 @@ var _generations: Dictionary = {} # lease_id -> generation
 var _entries: Dictionary = {}     # lease_id -> Dictionary
 var _target_leases: Dictionary = {} # target_id -> Dictionary(lease_id -> true)
 var _target_attr_leases: Dictionary = {} # target_id -> { attribute -> Dictionary(lease_id -> true) }
+var use_expiry_strongest_index := "--no-expiry-strongest-index" not in OS.get_cmdline_user_args()
+var _expiry_index_depth := 0
+var _expiry_winners: Dictionary = {}
 var _targets: Dictionary = {}     # target_id -> WeakRef
 var _syncing_four_stats: Dictionary = {}
 var _batch_depth: Dictionary = {} # target_id -> int
@@ -124,6 +127,16 @@ var _batch_dirty_attrs: Dictionary = {} # target_id -> Dictionary(attribute -> t
 
 static var _affix_caps_cache: Dictionary = {}
 static var _affix_caps_loaded: bool = false
+
+
+func begin_expiry_index() -> void:
+	_expiry_index_depth += 1
+
+
+func end_expiry_index() -> void:
+	_expiry_index_depth -= 1
+	if _expiry_index_depth == 0:
+		_expiry_winners.clear()
 
 
 static func _get_affix_cap(attribute: StringName) -> float:
@@ -206,6 +219,8 @@ func acquire_modifier(
 	if not _target_attr_leases[target_id].has(attribute):
 		_target_attr_leases[target_id][attribute] = {}
 	_target_attr_leases[target_id][attribute][lease_id] = true
+	if _expiry_index_depth > 0 and _expiry_winners.has(target_id):
+		_expiry_winners[target_id].erase(attribute)
 	_targets[target_id] = weakref(target)
 
 	_request_recalculate(target, target_id, attribute)
@@ -435,7 +450,11 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 	if not ATTRIBUTE_BASE_MAP.has(attribute):
 		return 0.0
 
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var layers_started := Pressure.expiry_begin()
 	var layers := _compute_attribute_layers(target, attribute)
+	Pressure.expiry_end(&"attribute_layer_compute", layers_started)
+	var commit_started := Pressure.expiry_begin()
 	var base_val: float = float(layers["raw_base"])
 	var prev_max_hp := 0.0
 	var prev_hp := -1.0
@@ -487,7 +506,10 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			_syncing_four_stats[tid] = true
 			target.runtime.sync_attribute_leases(target, self)
 			_syncing_four_stats.erase(tid)
+	Pressure.expiry_end(&"attribute_property_commit", commit_started)
+	var notify_started := Pressure.expiry_begin()
 	attribute_changed.emit(target, attribute, effective, base_val)
+	Pressure.expiry_end(&"attribute_changed_signal", notify_started)
 	return effective
 
 
@@ -496,9 +518,18 @@ func _collect_active_modifiers(target_id: int, attribute: StringName) -> Array[D
 	var by_attr: Variant = _target_attr_leases.get(target_id)
 	if by_attr == null or not (by_attr as Dictionary).has(attribute):
 		return result
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	var lease_ids: Dictionary = by_attr[attribute]
+	if _expiry_index_depth > 0 and lease_ids.size() >= 16:
+		var winner: Variant = _indexed_expiry_winner(target_id, attribute, lease_ids)
+		if winner != null:
+			result.append(winner)
+			return result
+	if Pressure.expiry_depth > 0:
+		Pressure.record_expiry_work(&"attribute_scan", target_id, attribute, lease_ids.size())
 
 	var strongest_groups: Dictionary = {} # group_id -> Dictionary(mod)
-	for lid in (by_attr as Dictionary)[attribute].keys():
+	for lid in lease_ids:
 		var entry: Dictionary = _entries.get(lid, {})
 		if entry.is_empty():
 			continue
@@ -512,6 +543,44 @@ func _collect_active_modifiers(target_id: int, attribute: StringName) -> Array[D
 	for gid in strongest_groups.keys():
 		result.append(strongest_groups[gid])
 	return result
+
+
+func _indexed_expiry_winner(target_id: int, attribute: StringName, lease_ids: Dictionary) -> Variant:
+	# A single strongest group with a common operation has a total ordering.
+	# Mixed groups and operations use the original order-dependent reduction.
+	var by_target: Dictionary = _expiry_winners.get_or_add(target_id, {})
+	if not by_target.has(attribute):
+		var first: Dictionary = _entries[lease_ids.keys()[0]]
+		var group: StringName = first["group_id"]
+		var op: int = first["op"]
+		if group == &"":
+			by_target[attribute] = {}
+			return null
+		var ranked: Array = []
+		for lid in lease_ids:
+			var entry: Dictionary = _entries[lid]
+			if entry["stacking"] != CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE or entry["group_id"] != group or entry["op"] != op:
+				by_target[attribute] = {}
+				return null
+			var value: float = entry["value"]
+			if is_nan(value):
+				by_target[attribute] = {}
+				return null
+			var score := absf(value - 1.0) if op == CombatTypes.ModOp.MULTIPLY else absf(value)
+			ranked.append([score, lid])
+		ranked.sort_custom(func(a: Array, b: Array) -> bool:
+			return a[1] < b[1] if a[0] == b[0] else a[0] > b[0]
+		)
+		by_target[attribute] = {"ranked": ranked, "cursor": 0}
+	var index: Dictionary = by_target[attribute]
+	if index.is_empty():
+		return null
+	var ranked: Array = index.ranked
+	var cursor: int = index.cursor
+	while cursor < ranked.size() and not lease_ids.has(ranked[cursor][1]):
+		cursor += 1
+	index.cursor = cursor
+	return _entries[ranked[cursor][1]] if cursor < ranked.size() else null
 
 
 func _is_stronger(candidate: Dictionary, current: Dictionary) -> bool:

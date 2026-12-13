@@ -1,6 +1,8 @@
 class_name GhostShipEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var spawn_back_offset: float = 12.0
@@ -54,7 +56,7 @@ class _GhostShipRuntime extends EffectRuntime:
 		_impact_pos = ctx.target_pos
 		var t_unit := ctx.get_target()
 		if is_instance_valid(t_unit) and t_unit is Node3D:
-			_impact_pos = (t_unit as Node3D).global_position
+			_impact_pos = WorldPose.position_of(t_unit)
 		var d := Vector3(_impact_pos.x - src_pos.x, 0.0, _impact_pos.z - src_pos.z)
 		var dir := d.normalized() if d.length_squared() > 0.01 else Vector3.FORWARD
 		_start_pos = src_pos - dir * _def.spawn_back_offset
@@ -112,7 +114,7 @@ class _GhostShipRuntime extends EffectRuntime:
 				continue
 			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			if Vector2(pos.x - _impact_pos.x, pos.z - _impact_pos.z).length_squared() <= r_sq:
 				var dctx: Variant = dmg_ctx_cls.new(_source, node, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				dctx.damage_category = int(_def.damage_category)

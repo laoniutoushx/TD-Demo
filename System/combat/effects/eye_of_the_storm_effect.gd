@@ -1,6 +1,8 @@
 class_name EyeOfTheStormEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var duration: float = 10.0
@@ -183,7 +185,7 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 			var enemy := node as BaseUnit
 			if not enemy.is_alive() or enemy.player_group == _source.player_group:
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			var d2 := Vector2(pos.x - center.x, pos.z - center.z).length_squared()
 			if d2 <= radius_sq:
 				candidates.append(enemy)
@@ -195,7 +197,7 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 
 		var combat_rng := preload("res://System/combat/combat_rng.gd")
 		var target: BaseUnit = nearest if (prefer_nearest and nearest != null) else candidates[combat_rng.range_int(0, candidates.size() - 1)]
-		var target_pos: Vector3 = target.global_position + Vector3(0.0, maxf(0.45, target._height * 0.45), 0.0)
+		var target_pos: Vector3 = WorldPose.position_of(target) + Vector3(0.0, maxf(0.45, target._height * 0.45), 0.0)
 		# Exit point biased slightly toward target inside the dark cloud belly for natural angle
 		var horiz_dir := Vector3(target_pos.x - center.x, 0.0, target_pos.z - center.z)
 		var horiz_off := horiz_dir.normalized() * minf(horiz_dir.length() * 0.28, 2.2) if horiz_dir.length_squared() > 0.01 else Vector3.ZERO
@@ -225,7 +227,7 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 			# Ground impact electric reflection & puddle ripple ring
 			var impact: Node3D = vfx_sys.call(&"create_vfx", _def.impact_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true) as Node3D
 			if is_instance_valid(impact):
-				impact.global_position = target.global_position
+				impact.global_position = WorldPose.position_of(target)
 				if impact.has_method(&"play"):
 					impact.call(&"play", visual_strength)
 				var imp_dur := float(impact.call(&"get_total_duration")) if impact.has_method(&"get_total_duration") else 0.55
@@ -244,7 +246,7 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 			buff_svc.acquire(_def.impact_buff, _source, target)
 		if not _def.audio_strike.is_empty():
 			CommonUtil.play_audio(target, _def.audio_strike, _def.audio_vol)
-		RTS_CTRL.add_trauma(0.10 * visual_strength, target.global_position)
+		RTS_CTRL.add_trauma(0.10 * visual_strength, WorldPose.position_of(target))
 
 	func _stop_cloud() -> void:
 		if is_instance_valid(_cloud_vfx):

@@ -54,7 +54,7 @@ func _run() -> void:
 	var u1 := FakeUnit.new()
 	root.add_child(u1)
 
-	var rules := RuleService.new()
+	var rules: Object = load("res://System/combat/rule_service.gd").new()
 	rules.presentation_port = port
 	var queue := preload("res://System/combat/battle_trigger_queue.gd").new()
 	var rule_def := TriggerRuleDefinition.new()
@@ -67,10 +67,15 @@ func _run() -> void:
 	var fire_count := [0]
 	var cb := func(_p: CombatEventPayload) -> void:
 		fire_count[0] = int(fire_count[0]) + 1
-	var _l1 := rules.register_rule(rule_def, u1, "", cb)
-	var _l2 := rules.register_rule(rule_def, u1, "", cb)
+	var second_cue := default_cue.duplicate() as PresentationDefinition
+	# Use distinct streams so the cue-lifetime test does not trigger voice throttling.
+	second_cue.audio = AudioStreamWAV.new()
+	var second_rule := rule_def.duplicate() as TriggerRuleDefinition
+	second_rule.cues = [second_cue]
+	var _l1: CombatTypes.Lease = rules.register_rule(rule_def, u1, "", cb)
+	var _l2: CombatTypes.Lease = rules.register_rule(second_rule, u1, "", cb)
 	var payload := CombatEventPayload.create(&"on_hit", "root_1", u1, u1)
-	var enqueued := rules.dispatch(payload, queue)
+	var enqueued: int = rules.dispatch(payload, queue)
 	queue.advance()
 	if enqueued != 2 or int(fire_count[0]) != 2:
 		failures.append("rule_budget_isolation_failed: enqueued=%d fires=%d" % [enqueued, int(fire_count[0])])

@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const PROJECTILE = preload("res://System/skill_system/domain/SkillProjectile.gd")
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
@@ -56,7 +58,7 @@ class _StormHammerRuntime extends EffectRuntime:
 			impact.position.y = target._height * 0.5
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
 				vfx_sys.call(&"schedule_recycle", impact, 2.0)
-		RTS_CTRL.add_trauma(0.26, target.global_position)
+		RTS_CTRL.add_trauma(0.26, WorldPose.position_of(target))
 		if is_instance_valid(dmg_sys):
 			dmg_sys.call(&"skill_damage", skill, source, target)
 		if is_instance_valid(target) and target.is_alive() and is_instance_valid(buff_sys):

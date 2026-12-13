@@ -1,0 +1,11 @@
+import os
+
+bindings = os.environ["TD_GODOT_CPP"]
+api = os.environ["TD_GODOT_API"]
+env = SConscript(os.path.join(bindings, "SConstruct"), {
+    "custom_api_file": api,
+})
+library = os.environ["TD_NATIVE_FLIGHT_LIBRARY"]
+SConsignFile(library + ".sconsign")
+objects = env.SharedObject(target=library + "_object", source="flight_step.cpp")
+Default(env.SharedLibrary(library, objects))

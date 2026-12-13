@@ -1,6 +1,8 @@
 class_name WarStompEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var windup_duration: float = 0.35
@@ -99,7 +101,7 @@ class _WarStompRuntime extends EffectRuntime:
 			var enemy := node as BaseUnit
 			if not enemy.is_alive() or enemy.player_group == _source.player_group:
 				continue
-			var pos: Vector3 = enemy.global_position
+			var pos: Vector3 = WorldPose.position_of(enemy)
 			if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= r_sq:
 				var atk_val := float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
 				var total_dmg := _def.damage_amount + atk_val * _def.attack_multiplier

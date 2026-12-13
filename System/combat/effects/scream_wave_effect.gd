@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 
 func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 	return _ScreamWaveRuntime.new()
@@ -101,4 +103,4 @@ class _ScreamWaveRuntime extends EffectRuntime:
 			if impact == null:
 				impact = vfx_sys.call(&"create_vfx", "hit_sparks", null, true)
 			if is_instance_valid(impact) and is_instance_valid(target_unit.get_parent()):
-				impact.global_position = target_unit.global_position + Vector3.UP * maxf(0.8, target_unit._height * 0.5)
+				impact.global_position = WorldPose.position_of(target_unit) + Vector3.UP * maxf(0.8, target_unit._height * 0.5)

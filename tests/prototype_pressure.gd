@@ -12,15 +12,70 @@ const ENEMY_COUNT := 200
 const PROJECTILE_COUNT := 500
 const STATUS_COUNT := 100
 
+class PhysicsProbe extends Node:
+	var start: PhysicsProbe
+	var tick := -1
+	var started := 0
+	var collect_frame_times := false
+	var on_step: Callable
+	var callback_usec_by_frame: Dictionary[int, int] = {}
+
+	func _physics_process(_delta: float) -> void:
+		if not Pressure.enabled:
+			return
+		if start == null:
+			tick = Engine.get_physics_frames()
+			started = Time.get_ticks_usec()
+			if on_step.is_valid():
+				on_step.call(tick)
+		elif start.tick == Engine.get_physics_frames():
+			var elapsed := Time.get_ticks_usec() - start.started
+			Pressure.step_usec["physics_callbacks"] = elapsed
+			if collect_frame_times:
+				callback_usec_by_frame[Engine.get_process_frames()] = elapsed
+
 
 func _initialize() -> void:
 	call_deferred("_run")
+
+
+class ProxyCrowd extends MultiMeshInstance3D:
+	var units: Array[Node3D]
+	var rows := PackedFloat32Array()
+
+	func _init(group: Array[Node3D]) -> void:
+		units = group
+		multimesh = MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = BoxMesh.new()
+		multimesh.instance_count = group.size()
+		rows.resize(group.size() * 12)
+		for i in group.size():
+			rows[i * 12] = 1.0
+			rows[i * 12 + 5] = 1.0
+			rows[i * 12 + 10] = 1.0
+
+	func _process(_delta: float) -> void:
+		for i in units.size():
+			if not is_instance_valid(units[i]) or not units[i].is_inside_tree():
+				continue
+			var pos: Vector3 = units[i].get_world_position() if units[i].has_method(&"get_world_position") else units[i].global_position
+			rows[i * 12 + 3] = pos.x
+			rows[i * 12 + 7] = pos.y + 0.5
+			rows[i * 12 + 11] = pos.z
+		RenderingServer.multimesh_set_buffer(multimesh.get_rid(), rows)
 
 
 func _run() -> void:
 	seed(SEED)
 
 	var args := OS.get_cmdline_user_args()
+	var scale_mode := ""
+	for mode in ["scale-move", "scale-combat", "scale-fullscreen-skill"]:
+		if "--" + mode in args:
+			scale_mode = mode
+	var scale_enemies := 1000
+	var repeat_interval := 0
 	var lightning_buffer := "--lightning-buffer" in args
 	var fixed := "--fixed-ticks" in args
 	if fixed:
@@ -33,6 +88,7 @@ func _run() -> void:
 	var large := "--extreme-combat" in args
 	var wave_34 := "--wave-34" in args
 	var towers_20_autocast := "--20-towers-autocast" in args
+	var replay_inputs := towers_20_autocast and "--replay-combat-inputs" in args
 	var live_200 := "--200-live-combat" in args
 	var live_300 := "--300-live-combat" in args
 	var live_crowd := live_200 or live_300
@@ -45,6 +101,10 @@ func _run() -> void:
 	for arg in args:
 		if arg.begins_with("--timeout-seconds="):
 			timeout_seconds = maxi(1, int(arg.trim_prefix("--timeout-seconds=")))
+		elif arg.begins_with("--enemy-count="):
+			scale_enemies = maxi(0, int(arg.trim_prefix("--enemy-count=")))
+		elif arg.begins_with("--repeat-interval="):
+			repeat_interval = maxi(0, int(arg.trim_prefix("--repeat-interval=")))
 		elif arg.begins_with("--hide-vfx="):
 			hidden_category = arg.trim_prefix("--hide-vfx=")
 		elif arg.begins_with("--vfx-scenes-from="):
@@ -90,6 +150,7 @@ func _run() -> void:
 		main.config.graphics_quality = req_quality
 	load("res://System/combat/battle_context.gd").next_session_seed = SEED
 	var level = main.level_controller.start_prototype()
+	main.damage_system.dispatch_range_grace_enabled = "--strict-attack-dispatch" not in args
 	if fixed:
 		level.get_node("RTSController").edge_scroll_enabled = false
 	if CombatRng.current != null:
@@ -126,6 +187,12 @@ func _run() -> void:
 	var enemy_count := 0 if empty_level else (220 if large else (wave_34_definitions.size() if wave_34 else (80 if towers_20_autocast else (300 if live_300 else (200 if live_200 else (60 if live else ENEMY_COUNT))))))
 	var status_count := 0 if empty_level else ((tower_count + enemy_count) * 10 if extreme else mini(STATUS_COUNT, enemy_count))
 	var scenario_name := "empty_level" if empty_level else ("wave_34" if wave_34 else ("20_towers_autocast" if towers_20_autocast else ("220_vs_220" if large else ("300_live_combat" if live_300 else ("200_live_combat" if live_200 else ("live_towers" if live else "prototype"))))))
+	if not scale_mode.is_empty():
+		scenario_name = scale_mode
+		enemy_count = scale_enemies
+		tower_count = 30 if scale_mode == "scale-combat" else int(scale_mode == "scale-fullscreen-skill")
+		status_count = 0
+		live = true
 
 	var distinct_tower_defs: Array = []
 	if towers_20_autocast:
@@ -158,19 +225,44 @@ func _run() -> void:
 				definition.periodic_effects = empty_effects
 			status_defs.append(definition)
 	var path: Path3D = level.get_node("Path3D")
+	var visible_distances: Array[float] = []
+	if not scale_mode.is_empty() and cam != null:
+		var move_window := 0.25 * float(WARMUP_TICKS + SAMPLE_TICKS) / 60.0
+		for i in range(maxi(0, floori(baked.total_length - move_window - 1.0))):
+			var within_view := true
+			for ahead in [0.0, move_window * 0.5, move_window]:
+				for lane in [-0.6, 0.6]:
+					var pose: Dictionary = baked.sample_at_distance(float(i) + ahead, 0, lane)
+					if not cam.is_position_in_frustum(pose.position):
+						within_view = false
+			if within_view:
+				visible_distances.append(float(i))
 	for index in enemy_count:
 		var enemy = main.unit_system.create_unit(wave_34_definitions[index] if wave_34 else enemy_definition, 1)
 		enemy.set_baked_path(baked, float(index % 7) * 0.2 - 0.6)
 		level.add_child(enemy)
 		enemy._mover.set_progress_distance(float(index) * (0.35 if towers_20_autocast else 0.15))
 		enemy.move_speed = 0.25 if towers_20_autocast else 0.1
+		if not scale_mode.is_empty():
+			enemy.move_speed = 0.25
+			# Keep the configured crowd in the fixture for the full sampling window.
+			enemy._mover.finish_ratio = 2.0
+			enemy.base_move_speed = 0.25
+			if not visible_distances.is_empty():
+				enemy._mover.set_progress_distance(visible_distances[index % visible_distances.size()])
 		enemy.max_health = 1000000000.0 if fixed and extreme else 100000.0
 		enemy.health = enemy.max_health
 		enemies.append(enemy)
+		if scale_mode == "scale-move":
+			if "--ablate-hide-enemies" in args:
+				enemy.hide()
+			if "--ablate-no-anim" in args:
+				for animation in enemy.find_children("*", "AnimationPlayer", true, false):
+					(animation as AnimationPlayer).active = false
 		if extreme:
 			for definition in status_defs:
 				main.buff_system.buff_service.acquire(definition, index, enemy)
-		elif index < STATUS_COUNT and not towers_20_autocast:
+		elif scale_mode.is_empty() and index < STATUS_COUNT and not towers_20_autocast:
 			main.buff_system.buff_service.acquire(burn, index, enemy)
 	for index in tower_count:
 		var tdef = distinct_tower_defs[index % distinct_tower_defs.size()] if (towers_20_autocast and not distinct_tower_defs.is_empty()) else tower_definition
@@ -195,10 +287,14 @@ func _run() -> void:
 			tower.base_mana_recove_rate_factor = 500.0
 			tower.mana_recove_rate_factor = 500.0
 			for sk in tower.skill_map.values():
-				if is_instance_valid(sk) and (int(sk.get(&"release_type")) & 32) == 0 and not bool(sk.get(&"auto_release")):
-					sk.set(&"auto_release", true)
+				if is_instance_valid(sk) and (int(sk.get(&"release_type")) & 32) == 0 and bool(sk.get(&"auto_release")) != (not replay_inputs):
+					sk.set(&"auto_release", not replay_inputs)
 					main.skill_system.sync_skill_auto_release(sk)
+			if replay_inputs:
+				tower.set_physics_process(false)
 		towers.append(tower)
+		if scale_mode == "scale-fullscreen-skill":
+			tower.set_physics_process(false)
 		if extreme:
 			tower.attack_speed = 0.05
 			tower.set_physics_process(false)
@@ -212,6 +308,45 @@ func _run() -> void:
 				var empty_effects: Array[Resource] = []
 				friendly.periodic_effects = empty_effects
 				main.buff_system.buff_service.acquire(friendly, index, tower)
+	var vat: Variant = null
+	if "--ghost-vat-probe" in args:
+		vat = load("res://System/unit_system/crowd_vat.gd").new()
+		vat.top_level = true
+		level.add_child(vat)
+		if not vat.setup(enemies, cam, main.player_controller if "--dynamic-vat" in args else null):
+			quit(2)
+			return
+	if scale_mode == "scale-move":
+		var proxy := "--ablate-proxy-multimesh" in args
+		var strip := proxy or "--ablate-strip-visual" in args
+		var freeze := "--ablate-freeze-animation" in args
+		for unit in enemies:
+			if "--ablate-strip-physics-children" in args:
+				unit.get_node("AttackedScope").queue_free()
+			if strip or freeze:
+				var actor: Variant = unit
+				var visual := unit.get_node("Ghost2")
+				visual.process_mode = Node.PROCESS_MODE_DISABLED
+				visual.get_node("AnimationPlayer").active = false
+				actor._ap = null
+				actor.get_animation_controller().bind_unit(unit, null)
+				if strip:
+					visual.queue_free()
+				elif "--ablate-hide-visual" in args:
+					visual.hide()
+		if proxy:
+			var crowd := ProxyCrowd.new(enemies)
+			crowd.top_level = true
+			level.add_child(crowd)
+		if "--ablate-no-map-shadows" in args:
+			for light in level.find_children("*", "DirectionalLight3D", true, false):
+				(light as DirectionalLight3D).shadow_enabled = false
+		if "--ablate-no-healthbars" in args:
+			for panel in level.find_children("*", "Control", true, false):
+				var script: Script = panel.get_script()
+				if script != null and script.resource_path.ends_with("/screen_health_bars.gd"):
+					panel.hide()
+					panel.process_mode = Node.PROCESS_MODE_DISABLED
 	for index in (0 if (live or empty_level) else PROJECTILE_COUNT):
 		var target := enemies[index % enemy_count]
 		var projectile = projectile_scene.instantiate()
@@ -226,13 +361,23 @@ func _run() -> void:
 	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
 
 	var damage_stats := {"total": 0.0, "events": 0}
-	var on_dmg := func(_tid: int, _target: Node, dmg: float) -> void:
+	var engaged_this_tick: Dictionary = {}
+	var on_dmg := func(tid: int, target: Node, dmg: float) -> void:
 		if dmg > 0.0:
 			damage_stats["total"] = float(damage_stats["total"]) + dmg
 			damage_stats["events"] = int(damage_stats["events"]) + 1
+			if Pressure.profile_scale_work and is_instance_valid(target) and target.is_in_group(&"enemy"):
+				engaged_this_tick[tid] = true
+	var on_batch := func(units: Array, values: PackedFloat64Array) -> void:
+		for index in units.size():
+			var unit: Node = units[index]
+			if is_instance_valid(unit):
+				on_dmg.call(unit.get_instance_id(), unit, values[index])
 	var signal_bus := root.get_node_or_null("/root/SignalBus")
 	if signal_bus != null:
 		signal_bus.unit_take_damage.connect(on_dmg)
+		signal_bus.damage_batch.connect(on_batch)
+		signal_bus.set_meta(&"pressure_damage_listener", on_dmg)
 
 	var render_samples: Array[float] = []
 	var process_samples: Array[float] = []
@@ -245,21 +390,36 @@ func _run() -> void:
 	var collision_samples: Array[float] = []
 	var active_physics_samples: Array[float] = []
 	var segment_samples: Dictionary = {}
-	for name in ["enemy_simulation", "tower_targeting", "projectile_advance", "damage_resolution", "skills", "buffs", "rules"]:
+	for name in ["physics_callbacks", "turret_physics_total", "enemy_effects_tick", "enemy_mover_step", "level_physics_total", "enemy_simulation", "tower_targeting", "attack_schedule", "attack_dispatch", "projectile_advance", "missile_visual_submit", "skill_projectile_advance", "damage_resolution", "skills", "automatic_skills", "buffs", "buff_periodic", "buff_expiry", "rules"]:
 		segment_samples[name] = [] as Array[float]
+	if scale_mode == "scale-fullscreen-skill":
+		segment_samples["fullscreen_cast"] = [] as Array[float]
+		segment_samples["control_callbacks"] = [] as Array[float]
+		segment_samples["fullscreen_buff_acquire"] = [] as Array[float]
+	if "--profile-phase2" in args:
+		for name in ["ability_advance", "ability_sustained_advance", "ability_phase_cues", "ability_effect_start", "area_overlap_reconcile", "auto_scan_and_release", "skill_release_attempt"]:
+			segment_samples[name] = [] as Array[float]
+	var probe_start := PhysicsProbe.new()
+	probe_start.process_physics_priority = -100000
+	main.add_child(probe_start)
+	var probe_end := PhysicsProbe.new()
+	probe_end.start = probe_start
+	probe_end.collect_frame_times = native_profile and "--one-tick-per-frame" in args
+	probe_end.process_physics_priority = 100000
+	main.add_child(probe_end)
 
 	var watchdog := Time.get_ticks_usec() + timeout_seconds * 1000000
 	if not fixed:
 		await create_timer(3.0).timeout
 	var shot_targets: Array = []
-	if extreme:
+	if extreme or replay_inputs:
 		for tower in towers:
 			var target: Node3D
 			var distance := INF
 			for enemy in enemies:
 				if not tower.can_fire_at(enemy):
 					continue
-				var score: float = tower.global_position.distance_squared_to(enemy.global_position)
+				var score: float = tower.global_position.distance_squared_to(enemy.get_world_position())
 				if score < distance:
 					distance = score
 					target = enemy
@@ -270,12 +430,26 @@ func _run() -> void:
 			if is_instance_valid(target):
 				main.damage_system.action(towers[idx], target)
 
+	var replay_tick := func(tick: int) -> void:
+		if tick % 30 == 0:
+			submit_volley.call()
+		if tick % 120 >= 6:
+			return
+		var tower_index := tick % 6
+		for index in range(tower_index, towers.size(), 6):
+			for skill in towers[index].skill_map.values():
+				if is_instance_valid(skill) and (int(skill.get(&"release_type")) & 32) == 0:
+					Pressure.count("replay_cast_requests")
+					main.skill_system.skill_release_right_now(skill.skill_context)
+
 	var warmup_elapsed := 0
 	if fixed:
 		await physics_frame
 		while warmup_elapsed < WARMUP_TICKS and Time.get_ticks_usec() < watchdog:
 			if extreme and warmup_elapsed % 3 == 0:
 				submit_volley.call()
+			elif replay_inputs:
+				replay_tick.call(warmup_elapsed)
 			await physics_frame
 			warmup_elapsed += 1
 	var attack_baseline: Array[int] = []
@@ -288,13 +462,62 @@ func _run() -> void:
 	var deferred_baseline: int = level.combat_context.triggers.deferred_steps
 	var start := Time.get_ticks_usec()
 	var starting_tick := Engine.get_physics_frames()
+	var event_samples: Array[Dictionary] = []
+	var visible_samples: Array[float] = []
+	var last_bolt_frame := [-1]
+	var first_cast_last_bolt_frame := [-1]
+	var first_cast_frame := [-1]
+	var actual_bolts := [0]
+	var first_cast_bolt_count := [0]
+	var hasher := HashingContext.new()
+	hasher.start(HashingContext.HASH_SHA256)
+	if scale_mode == "scale-fullscreen-skill":
+		var lightning_script := load("res://System/combat/effects/sky_lightning_strike_effect.gd")
+		var lightning = lightning_script.new()
+		lightning.strike_mode = lightning_script.StrikeMode.ALL_ENEMIES
+		lightning.audio_impact = ""
+		var status = load("res://System/combat/buff_definition.gd").new()
+		status.buff_id = &"pressure_lightning_impact"
+		status.duration = 1.5
+		status.lifetime_mode = load("res://System/combat/combat_types.gd").LifetimeMode.TIMED
+		status.controls.append(&"CanMove")
+		lightning.impact_buff = status
+		main.vfx_system.pressure_vfx_acquired.connect(func(_node: Node3D, key: String, _pool_hit: bool) -> void:
+			if key == "vfx_%s_running" % lightning.bolt_vfx_name:
+				actual_bolts[0] += 1
+				last_bolt_frame[0] = Engine.get_process_frames()
+				if actual_bolts[0] == first_cast_bolt_count[0]:
+					first_cast_last_bolt_frame[0] = last_bolt_frame[0]
+		)
+		var context_script := load("res://System/combat/execution_context.gd")
+		probe_start.on_step = func(tick: int) -> void:
+			var offset := tick - starting_tick
+			if offset != 60 and (offset < 60 or repeat_interval <= 0 or (offset - 60) % repeat_interval != 0 or offset > 420):
+				return
+			var ctx = context_script.create_for_cast(level.combat_context.session_id, offset, towers[0])
+			var started := Pressure.begin()
+			var effect = lightning.create_runtime(ctx)
+			effect.start(ctx)
+			Pressure.end("fullscreen_cast", started)
+			if offset == 60:
+				first_cast_frame[0] = Engine.get_process_frames()
+				first_cast_bolt_count[0] = Pressure.counts.get("staggered_cues_requested", 0)
 	var previous := {"time": start, "tick": starting_tick}
 	var deadline := mini(watchdog, start + duration * 1000000) if not fixed else watchdog
 	Pressure.counts.clear()
+	Pressure.peaks.clear()
 	Pressure.step_usec.clear()
 	Pressure.tower_activity.clear()
+	Pressure.attack_traces.clear()
+	Pressure.traced_towers.clear()
+	if live_200 and "--trace-tower-attacks" in args:
+		for index in [1, 10, 14, 28]:
+			Pressure.traced_towers[towers[index].get_instance_id()] = index
 	Pressure.audit_towers = live_crowd
 	Pressure.enabled = true
+	Pressure.profile_buff_expiry = "--profile-buff-expiry" in args or scale_mode == "scale-fullscreen-skill"
+	Pressure.profile_scale_work = not scale_mode.is_empty()
+	var active_physics_nodes := _count_physics_nodes(root) if live_crowd else {}
 	Pressure.native_animation_ms.clear()
 	Pressure.profile_native_animation = "--native-physics-profile" in args
 	if native_profile:
@@ -307,7 +530,32 @@ func _run() -> void:
 	var peak_projectiles := 0
 	var max_trigger_backlog := 0
 	var peak_vfx_lights := 0
+	var process_details: Dictionary = {}
+	Pressure.profile_phase2 = "--profile-phase2" in args
+	Pressure.process_usec.clear()
+	Pressure.process_calls.clear()
+	# A control effect can temporarily restore every actor on the final frame.
+	# Track actual packed rows across the measured window, excluding warmup.
+	var native_vat_peak := [0]
+	var check_shadow := "--pose-shadow" in args
+	var shadow_checks := [0, 0]
 	var sample_render := func() -> void:
+		if vat != null and vat.native_rows != null:
+			native_vat_peak[0] = maxi(native_vat_peak[0], vat.native_rows.count())
+			if check_shadow and vat.poses != null:
+				for actor in vat._handles:
+					var handle: Vector2i = vat._handles[actor]
+					var pose: Transform3D = vat.poses.native.pose(handle.x)
+					shadow_checks[0] += 1
+					if not pose.is_equal_approx(actor.global_transform):
+						shadow_checks[1] += 1
+		if Pressure.profile_phase2:
+			for segment in [&"crowd_director", &"healthbars", &"enemy_process"]:
+				var row: Dictionary = process_details.get_or_add(segment, {"ms": [], "calls": 0})
+				row.ms.append(float(Pressure.process_usec.get(segment, 0)) / 1000.0)
+				row.calls += int(Pressure.process_calls.get(segment, 0))
+			Pressure.process_usec.clear()
+			Pressure.process_calls.clear()
 		var now := Time.get_ticks_usec()
 		var cur_phys_frame := Engine.get_physics_frames()
 		render_samples.append(float(now - previous["time"]) / 1000.0)
@@ -324,13 +572,45 @@ func _run() -> void:
 			vfx_metrics.sample(main.vfx_system._leased_lights)
 	var peak_step_work := {"skill_releases": 0, "buff_expirations": 0}
 	var prior_step_work := peak_step_work.duplicate()
+	var peak_expiry := {"tick": 0, "usec": 0, "sub_usec_inclusive": {}, "sub_calls": {}}
 	var sample_step := func() -> void:
+		if Pressure.profile_scale_work:
+			Pressure.peak("engaged_enemies_per_tick", engaged_this_tick.size())
+			engaged_this_tick.clear()
+		var sample_tick := Engine.get_physics_frames() - starting_tick
+		if not scale_mode.is_empty() and cam != null and sample_tick % 30 == 0:
+			var visible := 0
+			for enemy in enemies:
+				if is_instance_valid(enemy) and enemy.is_inside_tree() and cam.is_position_in_frustum(enemy.get_world_position()):
+					visible += 1
+			visible_samples.append(float(visible))
+		if scale_mode == "scale-fullscreen-skill" and (Pressure.step_usec.has("fullscreen_cast") or Pressure.step_usec.has("buff_expiry")):
+			event_samples.append({"tick": sample_tick - 1, "usec": Pressure.step_usec.duplicate()})
+			var state := PackedFloat64Array()
+			for unit in enemies:
+				if is_instance_valid(unit):
+					state.append_array(PackedFloat64Array([unit.health, unit.shield_remaining, unit.armor_shell_remaining,
+						float(unit._control_block_mask), float(unit.is_alive())]))
+			hasher.update(state.to_byte_array())
+			hasher.update(str(level.combat_context._event_serial).to_utf8_buffer())
 		for key in peak_step_work:
 			var total: int = Pressure.counts.get(key, 0)
 			peak_step_work[key] = maxi(peak_step_work[key], total - prior_step_work[key])
 			prior_step_work[key] = total
 		for name in segment_samples:
-			segment_samples[name].append(float(Pressure.step_usec.get(name, 0)) / 1000.0)
+			var elapsed: int = Pressure.expiry_sub_usec.get(&"control_callbacks", 0) if name == "control_callbacks" else Pressure.step_usec.get(name, 0)
+			segment_samples[name].append(float(elapsed) / 1000.0)
+		var expiry_usec: int = Pressure.step_usec.get("buff_expiry", 0)
+		if Pressure.profile_buff_expiry and expiry_usec > peak_expiry.usec:
+			peak_expiry.tick = Engine.get_physics_frames() - starting_tick
+			peak_expiry.usec = expiry_usec
+			peak_expiry.sub_usec_inclusive = Pressure.expiry_sub_usec.duplicate()
+			peak_expiry.sub_calls = Pressure.expiry_sub_calls.duplicate()
+			peak_expiry["work"] = Pressure.expiry_work.duplicate(true)
+		Pressure.expiry_sub_usec.clear()
+		Pressure.expiry_sub_calls.clear()
+		Pressure.expiry_work.clear()
+		Pressure.expiry_keys.clear()
 		Pressure.step_usec.clear()
 		collision_samples.append(Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS))
 		active_physics_samples.append(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS))
@@ -341,6 +621,8 @@ func _run() -> void:
 			if extreme and (warmup_elapsed + sampled_ticks) % 3 == 0:
 				submit_volley.call()
 				firing_rounds += 1
+			elif replay_inputs:
+				replay_tick.call(warmup_elapsed + sampled_ticks)
 			await physics_frame
 			sampled_ticks += 1
 			sample_step.call()
@@ -359,7 +641,16 @@ func _run() -> void:
 	var elapsed_seconds := float(Time.get_ticks_usec() - start) / 1000000.0
 	var timed_out := Time.get_ticks_usec() >= watchdog
 	var sample_valid: bool = not timed_out and (not fixed or (warmup_elapsed == WARMUP_TICKS and sampled_ticks == SAMPLE_TICKS and level.combat_context.performance_ticks == SAMPLE_TICKS)) and not render_samples.is_empty()
+	Pressure.profile_phase2 = false
+	for row: Dictionary in process_details.values():
+		var samples: Array[float] = []
+		samples.assign(row.ms)
+		row.p95_ms = _percentile(samples, 0.95)
+		row.peak_ms = _percentile(samples, 1.0)
+		row.erase("ms")
 	Pressure.enabled = false
+	Pressure.profile_buff_expiry = false
+	Pressure.profile_scale_work = false
 	Pressure.profile_native_animation = false
 	if native_profile:
 		EngineDebugger.profiler_enable(&"servers", false)
@@ -373,6 +664,8 @@ func _run() -> void:
 
 	if signal_bus != null and signal_bus.unit_take_damage.is_connected(on_dmg):
 		signal_bus.unit_take_damage.disconnect(on_dmg)
+		signal_bus.damage_batch.disconnect(on_batch)
+		signal_bus.remove_meta(&"pressure_damage_listener")
 
 	var firing := 0
 	var delivered_rounds := 0
@@ -421,13 +714,31 @@ func _run() -> void:
 		"vsync": use_vsync,
 		"auto_cast_enabled": (extreme and "--no-auto" not in args) or towers_20_autocast,
 		"auto_cast_skill_count": main.skill_system.auto_release_skill_command_container.size(),
-		"active_buff_leases": main.buff_system.buff_service._leases.size(),
+		"active_buff_leases": main.buff_system.buff_service.active_lease_count(),
 		"peak_vfx_lights": peak_vfx_lights,
 		"vfx": vfx_metrics.rows, "visible_unregistered_vfx_lights_peak": vfx_metrics.unregistered_peak,
 		"unregistered_light_keys": vfx_metrics.unregistered_keys.keys(),
 		"frames": render_samples.size(),
 		"resolution": str(root.size),
 		"render_p50_ms": frame_p50, "render_p95_ms": frame_p95, "render_p99_ms": frame_p99,
+		"phase2_process": process_details,
+		"phase2_variants": {
+			"vat_flash_restores": vat.flash_restores if vat != null else 0,
+			"vat_flash_frames": vat.instance_flashes if vat != null else 0,
+			"native_vat_peak": native_vat_peak[0],
+			"shadow_checks": shadow_checks[0],
+			"shadow_mismatches": shadow_checks[1],
+			"native_vat_count": vat.native_rows.count() if vat != null and vat.native_rows != null else 0,
+			"prepared_strikes": "--prepare-strike-hits" in args,
+			"flat_control": "--flat-unit-control" in args,
+			"crowd_control": "--stagger-crowd-control-poses" in args,
+			"mover_sample": "--reuse-mover-sample" in args and "--legacy-mover-sample" not in args,
+			"aoe_buff_source": "--prepare-aoe-buff-source" in args,
+			"guaranteed_skill": "--skip-guaranteed-skill-evasion" in args,
+			"unit_hud": "--legacy-unit-hud" not in args,
+			"crowd_walk_lod_five": "--legacy-crowd-walk-lod" not in args,
+			"packed_control_leases": "--packed-control-leases" in args,
+		},
 		"process_p50_ms": _percentile(process_samples, 0.5), "process_p95_ms": _percentile(process_samples, 0.95),
 		"physics_p50_ms": physics_p50, "physics_p95_ms": physics_p95,
 		"avg_physics_steps": avg_phys_steps, "physics_steps_p95": _percentile(phys_step_samples, 0.95),
@@ -449,6 +760,14 @@ func _run() -> void:
 		"active_flights": main.barrage_system._flights.size(),
 		"configured_statuses": status_count,
 		"tower_rounds": tower_rounds, "idle_towers": idle_towers, "workload": Pressure.counts,
+		"replay_combat_inputs": replay_inputs, "pressure_peaks": Pressure.peaks,
+		"missile_multimesh": main.barrage_system.missile_multimesh_enabled,
+		"managed_skill_projectiles": main.barrage_system.managed_skill_projectiles_enabled,
+		"native_flight_step": main.barrage_system.native_flight_step_enabled(),
+		"packed_flight_step": main.barrage_system._use_packed_flights,
+		"rule_event_shortcut": level.combat_context.use_rule_event_shortcut,
+		"expiry_strongest_index": main.buff_system.attribute_service.use_expiry_strongest_index,
+		"expiry_shared_display": main.buff_system.buff_service.use_shared_expiry_display,
 		"engine_physics_3d": {"active_objects_p50": _percentile(active_physics_samples, 0.5),
 			"collision_pairs_p50": _percentile(collision_samples, 0.5), "collision_pairs_peak": _percentile(collision_samples, 1.0)},
 		"native_engine_profiler": native_profile,
@@ -459,21 +778,48 @@ func _run() -> void:
 	}))
 	var stats = level.combat_context
 	var mean := Vector3(stats.performance_total_usec) / maxi(1, stats.performance_ticks) / 1000.0
+	var end_queue_depth: int = main.vfx_system._cue_write_index - main.vfx_system._cue_read_index
+	var enqueued_cues: int = Pressure.counts.get("staggered_cues_requested", 0)
+	if scale_mode == "scale-fullscreen-skill" and end_queue_depth > 0:
+		probe_start.on_step = Callable()
+		Pressure.enabled = true
+		var drain_seconds := 90 if repeat_interval > 0 else 30
+		var drain_deadline := Time.get_ticks_usec() + drain_seconds * 1000000
+		while main.vfx_system._cue_write_index > main.vfx_system._cue_read_index and Time.get_ticks_usec() < drain_deadline:
+			await process_frame
+		Pressure.enabled = false
 	var segments: Dictionary = {}
 	for name in segment_samples:
 		var samples: Array[float] = segment_samples[name]
-		segments[name] = {"mean": _mean(samples), "p95": _percentile(samples, 0.95), "peak": _percentile(samples, 1.0)}
+		segments[name] = {"mean": _mean(samples), "p50": _percentile(samples, 0.5), "p95": _percentile(samples, 0.95), "peak": _percentile(samples, 1.0)}
 		if name in ["skills", "buffs"] and not samples.is_empty():
 			segments[name]["peak_tick"] = 1 + samples.find(samples.max())
 	print("COMBAT_STEP_MS ", JSON.stringify({
+		"peak_buff_expiry_detail": peak_expiry,
+		"scale": {"combat_units": enemy_count + tower_count, "visible_enemies_p50": _percentile(visible_samples, 0.5),
+			"visible_enemies_p95": _percentile(visible_samples, 0.95), "event_ticks": event_samples,
+			"event_state_sha256": hasher.finish().hex_encode(),
+			"staggered_vfx": {"enqueued_total": enqueued_cues,
+				"started_total": actual_bolts[0], "last_bolt_frame": last_bolt_frame[0],
+				"all_cues_played": actual_bolts[0] == enqueued_cues,
+				"first_cast_last_cue_wait_frames": first_cast_last_bolt_frame[0] - first_cast_frame[0] if first_cast_last_bolt_frame[0] >= 0 else -1,
+				"peak_queue_depth": Pressure.peaks.get("staggered_cue_backlog", 0),
+				"end_queue_depth": end_queue_depth,
+				"post_drain_queue_depth": main.vfx_system._cue_write_index - main.vfx_system._cue_read_index}},
 		"sampled_physics_steps": stats.performance_ticks,
 		"peak_step_work": peak_step_work,
+		"active_physics_nodes": active_physics_nodes,
 		"segments": segments,
 		"mean_skills": mean.x, "mean_buffs": mean.y, "mean_rules": mean.z,
 		"peak_skills": stats.performance_peak_usec.x / 1000.0,
 		"peak_buffs": stats.performance_peak_usec.y / 1000.0,
 		"peak_rules": stats.performance_peak_usec.z / 1000.0,
 	}))
+	if not Pressure.traced_towers.is_empty():
+		print("COMBAT_ATTACK_TRACE ", JSON.stringify(Pressure.attack_traces))
+		Pressure.traced_towers.clear()
+	if probe_end.collect_frame_times:
+		print("COMBAT_CALLBACK_TIMES ", JSON.stringify(probe_end.callback_usec_by_frame))
 	await main.level_controller.return_to_menu()
 	await process_frame
 	var remaining: int = main.barrage_system.get_child_count()
@@ -483,6 +829,8 @@ func _run() -> void:
 
 	var passed := false
 	match scenario_name:
+		"scale-move", "scale-combat", "scale-fullscreen-skill":
+			passed = remaining == 0 and frame_p95 <= 16.67 and frame_p99 <= 22.0
 		"empty_level":
 			passed = remaining == 0
 		"prototype":
@@ -504,6 +852,16 @@ func _run() -> void:
 	passed = passed and sample_valid
 	print("COMBAT_PRESSURE_PASS ", JSON.stringify({"passed": passed, "scenario": scenario_name}))
 	quit(0 if passed else 1)
+
+
+func _count_physics_nodes(node: Node, counts: Dictionary = {}) -> Dictionary:
+	if node.is_physics_processing() and node.can_process():
+		var script: Script = node.get_script()
+		var key := script.resource_path if script != null and not script.resource_path.is_empty() else node.get_class()
+		counts[key] = int(counts.get(key, 0)) + 1
+	for child in node.get_children():
+		_count_physics_nodes(child, counts)
+	return counts
 
 
 func _percentile(samples: Array[float], fraction: float) -> float:

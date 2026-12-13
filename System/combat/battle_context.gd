@@ -15,6 +15,8 @@ const CombatRng = preload("res://System/combat/combat_rng.gd")
 var _event_serial := 0
 var session_id: int = 0
 var accepting_events := true
+static var _flat_unit_control := "--flat-unit-control" in OS.get_cmdline_user_args()
+var use_rule_event_shortcut := "--no-rule-event-shortcut" not in OS.get_cmdline_user_args()
 var session_seed: int = 0
 var rng := RandomNumberGenerator.new()
 var combat_rng := RandomNumberGenerator.new()
@@ -206,6 +208,13 @@ func register_unit(unit: BaseUnit) -> void:
 	unit.runtime.session_id = session_id
 	unit.runtime.instance_id = id
 	unit.set_meta(&"_combat_context_ref", weakref(self))
+	if _flat_unit_control:
+		var control := _get_control_service()
+		if control != null:
+			control.register_unit_target(unit, unit.update_control_block_mask, unit._on_control_state_changed)
+		var buffs := resolve_buff_service()
+		if buffs != null and buffs.control_service != control:
+			buffs.control_service.register_unit_target(unit, unit.update_control_block_mask, unit._on_control_state_changed)
 	unit.logical_death.connect(_on_unit_left.bind(id), CONNECT_ONE_SHOT)
 	unit.tree_exiting.connect(_on_unit_tree_exiting.bind(id), CONNECT_ONE_SHOT)
 	if unit.player_group == 0 and not is_illu:
@@ -554,9 +563,22 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 	subscription.mounts[unit.get_instance_id()] = apply_bundle(unit_bundle, unit)
 
 
+func prepare_rule_only_event(event_name: StringName, source: Object, target: Object) -> bool:
+	if not accepting_events:
+		return false
+	if not use_rule_event_shortcut or rules.has_listeners(event_name, source, target):
+		return true
+	# Preserve event IDs and generated root IDs for subsequent events.
+	_event_serial += 1
+	return false
+
+
 func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> int:
 	if not accepting_events or (payload != null and payload.session_id != 0 and payload.session_id != session_id):
 		return 0
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	if Pressure.profile_scale_work:
+		Pressure.count_work(&"rule_events_emitted", 1)
 	if rules.presentation_port == null:
 		rules.presentation_port = _get_presentation_port()
 	if payload == null:

@@ -21,7 +21,7 @@ func style(color: Color, size_factor: float) -> void:
 
 
 static func announce(level: Node3D, target: Variant, caption: String, color: Color) -> void:
-	var position: Vector3 = target.global_position
+	var position: Vector3 = BaseUnit.world_position_of(target)
 	var ring := new()
 	level.add_child(ring)
 	ring.global_position = position + Vector3.UP * 0.2

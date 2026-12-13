@@ -72,6 +72,10 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _AreaEmitterRuntime extends EffectRuntime:
+	const ENEMY_GROUPS := [&"enemy"]
+	const ALLY_GROUPS := [&"ally"]
+	const COMBAT_GROUPS := [&"enemy", &"ally"]
+
 	var _def: AreaEffectEmitter
 	var _ctx: ExecutionContext
 	var _hit_ids: Dictionary = {}
@@ -79,6 +83,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 	var _active_leases: Dictionary = {} # target_id -> CombatTypes.Lease (WHILE_SOURCE_PRESENT)
 	var _present_targets: Dictionary = {} # target_id -> WeakRef
 	var _skill_sys_ref: WeakRef = null
+	var _buff_service_ref: WeakRef = null
 	var _query_buf: Array = []
 	var _current_ids: Dictionary = {}
 	var _reconcile_remaining := 0.0
@@ -118,6 +123,12 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		_sync_spatial_overlaps()
 
 	func _sync_spatial_overlaps() -> void:
+		var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+		var started := metrics.begin() if metrics.profile_phase2 else -1
+		_reconcile_spatial_overlaps()
+		metrics.end("area_overlap_reconcile", started)
+
+	func _reconcile_spatial_overlaps() -> void:
 		if disposed or _ctx == null:
 			return
 		var ss := _get_skill_system()
@@ -135,14 +146,12 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		var y_max := y_center + half_h
 
 		_current_ids.clear()
-		var groups_to_query: Array[StringName] = []
-		if (_def.collision_mask & 2) != 0 or _def.collision_mask == 0:
-			groups_to_query.append(&"enemy")
-		if (_def.collision_mask & 1) != 0:
-			groups_to_query.append(&"ally")
-		if groups_to_query.is_empty():
-			groups_to_query.append(&"enemy")
-			groups_to_query.append(&"ally")
+		var mask := _def.collision_mask & 3
+		var groups_to_query := COMBAT_GROUPS
+		if mask == 2 or _def.collision_mask == 0:
+			groups_to_query = ENEMY_GROUPS
+		elif mask == 1:
+			groups_to_query = ALLY_GROUPS
 
 		for grp in groups_to_query:
 			if _def.unordered_overlap_query:
@@ -175,13 +184,20 @@ class _AreaEmitterRuntime extends EffectRuntime:
 					_active_leases.erase(tid)
 
 	func _get_buff_service() -> BuffService:
+		if _buff_service_ref != null:
+			var cached := _buff_service_ref.get_ref() as BuffService
+			if cached != null:
+				return cached
 		var loop := Engine.get_main_loop()
 		if loop is SceneTree:
 			var sys_util := (loop as SceneTree).root.get_node_or_null(^"SystemUtil")
 			if is_instance_valid(sys_util):
 				var bs: Variant = sys_util.get(&"buff_system")
 				if is_instance_valid(bs):
-					return bs.get(&"buff_service") as BuffService
+					var service := bs.get(&"buff_service") as BuffService
+					if service != null:
+						_buff_service_ref = weakref(service)
+					return service
 		return null
 
 	func notify_body_entered(target: Object) -> void:

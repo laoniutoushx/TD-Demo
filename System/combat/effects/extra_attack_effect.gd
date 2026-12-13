@@ -1,6 +1,8 @@
 class_name ExtraAttackEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var ally_search_radius: float = 0.0
 @export var max_allies: int = 1
 @export var damage_ratio: float = 0.5
@@ -70,7 +72,7 @@ class _ExtraAttackRuntime extends EffectRuntime:
 				continue
 			if node.get(&"attack_value") == null or float(node.get(&"attack_value")) <= 0.0:
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			if Vector2(pos.x - origin.x, pos.z - origin.z).length_squared() <= radius_sq:
 				result.append(node)
 		return result
@@ -86,7 +88,7 @@ class _ExtraAttackRuntime extends EffectRuntime:
 				continue
 			if node.has_method(&"is_alive") and not node.call(&"is_alive"):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			var dsq := Vector2(pos.x - origin.x, pos.z - origin.z).length_squared()
 			if dsq <= range_sq and dsq < best_dist_sq:
 				best_dist_sq = dsq

@@ -11,6 +11,7 @@ signal next_level(code:String)	# scene code
 signal unit_logic_death(id:int, unit :BaseUnit)
 signal unit_physic_death(id:int, unit :BaseUnit)
 signal unit_take_damage(id:int, unit :BaseUnit, damage: float)
+signal damage_batch(targets: Array[BaseUnit], amounts: PackedFloat64Array)
 
 signal unit_level_up(id:int, unit :BaseUnit, level: int)
 

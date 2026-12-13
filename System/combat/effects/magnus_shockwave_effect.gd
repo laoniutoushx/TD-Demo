@@ -1,6 +1,8 @@
 class_name MagnusShockwaveEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var charge_duration: float = 0.35
@@ -46,7 +48,7 @@ class _MagnusShockwaveRuntime extends EffectRuntime:
 		var aim_pos: Vector3 = ctx.target_pos
 		var t_unit := ctx.get_target() as BaseUnit
 		if is_instance_valid(t_unit):
-			aim_pos = t_unit.global_position
+			aim_pos = WorldPose.position_of(t_unit)
 		var d := Vector3(aim_pos.x - _origin.x, 0.0, aim_pos.z - _origin.z)
 		_dir = d.normalized() if d.length_squared() > 0.01 else Vector3.FORWARD
 		_elapsed = 0.0
@@ -106,7 +108,7 @@ class _MagnusShockwaveRuntime extends EffectRuntime:
 			var uid := enemy.get_instance_id()
 			if _hit_ids.has(uid):
 				continue
-			var rel: Vector3 = enemy.global_position - _origin
+			var rel: Vector3 = WorldPose.position_of(enemy) - _origin
 			var proj_z := rel.x * _dir.x + rel.z * _dir.z
 			var proj_x := absf(rel.x * right.x + rel.z * right.z)
 			if proj_z >= (z_prev - 1.5) and proj_z <= (z_cur + 1.2) and proj_x <= half_w:
@@ -117,7 +119,7 @@ class _MagnusShockwaveRuntime extends EffectRuntime:
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and _def.impact_buff != null and buff_svc != null and enemy.is_alive():
 					buff_svc.acquire(_def.impact_buff, _source, enemy)
-				RTS_CTRL.add_trauma(0.10, enemy.global_position)
+				RTS_CTRL.add_trauma(0.10, WorldPose.position_of(enemy))
 
 	func _cleanup_vfx() -> void:
 		if is_instance_valid(_vfx):

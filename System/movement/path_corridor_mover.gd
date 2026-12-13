@@ -15,17 +15,76 @@ const DEFAULT_TURN_SPEED := 9.0
 const DEFAULT_LOOK_AHEAD := 1.6
 const DEFAULT_FINISH_RATIO := 0.98
 
+static var use_sampled_position := "--reuse-mover-sample" in OS.get_cmdline_user_args() and "--legacy-mover-sample" not in OS.get_cmdline_user_args()
+
+const PoseStore = preload("res://System/unit_system/enemy_pose_store.gd")
+var pose_store: PoseStore
+var pose_slot := -1
+var pose_authority := false
+var native_revision := -1
+var native_moved := false
+var range_bound := false
+
+
+func restore_motion() -> void:
+	if range_bound:
+		range_bound = false
+		progress = pose_store.native.distance_at(pose_slot)
+		var state: Vector3 = pose_store.native.finish_range(pose_slot)
+		_cached_yaw = state.x
+		_smoothed_speed = state.y
+		_seg_cursor = int(state.z)
+		native_moved = true
+	if native_moved:
+		_prev_world_pos = pose_store.get_world_position(pose_slot)
+		_move_direction = pose_store.native.direction(pose_slot)
+		native_moved = false
+	native_revision = -1
+
+
+static var callback_revision := 0
+
 var _body: Node3D = null
 var _baked_path: BakedPathDataScript = null
 var _seg_cursor: int = 0
 
-var progress: float = 0.0
-var lane_offset: float = 0.0
-var v_offset: float = 0.0
-var use_model_front: bool = true
-var look_ahead_distance: float = DEFAULT_LOOK_AHEAD
-var turn_speed: float = DEFAULT_TURN_SPEED
-var finish_ratio: float = DEFAULT_FINISH_RATIO
+var progress: float = 0.0:
+	get:
+		return pose_store.native.distance_at(pose_slot) if range_bound else progress
+	set(value):
+		if range_bound:
+			restore_motion()
+		progress = value
+var lane_offset: float = 0.0:
+	set(value):
+		if range_bound:
+			restore_motion()
+		lane_offset = value
+var v_offset: float = 0.0:
+	set(value):
+		if range_bound:
+			restore_motion()
+		v_offset = value
+var use_model_front: bool = true:
+	set(value):
+		if range_bound:
+			restore_motion()
+		use_model_front = value
+var look_ahead_distance: float = DEFAULT_LOOK_AHEAD:
+	set(value):
+		if range_bound:
+			restore_motion()
+		look_ahead_distance = value
+var turn_speed: float = DEFAULT_TURN_SPEED:
+	set(value):
+		if range_bound:
+			restore_motion()
+		turn_speed = value
+var finish_ratio: float = DEFAULT_FINISH_RATIO:
+	set(value):
+		if range_bound:
+			restore_motion()
+		finish_ratio = value
 
 var _finish_emitted: bool = false
 var _prev_world_pos: Vector3 = Vector3.ZERO
@@ -36,6 +95,8 @@ var _sampled_pos: Vector3 = Vector3.ZERO
 var _sampled_steer: Vector3 = Vector3.FORWARD
 var _cached_scale: Vector3 = Vector3.ONE
 var _cached_yaw: float = 0.0
+
+
 var _last_emitted_speed: float = -1.0
 var _last_emitted_desired: float = -1.0
 var _last_emitted_moving: bool = false
@@ -48,6 +109,7 @@ var _spatial_index_ref: WeakRef = null
 
 func bind_body(body: Node3D) -> void:
 	_body = body
+
 	_last_spatial_cx = -999999
 	_last_spatial_cz = -999999
 	_is_enemy_body = is_instance_valid(body) and body.is_in_group(&"enemy")
@@ -63,6 +125,7 @@ func bind_body(body: Node3D) -> void:
 
 
 func set_baked_path(baked_path: BakedPathDataScript, p_lane_offset: float = 0.0, snap_to_progress: bool = true) -> void:
+	restore_motion()
 	_baked_path = baked_path
 	lane_offset = p_lane_offset
 	_seg_cursor = 0
@@ -96,22 +159,25 @@ func set_progress_ratio(ratio: float) -> void:
 
 
 func get_move_direction() -> Vector3:
-	return _move_direction
+	return pose_store.native.direction(pose_slot) if native_moved or range_bound else _move_direction
 
 
-func reset_motion_sample() -> void:
+func reset_motion_sample(capture_position := true) -> void:
+	restore_motion()
 	_has_motion_sample = false
-	if is_instance_valid(_body) and _body.is_inside_tree():
+	if capture_position and not use_sampled_position and is_instance_valid(_body) and _body.is_inside_tree():
 		_prev_world_pos = _body.global_position
 
 
 func reset_for_idle(desired_speed: float, can_move: bool) -> void:
+	restore_motion()
 	_smoothed_speed = 0.0
 	_has_motion_sample = false
 	_emit_locomotion_if_changed(0.0, desired_speed, false, can_move)
 
 
 func snap_to_distance(dist: float) -> void:
+	restore_motion()
 	if _baked_path == null or not _baked_path.is_valid_path() or not is_instance_valid(_body):
 		return
 	_seg_cursor = _baked_path.sample_pose_into(dist, _seg_cursor, lane_offset, look_ahead_distance, self)
@@ -122,6 +188,8 @@ func snap_to_distance(dist: float) -> void:
 	_cached_yaw = _direction_to_yaw(steer_dir)
 	if _body.is_inside_tree():
 		_body.global_transform = Transform3D(Basis.from_euler(Vector3(0.0, _cached_yaw, 0.0)).scaled(_cached_scale), pos)
+		if pose_store != null:
+			pose_store.publish(pose_slot, _body.global_transform, progress, 0.0)
 		_sync_spatial_cell_if_changed(pos)
 	else:
 		_body.position = pos
@@ -131,6 +199,8 @@ func snap_to_distance(dist: float) -> void:
 
 
 func step(delta: float, desired_speed: float, is_moving: bool, can_move: bool, speed_multiplier: float = 1.0) -> void:
+	if native_moved or range_bound:
+		restore_motion()
 	if not is_moving or not can_move:
 		_smoothed_speed = 0.0
 		_has_motion_sample = false
@@ -141,9 +211,10 @@ func step(delta: float, desired_speed: float, is_moving: bool, can_move: bool, s
 		return
 
 	if not _has_motion_sample:
-		_prev_world_pos = _body.global_position
+		_prev_world_pos = pose_store.get_world_position(pose_slot) if pose_authority else _body.global_position
 		_has_motion_sample = true
 
+	var sampled_position := Vector3.ZERO
 	var step_speed: float = maxf(0.0, desired_speed) * maxf(0.0, speed_multiplier)
 	progress += delta * step_speed
 
@@ -151,19 +222,46 @@ func step(delta: float, desired_speed: float, is_moving: bool, can_move: bool, s
 		_seg_cursor = _baked_path.sample_pose_into(progress, _seg_cursor, lane_offset, look_ahead_distance, self)
 		var target_pos: Vector3 = _sampled_pos
 		target_pos.y += v_offset
-		var steer_dir: Vector3 = _sampled_steer
-		_move_direction = steer_dir
-		var target_yaw: float = _direction_to_yaw(steer_dir)
-		var eff_turn: float = turn_speed if turn_speed > 0.0 else DEFAULT_TURN_SPEED
-		_cached_yaw = lerp_angle(_cached_yaw, target_yaw, clampf(delta * eff_turn, 0.0, 1.0))
-		_body.global_transform = Transform3D(Basis.from_euler(Vector3(0.0, _cached_yaw, 0.0)).scaled(_cached_scale), target_pos)
-		_sync_spatial_cell_if_changed(target_pos)
+		commit_sample(delta, desired_speed, step_speed, target_pos)
+		return
+	elif use_sampled_position:
+		sampled_position = _body.global_position
 
-		if not _finish_emitted and get_progress_ratio() >= finish_ratio:
-			_finish_emitted = true
-			path_progress_reached_end.emit(get_progress_ratio())
+	if not use_sampled_position:
+		sampled_position = _body.global_position
+	var actual_spd: float = _sample_horizontal_speed(delta, step_speed, sampled_position)
+	_emit_locomotion_if_changed(actual_spd, desired_speed, true, true)
 
-	var actual_spd: float = _sample_horizontal_speed(delta, step_speed)
+
+func commit_sample(delta: float, desired_speed: float, step_speed: float, target_pos: Vector3) -> void:
+	var sampled_position := Vector3.ZERO
+	var steer_dir: Vector3 = _sampled_steer
+	_move_direction = steer_dir
+	var target_yaw: float = _direction_to_yaw(steer_dir)
+	var eff_turn: float = turn_speed if turn_speed > 0.0 else DEFAULT_TURN_SPEED
+	_cached_yaw = lerp_angle(_cached_yaw, target_yaw, clampf(delta * eff_turn, 0.0, 1.0))
+	var basis := Basis.from_euler(Vector3(0.0, _cached_yaw, 0.0)).scaled(_cached_scale)
+	var pose := Transform3D(basis, target_pos)
+	if not pose_authority:
+		_body.global_transform = pose
+	if pose_store != null:
+		pose_store.publish(pose_slot, pose, progress, delta)
+	_sync_spatial_cell_if_changed(target_pos)
+	if use_sampled_position or pose_authority:
+		sampled_position = target_pos
+	if not _finish_emitted and get_progress_ratio() >= finish_ratio:
+		_finish_emitted = true
+		if pose_authority:
+			pose_store.sync_actor_pose(_body, pose_slot)
+		callback_revision += 1
+		path_progress_reached_end.emit(get_progress_ratio())
+		if not is_instance_valid(_body) or not _body.is_inside_tree():
+			return
+		if use_sampled_position or pose_authority:
+			sampled_position = _body.global_position
+	if not use_sampled_position and not pose_authority:
+		sampled_position = _body.global_position
+	var actual_spd: float = _sample_horizontal_speed(delta, step_speed, sampled_position)
 	_emit_locomotion_if_changed(actual_spd, desired_speed, true, true)
 
 
@@ -178,14 +276,15 @@ func _emit_locomotion_if_changed(actual_speed: float, desired_speed: float, is_m
 		_last_emitted_desired = desired_speed
 		_last_emitted_moving = is_moving
 		_last_emitted_can_move = can_move
+		callback_revision += 1
 		locomotion_updated.emit(actual_speed, desired_speed, is_moving, can_move)
 
 
-func _sample_horizontal_speed(delta: float, reference_speed: float) -> float:
-	if delta <= 0.0 or not is_instance_valid(_body):
+func _sample_horizontal_speed(delta: float, reference_speed: float, cur_pos: Vector3) -> float:
+	if delta <= 0.0:
 		return 0.0
-	var cur_pos: Vector3 = _body.global_position
-	var horiz_dist: float = Vector2(cur_pos.x - _prev_world_pos.x, cur_pos.z - _prev_world_pos.z).length()
+	var offset := Vector2(cur_pos.x - _prev_world_pos.x, cur_pos.z - _prev_world_pos.z)
+	var horiz_dist := offset.length()
 	_prev_world_pos = cur_pos
 	var raw_speed: float = horiz_dist / delta
 	var teleport_limit: float = maxf(reference_speed, 10.0) * 4.0

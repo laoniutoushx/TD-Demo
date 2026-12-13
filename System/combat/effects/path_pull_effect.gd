@@ -1,6 +1,8 @@
 class_name PathPullEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 enum Mode {
 	PULL_TO_CENTER,
 	PUSH_BACK,
@@ -33,7 +35,7 @@ class _PathPullRuntime extends EffectRuntime:
 			for e in SkillSystem.query_enemies_or_all(origin, _def.aoe_radius, true):
 				if not is_instance_valid(e) or not (e is Node3D) or not (e as Node3D).is_inside_tree():
 					continue
-				var pos: Vector3 = (e as Node3D).global_position
+				var pos: Vector3 = WorldPose.position_of(e)
 				var dx := pos.x - origin.x
 				var dz := pos.z - origin.z
 				if dx * dx + dz * dz <= r_sq:

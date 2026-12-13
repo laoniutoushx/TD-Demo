@@ -32,7 +32,7 @@ var _crystal_mat: ShaderMaterial = null
 var _center_mm: MultiMeshInstance3D = null
 var _ring_mm: MultiMeshInstance3D = null
 var _ring_dirs: Array[Vector3] = []
-var _ring_bases: Array[Basis] = []
+var _ring_transform_buffer := PackedFloat32Array()
 var _last_ring_radius: float = -1.0
 
 
@@ -138,12 +138,11 @@ func _build_spike_clusters() -> void:
 
 	# 2. Perimeter glacial outcrops (30 shards in 1 MultiMeshInstance3D)
 	_ring_dirs.clear()
-	_ring_bases.clear()
+	_ring_transform_buffer.clear()
 	var r_mm := MultiMesh.new()
 	r_mm.transform_format = MultiMesh.TRANSFORM_3D
 	r_mm.mesh = mesh
 	r_mm.instance_count = 30
-	var idx := 0
 	for c in range(10):
 		var base_ang := (float(c) / 10.0) * TAU + rng.randf_range(-0.14, 0.14)
 		for sub in range(3):
@@ -157,9 +156,12 @@ func _build_spike_clusters() -> void:
 			var b := Basis(Vector3.UP, -ang) * Basis(Vector3.FORWARD, -tilt)
 			b = b.scaled(Vector3(w, h, w))
 			_ring_dirs.append(dir)
-			_ring_bases.append(b)
-			r_mm.set_instance_transform(idx, Transform3D(b, dir))
-			idx += 1
+			_ring_transform_buffer.append_array(PackedFloat32Array([
+				b.x.x, b.y.x, b.z.x, dir.x,
+				b.x.y, b.y.y, b.z.y, dir.y,
+				b.x.z, b.y.z, b.z.z, dir.z,
+			]))
+	r_mm.buffer = _ring_transform_buffer
 	_ring_mm = MultiMeshInstance3D.new()
 	_ring_mm.multimesh = r_mm
 	_ring_mm.material_override = _crystal_mat
@@ -176,8 +178,13 @@ func _position_ring_spikes(radius: float, height_mult: float) -> void:
 		return
 	_last_ring_radius = radius
 	var mm := _ring_mm.multimesh
+	# Each 3D transform is three rows of four floats. Only X/Z translation changes.
 	for i in range(_ring_dirs.size()):
-		mm.set_instance_transform(i, Transform3D(_ring_bases[i], _ring_dirs[i] * radius))
+		var offset := i * 12
+		var direction := _ring_dirs[i]
+		_ring_transform_buffer[offset + 3] = direction.x * radius
+		_ring_transform_buffer[offset + 11] = direction.z * radius
+	mm.buffer = _ring_transform_buffer
 
 
 func _set_frost_light_energy(energy: float) -> void:

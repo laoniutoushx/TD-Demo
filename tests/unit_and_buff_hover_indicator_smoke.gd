@@ -166,6 +166,22 @@ func _run() -> void:
 	enemy_scene.armor_shell_remaining = 300.0
 	enemy_scene.attack_range = 0.0
 
+	if "--legacy-unit-hud" not in OS.get_cmdline_user_args():
+		var bars: Variant = get_first_node_in_group(&"screen_health_bars")
+		var enemy_id: int = enemy_scene.get_instance_id()
+		var previous_health: float = enemy_scene.health
+		var snapshot: float = bars.states[enemy_id].health
+		enemy_scene.health -= 1.0
+		sig_bus.unit_take_damage.emit(enemy_id, enemy_scene, 1.0)
+		enemy_scene.health -= 2.0
+		sig_bus.unit_take_damage.emit(enemy_id, enemy_scene, 2.0)
+		assert(is_equal_approx(enemy_scene.health, previous_health - 3.0), "Logic health updates immediately")
+		assert(bars._dirty_ids.has(enemy_id) and bars.states[enemy_id].health == snapshot, "HUD damage signals share a pending update")
+		await process_frame
+		await process_frame
+		assert(not bars._dirty_ids.has(enemy_id) and is_equal_approx(bars.states[enemy_id].health, enemy_scene.health), "HUD reconciles the final health snapshot")
+		enemy_scene.health = previous_health
+
 	sig_bus.player_selected_units.emit({enemy_scene.get_instance_id(): enemy_scene}, Vector3.ZERO, 0)
 	await process_frame
 	var enemy_slot = sel_bar.get_child(0)

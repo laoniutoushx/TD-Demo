@@ -17,6 +17,7 @@ class CompiledAbility extends RefCounted:
 	var definition: AbilityDefinition
 	var phase_map: Dictionary = {}
 	var entry_phase: StringName = &""
+	var has_explicit_commit := false
 
 
 static func validate(definition: AbilityDefinition) -> Diagnostics:
@@ -155,4 +156,5 @@ static func compile(definition: AbilityDefinition) -> Dictionary:
 	plan.entry_phase = definition.entry_phase
 	for p in definition.phases:
 		plan.phase_map[p.phase_id] = p
+		plan.has_explicit_commit = plan.has_explicit_commit or p.commits_cost
 	return {"ok": true, "plan": plan, "diagnostics": diag}

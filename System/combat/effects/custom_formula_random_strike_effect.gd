@@ -1,6 +1,8 @@
 class_name CustomFormulaRandomStrikeEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export_range(0.0, 1.0, 0.01) var trigger_chance: float = 0.35
 @export var search_radius: float = 9.0
 @export var target_count: int = 2
@@ -61,7 +63,7 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 
 		var center := ctx.target_pos
 		if is_instance_valid(primary) and primary is Node3D:
-			center = (primary as Node3D).global_position
+			center = WorldPose.position_of(primary)
 		elif source is Node3D:
 			center = (source as Node3D).global_position
 
@@ -79,7 +81,7 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 				continue
 			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
 				continue
-			var pos: Vector3 = (node as Node3D).global_position
+			var pos: Vector3 = WorldPose.position_of(node)
 			if Vector2(pos.x - center.x, pos.z - center.z).length_squared() <= r_sq:
 				candidates.append(node)
 		if candidates.is_empty():

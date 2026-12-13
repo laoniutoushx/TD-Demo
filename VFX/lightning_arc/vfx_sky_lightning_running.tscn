@@ -9,9 +9,6 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_bolt"]
 render_priority = 3
 shader = ExtResource("2_bsh")
-shader_parameter/core_color = Color(5.5, 7.5, 12, 1)
-shader_parameter/glow_color = Color(0.32, 1.15, 4.8, 1)
-shader_parameter/intensity = 0.0
 
 [sub_resource type="ArrayMesh" id="ArrayMesh_bolt"]
 
@@ -21,7 +18,6 @@ shader = ExtResource("3_gsh")
 shader_parameter/hot_color = Color(4, 6, 10, 1)
 shader_parameter/shock_color = Color(0.35, 1.25, 4.5, 1)
 shader_parameter/ember_color = Color(0.65, 0.35, 1.8, 0.9)
-shader_parameter/progress = 0.0
 
 [sub_resource type="QuadMesh" id="QuadMesh_scorch"]
 material = SubResource("ShaderMaterial_scorch")

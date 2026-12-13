@@ -45,7 +45,8 @@ func step_flight(delta: float) -> void:
 	if (not independent and not is_instance_valid(source)) or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree() or target.is_logic_dead() or speed <= 0.0 or _elapsed >= max_lifetime:
 		queue_free()
 		return
-	var target_pos := Vector3(target.global_position.x, target._height * 0.5, target.global_position.z)
+	var target_pos: Vector3 = target.get_world_position() if (target as Variant) is BaseUnit else target.global_position
+	target_pos.y = target._height * 0.5
 	var distance := fire_pos.distance_to(target_pos)
 	lerp_pos = clampf(lerp_pos + delta * speed / maxf(distance, 0.001), 0.0, 1.0)
 	var straight_pos := fire_pos.lerp(target_pos, lerp_pos)

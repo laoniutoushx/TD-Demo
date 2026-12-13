@@ -1,6 +1,8 @@
 class_name TimeLockEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
 const VOID_MAT_PATH := "res://Asserts/shared/shader/3d/illusion_void_mat.tres"
@@ -94,18 +96,18 @@ class _TimeLockPhantomZone extends RefCounted:
 		var t3d := target as Node3D
 		var offset := Vector3(1.4, 0.0, 0.0)
 		if source is Node3D and (source as Node3D).is_inside_tree():
-			var dir := ((source as Node3D).global_position - t3d.global_position)
+			var dir := ((source as Node3D).global_position - WorldPose.position_of(t3d))
 			dir.y = 0.0
 			if dir.length_squared() > 0.01:
 				offset = dir.normalized() * 1.4
-		var p_pos := t3d.global_position + offset
+		var p_pos := WorldPose.position_of(t3d) + offset
 
 		var mat := ResourceLoader.load(VOID_MAT_PATH) as Material
 		_phantom_node = Node3D.new()
 		_phantom_node.name = "TimeLockPhantom"
 		parent.add_child(_phantom_node)
 		_phantom_node.global_position = p_pos
-		var look_tgt := Vector3(t3d.global_position.x, p_pos.y, t3d.global_position.z)
+		var look_tgt := Vector3(WorldPose.position_of(t3d).x, p_pos.y, WorldPose.position_of(t3d).z)
 		if look_tgt.distance_squared_to(p_pos) > 0.001:
 			_phantom_node.look_at(look_tgt, Vector3.UP)
 
@@ -182,8 +184,8 @@ class _TimeLockPhantomZone extends RefCounted:
 
 		if target is Node3D and (target as Node3D).is_inside_tree():
 			var h: float = float(target.get(&"_height")) if target.get(&"_height") != null else 1.2
-			_spawn_vfx("stun", (target as Node3D).global_position + Vector3.UP * (h * 0.8))
-			_spawn_vfx("hit_sparks", (target as Node3D).global_position + Vector3.UP * (h * 0.5))
+			_spawn_vfx("stun", WorldPose.position_of(target) + Vector3.UP * (h * 0.8))
+			_spawn_vfx("hit_sparks", WorldPose.position_of(target) + Vector3.UP * (h * 0.5))
 
 	func _cleanup() -> void:
 		if _cleaned_up:

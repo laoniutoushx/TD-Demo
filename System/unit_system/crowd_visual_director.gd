@@ -11,6 +11,8 @@ const LOD1_ENTER_COUNT := 60
 const LOD1_EXIT_COUNT := 50
 const LOD2_ENTER_COUNT := 120
 const LOD2_EXIT_COUNT := 105
+const LOD3_ENTER_COUNT := 300
+const LOD3_EXIT_COUNT := 275
 const MAX_BLOB_SHADOWS := 1024
 
 const BLOB_SHADER_CODE := """
@@ -34,6 +36,9 @@ var _shadow_radius: Dictionary = {} # instance_id -> float
 var _contact_shadows_active: bool = false
 var _loco_lod_step: int = 1
 var _frame_idx: int = 0
+var _regular_count := 0
+var _stagger_control_poses := false
+var _deep_walk_lod := false
 
 var _mm_inst: MultiMeshInstance3D = null
 var _multimesh: MultiMesh = null
@@ -41,6 +46,8 @@ var _multimesh: MultiMesh = null
 
 func _ready() -> void:
 	add_to_group("crowd_visual_director")
+	_stagger_control_poses = "--stagger-crowd-control-poses" in OS.get_cmdline_user_args()
+	_deep_walk_lod = "--legacy-crowd-walk-lod" not in OS.get_cmdline_user_args()
 	_setup_multimesh()
 
 
@@ -78,7 +85,9 @@ func register_enemy(enemy: Enemy) -> void:
 	_enemy_idx[eid] = _enemies.size()
 	_enemies.append(enemy)
 	_is_regular[eid] = regular
-	_shadow_radius[eid] = _compute_shadow_scale(enemy)
+	_regular_count += int(regular)
+	var radius := _compute_shadow_scale(enemy)
+	_shadow_radius[eid] = radius
 
 	if regular:
 		if _contact_shadows_active:
@@ -86,6 +95,12 @@ func register_enemy(enemy: Enemy) -> void:
 		if _loco_lod_step > 1:
 			enemy.get_animation_controller().set_locomotion_lod_interval(_loco_lod_step, eid % _loco_lod_step)
 	_evaluate_hysteresis()
+	if regular and _regular_count == LOD2_ENTER_COUNT + 1 and _stagger_control_poses:
+		for member in _enemies:
+			if is_instance_valid(member):
+				member.crowd_defers_control_pose = bool(_is_regular.get(member.get_instance_id(), false))
+	else:
+		enemy.crowd_defers_control_pose = regular and defers_control_pose()
 
 
 func unregister_enemy(enemy: Enemy) -> void:
@@ -105,12 +120,21 @@ func unregister_enemy(enemy: Enemy) -> void:
 	_enemy_idx.erase(eid)
 	var regular := bool(_is_regular.get(eid, false))
 	_is_regular.erase(eid)
+	_regular_count -= int(regular)
 	_shadow_radius.erase(eid)
 
+	if is_instance_valid(enemy):
+		enemy.crowd_defers_control_pose = false
 	if is_instance_valid(enemy) and regular:
 		if _contact_shadows_active:
 			enemy.set_cast_shadows_enabled(true)
+		enemy.set_crowd_control_pose_mode(false)
 		enemy.get_animation_controller().set_locomotion_lod_interval(1, 0)
+	if _stagger_control_poses and regular and _regular_count == LOD2_ENTER_COUNT:
+		for remaining in _enemies:
+			if is_instance_valid(remaining) and bool(_is_regular.get(remaining.get_instance_id(), false)):
+				remaining.crowd_defers_control_pose = false
+				remaining.set_crowd_control_pose_mode(false)
 	_evaluate_hysteresis()
 
 
@@ -149,7 +173,7 @@ func _evaluate_hysteresis() -> void:
 				enemy.set_cast_shadows_enabled(not next_shadows)
 
 	# 2. Pure-locomotion animation LOD hysteresis (30Hz: >60/<50, 20Hz: >120/<105)
-	var next_lod := _loco_lod_step
+	var next_lod := mini(_loco_lod_step, 3)
 	if _loco_lod_step == 1:
 		if count > LOD2_ENTER_COUNT:
 			next_lod = 3
@@ -166,6 +190,9 @@ func _evaluate_hysteresis() -> void:
 		elif count < LOD2_EXIT_COUNT:
 			next_lod = 2
 
+	if _deep_walk_lod and (_regular_count > LOD3_ENTER_COUNT or (_loco_lod_step == 5 and _regular_count >= LOD3_EXIT_COUNT)):
+		next_lod = 5
+
 	if next_lod != _loco_lod_step:
 		_loco_lod_step = next_lod
 		for enemy in _enemies:
@@ -175,7 +202,18 @@ func _evaluate_hysteresis() -> void:
 					enemy.get_animation_controller().set_locomotion_lod_interval(next_lod, eid % next_lod)
 
 
+func defers_control_pose() -> bool:
+	return _stagger_control_poses and _regular_count > LOD2_ENTER_COUNT
+
+
 func _process(delta: float) -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.process_begin()
+	_process_profiled(delta)
+	metrics.process_end("crowd_director", started)
+
+
+func _process_profiled(delta: float) -> void:
 	if _enemies.is_empty():
 		if _mm_inst.visible:
 			_multimesh.visible_instance_count = 0
@@ -184,6 +222,7 @@ func _process(delta: float) -> void:
 	_frame_idx += 1
 	var tick_lod := _loco_lod_step > 1
 	var write_shadows := _contact_shadows_active
+	var defer_control_pose := defers_control_pose()
 	var shadow_count := 0
 
 	for i in range(_enemies.size() - 1, -1, -1):
@@ -192,8 +231,11 @@ func _process(delta: float) -> void:
 			unregister_enemy(enemy)
 			continue
 		var eid := enemy.get_instance_id()
-		if not bool(_is_regular.get(eid, false)):
+		var regular := bool(_is_regular.get(eid, false))
+		if not regular:
 			continue
+		if defer_control_pose and (_frame_idx + eid % 3) % 3 == 0:
+			enemy.flush_crowd_control_pose()
 		if tick_lod:
 			enemy.get_animation_controller().tick_locomotion_lod(delta, _frame_idx)
 		var enemy_n3d := (enemy as Variant) as Node3D

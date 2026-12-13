@@ -95,73 +95,6 @@ bool should_hide_for_corner(vec2 uv, vec2 texture_pixel_size) {
                   min(corner_radius, max_r));
 }
 
-// 通用边框检测函数
-bool detectBorder(vec2 uv, vec2 texture_pixel_size, sampler2D texture,
-                  float border_w, int border_p, bool is_inside) {
-    // 首先检查当前像素是否应该因为圆角而被隐藏
-    bool current_hidden = should_hide_for_corner(uv, texture_pixel_size);
-
-    // 获取当前像素的alpha值
-    float current_alpha = texture(texture, uv).a;
-    bool current_transparent = current_alpha <= 0.0 || current_hidden;
-
-    for (float i = -ceil(border_w); i <= ceil(border_w); i++) {
-        float x = abs(i) > border_w ? border_w * sign(i) : i;
-        float offset;
-
-        if (border_p == 0) {                           // 菱形边框
-            offset = border_w - abs(x);
-        } else if (border_p == 1) {                    // 圆形边框
-            offset = floor(sqrt(pow(border_w + 0.5, 2) - x * x));
-        } else if (border_p == 2) {                    // 方形边框
-            offset = border_w;
-        }
-
-        for (float j = -ceil(offset); j <= ceil(offset); j++) {
-            float y = abs(j) > offset ? offset * sign(j) : j;
-            vec2 xy = uv + texture_pixel_size * vec2(x, y);
-
-            // 检查采样点是否在纹理范围内
-            bool in_bounds = (xy == clamp(xy, vec2(0.0), vec2(1.0)));
-
-            // 检查采样点是否应该因为圆角而被隐藏
-            bool neighbor_hidden = should_hide_for_corner(xy, texture_pixel_size);
-
-            // 检查采样点的alpha值
-            float neighbor_alpha = in_bounds ? texture(texture, xy).a : 0.0;
-            bool neighbor_transparent = !in_bounds || neighbor_alpha <= 0.0 || neighbor_hidden;
-
-            // 边框检测逻辑：如果当前像素和邻居像素的透明状态不同，则认为是边框
-            if (is_inside) {
-                // 内边框：当前像素不透明，邻居像素透明
-                if (!current_transparent && neighbor_transparent) {
-                    return true;
-                }
-            } else {
-                // 外边框：当前像素透明，邻居像素不透明
-                if (current_transparent && !neighbor_transparent) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-// 默认边框检测函数
-bool hasDefaultBorder(vec2 uv, vec2 texture_pixel_size, sampler2D texture) {
-    if (!show_default_border) return false;
-    return detectBorder(uv, texture_pixel_size, texture,
-                       default_border_width, default_border_pattern, default_inside);
-}
-
-// 第二边框检测函数
-bool hasSecondBorder(vec2 uv, vec2 texture_pixel_size, sampler2D texture) {
-    if (!show_border) return false;
-    return detectBorder(uv, texture_pixel_size, texture,
-                       border_width, border_pattern, inside);
-}
-
 // 顶点着色器
 void vertex() {
     // 计算需要的最大边框宽度来扩展顶点
@@ -193,15 +126,6 @@ void fragment() {
         // 直接使用原始UV坐标采样纹理，不进行缩放
         texture_color = texture(TEXTURE, uv);
 
-        // 检查是否是默认边框位置
-        if (hasDefaultBorder(uv, TEXTURE_PIXEL_SIZE, TEXTURE)) {
-            is_default_border = true;
-        }
-
-        // 检查是否是第二边框位置
-        if (hasSecondBorder(uv, TEXTURE_PIXEL_SIZE, TEXTURE)) {
-            is_second_border = true;
-        }
     }
     // 处理外边框模式或无边框模式
     else {
@@ -225,15 +149,67 @@ void fragment() {
         if (uv == clamp(uv, vec2(0.0), vec2(1.0))) {
             texture_color = texture(TEXTURE, uv);
 
-            if (hasDefaultBorder(UV, TEXTURE_PIXEL_SIZE, TEXTURE)) {
-                is_default_border = true;
-            }
-
-            if (hasSecondBorder(UV, TEXTURE_PIXEL_SIZE, TEXTURE)) {
-                is_second_border = true;
-            }
         } else {
             texture_color = vec4(0.0);
+        }
+    }
+
+    // Keep the canvas sampler in fragment scope for all rendering backends.
+    if (uv == clamp(uv, vec2(0.0), vec2(1.0))) {
+        for (int layer = 0; layer < 2; layer++) {
+            if (!(layer == 0 ? show_default_border : show_border)) continue;
+            float border_w = layer == 0 ? default_border_width : border_width;
+            int border_p = layer == 0 ? default_border_pattern : border_pattern;
+            bool is_inside = layer == 0 ? default_inside : inside;
+            bool found = false;
+            bool current_hidden = should_hide_for_corner(UV, TEXTURE_PIXEL_SIZE);
+
+            // 获取当前像素的alpha值
+            float current_alpha = texture(TEXTURE, UV).a;
+            bool current_transparent = current_alpha <= 0.0 || current_hidden;
+
+            for (float i = -ceil(border_w); i <= ceil(border_w) && !found; i++) {
+                float x = abs(i) > border_w ? border_w * sign(i) : i;
+                float offset;
+
+                if (border_p == 0) {                           // 菱形边框
+                    offset = border_w - abs(x);
+                } else if (border_p == 1) {                    // 圆形边框
+                    offset = floor(sqrt(pow(border_w + 0.5, 2) - x * x));
+                } else if (border_p == 2) {                    // 方形边框
+                    offset = border_w;
+                }
+
+                for (float j = -ceil(offset); j <= ceil(offset); j++) {
+                    float y = abs(j) > offset ? offset * sign(j) : j;
+                    vec2 xy = UV + TEXTURE_PIXEL_SIZE * vec2(x, y);
+
+                    // 检查采样点是否在纹理范围内
+                    bool in_bounds = (xy == clamp(xy, vec2(0.0), vec2(1.0)));
+
+                    // 检查采样点是否应该因为圆角而被隐藏
+                    bool neighbor_hidden = should_hide_for_corner(xy, TEXTURE_PIXEL_SIZE);
+
+                    // 检查采样点的alpha值
+                    float neighbor_alpha = in_bounds ? texture(TEXTURE, xy).a : 0.0;
+                    bool neighbor_transparent = !in_bounds || neighbor_alpha <= 0.0 || neighbor_hidden;
+
+                    // 边框检测逻辑：如果当前像素和邻居像素的透明状态不同，则认为是边框
+                    if (is_inside) {
+                        // 内边框：当前像素不透明，邻居像素透明
+                        if (!current_transparent && neighbor_transparent) {
+                            found = true; break;
+                        }
+                    } else {
+                        // 外边框：当前像素透明，邻居像素不透明
+                        if (current_transparent && !neighbor_transparent) {
+                            found = true; break;
+                        }
+                    }
+                }
+            }
+            if (layer == 0) is_default_border = found;
+            else is_second_border = found;
         }
     }
 

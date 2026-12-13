@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var max_targets: int = 4
@@ -88,7 +90,7 @@ class _ForkedLightningRuntime extends EffectRuntime:
 			if is_instance_valid(dmg_sys):
 				dmg_sys.call(&"skill_damage", skill, source_unit, target)
 
-		RTS_CTRL.add_trauma(0.18, primary_target.global_position)
+		RTS_CTRL.add_trauma(0.18, WorldPose.position_of(primary_target))
 		var aud := str(_def.get(&"audio_impact"))
 		if not aud.is_empty():
 			CommonUtil.play_audio(primary_target, aud, float(_def.get(&"audio_impact_vol")))
@@ -108,7 +110,7 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		if max_targets <= 1 or not is_instance_valid(source_unit):
 			return result
 		var s_pos: Vector3 = source_unit.global_position
-		var p_pos: Vector3 = primary_target.global_position
+		var p_pos: Vector3 = WorldPose.position_of(primary_target)
 		var fwd_2d := Vector2(p_pos.x - s_pos.x, p_pos.z - s_pos.z)
 		fwd_2d = Vector2(1.0, 0.0) if fwd_2d.length_squared() < 1e-6 else fwd_2d.normalized()
 		var cos_half := cos(deg_to_rad(clampf(cone_angle_deg, 10.0, 360.0) * 0.5))
@@ -122,7 +124,7 @@ class _ForkedLightningRuntime extends EffectRuntime:
 			if seen_ids.has(cid) or (c.has_method("is_alive") and not c.is_alive()):
 				continue
 			seen_ids[cid] = true
-			var c_pos: Vector3 = c.global_position
+			var c_pos: Vector3 = WorldPose.position_of(c)
 			var dir_2d := Vector2(c_pos.x - s_pos.x, c_pos.z - s_pos.z)
 			var entry := {"unit": c, "dist_sq": p_pos.distance_squared_to(c_pos)}
 			if dir_2d.length_squared() < 1e-6 or dir_2d.normalized().dot(fwd_2d) >= cos_half:

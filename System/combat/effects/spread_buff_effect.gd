@@ -1,6 +1,8 @@
 class_name SpreadBuffEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var buff_definition: BuffDefinition = null
 @export var buff_resource_path: String = ""
 @export var radius: float = 6.0
@@ -42,7 +44,7 @@ class _SpreadBuffRuntime extends EffectRuntime:
 		var target := ctx.get_target()
 		var origin: Vector3 = ctx.target_pos
 		if origin == Vector3.ZERO and is_instance_valid(target) and target is Node3D and (target as Node3D).is_inside_tree():
-			origin = (target as Node3D).global_position
+			origin = WorldPose.position_of(target)
 		var source := ctx.get_source()
 		var applied := 0
 		for e in SkillSystem.query_enemies_or_all(origin, _def.radius, false):
@@ -52,6 +54,6 @@ class _SpreadBuffRuntime extends EffectRuntime:
 				continue
 			if not (e as BaseUnit).is_alive() or not (e as Node3D).is_inside_tree():
 				continue
-			if (e as Node3D).global_position.distance_to(origin) <= _def.radius:
+			if WorldPose.position_of(e).distance_to(origin) <= _def.radius:
 				bs.acquire(bdef, source if is_instance_valid(source) else self, e, ctx.source_snapshot)
 				applied += 1

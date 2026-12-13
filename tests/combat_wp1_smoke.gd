@@ -36,9 +36,25 @@ func _run() -> void:
 	var attr_svc := AttributeServiceScript.new()
 	var ctrl_svc := ControlServiceScript.new()
 	var buff_svc := BuffServiceScript.new(attr_svc, ctrl_svc)
+	if "--flat-unit-control" in OS.get_cmdline_user_args():
+		var probe := MockUnit.new()
+		ctrl_svc.register_unit_target(probe, func(_cap: StringName, _allowed: bool) -> void: pass, probe._on_control_state_changed)
+		var first := ctrl_svc.acquire(probe, &"CanMove")
+		var stale := CombatTypesScript.Lease.create(first.id, first.generation, &"control")
+		ctrl_svc.release(first)
+		var current := ctrl_svc.acquire(probe, &"CanMove")
+		assert(current.id == stale.id and current.generation != stale.generation)
+		ctrl_svc.release(stale)
+		assert(not ctrl_svc.is_allowed(probe, &"CanMove"), "A stale handle must not release a reused slot")
+		var custom := ctrl_svc.acquire(probe, &"CustomControl")
+		ctrl_svc.clear_target(probe.get_instance_id())
+		assert(ctrl_svc.is_allowed(probe, &"CanMove") and ctrl_svc.is_allowed(probe, &"CustomControl"))
+		ctrl_svc.release(current)
+		ctrl_svc.release(custom)
 
 	# 1. StrongestMagnitude slow (20% non-stacking, stronger 40% overrides, then falls back to 20%)
 	var unit := MockUnit.new()
+	ctrl_svc.register_unit_target(unit, func(_cap: StringName, _allowed: bool) -> void: pass, unit._on_control_state_changed)
 	var slow20 := _make_slow_def(&"slow20", &"move_slow", 0.8)
 	var slow40 := _make_slow_def(&"slow40", &"move_slow", 0.6)
 	var src1 := RefCounted.new()
@@ -93,6 +109,30 @@ func _run() -> void:
 	assert(ctrl_svc.is_allowed(unit, &"CanMove"), "both expired -> CanMove restored")
 	buff_svc.release(ls1)
 	buff_svc.release(ls2)
+	if "--compact-stuns" in OS.get_cmdline_user_args():
+		var compact := stun_def.duplicate() as BuffDefinitionScript
+		compact.controls = [&"CanMove"]
+		var prepared := buff_svc.prepare_source(src1)
+		var first := buff_svc.acquire(compact, src1, unit, {}, prepared)
+		assert(buff_svc._leases[first.id].has("stun_slot"))
+		var second := buff_svc.acquire(compact, src2, unit)
+		unit.control_events.clear()
+		buff_svc.release(first)
+		assert(unit.control_events.is_empty() and not ctrl_svc.is_allowed(unit, &"CanMove"))
+		buff_svc.release(second)
+		assert(ctrl_svc.is_allowed(unit, &"CanMove"))
+		var recycled := buff_svc.acquire(compact, src1, unit, {}, prepared)
+		assert(buff_svc._stun_controls.ids.size() == 1)
+		var old_id: int = buff_svc._stun_controls.ids[0]
+		var old_gen: int = buff_svc._stun_controls.generations[0]
+		buff_svc.advance(2.1)
+		assert(ctrl_svc.is_allowed(unit, &"CanMove"))
+		var current := buff_svc.acquire(compact, src1, unit, {}, prepared)
+		ctrl_svc.release_movement(old_id, old_gen)
+		assert(not ctrl_svc.is_allowed(unit, &"CanMove"))
+		buff_svc.release(current)
+		assert(ctrl_svc.is_allowed(unit, &"CanMove"))
+		buff_svc.release(recycled)
 
 	# 4. Immunity rejection
 	var boss := MockUnit.new()
@@ -153,6 +193,18 @@ func _run() -> void:
 	buff_svc.release(ll1)
 	buff_svc.release(ll2)
 
+	var promotion_def := _make_slow_def(&"promoted", &"promotion_group", 0.5)
+	promotion_def.stacking = CombatTypesScript.StackingPolicy.REFRESH
+	promotion_def.controls.append(&"CanMove")
+	var primary := buff_svc.acquire(promotion_def, src1, unit)
+	var alias := buff_svc.acquire(promotion_def, src2, unit)
+	unit.control_events.clear()
+	buff_svc.release(primary)
+	assert(unit.control_events.is_empty(), "Promotion must retain the existing movement lock")
+	assert(is_equal_approx(unit.move_speed, 5.0))
+	buff_svc.release(alias)
+	assert(is_equal_approx(unit.move_speed, 10.0))
+
 	# 5d. BuffService snapshots + AttributeService multi-attribute & attribute_changed signal
 	var attr_events := []
 	attr_svc.attribute_changed.connect(func(t: Object, a: StringName, eff: float, _base: float):
@@ -196,8 +248,50 @@ func _run() -> void:
 	unit.die()
 	assert(not buff_svc.has_active_group(unit, &"move_slow"), "death clears all active buffs")
 
+	assert(_strongest_expiry_trace(false) == _strongest_expiry_trace(true),
+		"Indexed expiry must preserve effective attributes, ties and the notification sequence")
+	assert(_strongest_expiry_trace(false, true) == _strongest_expiry_trace(true, true),
+		"Reentrant insertion must invalidate the index and preserve mixed-operation reduction")
+	assert(_strongest_expiry_trace(false, false, true) == _strongest_expiry_trace(true, false, true),
+		"Shared presentation proof must preserve every update for a homogeneous group")
 	print("COMBAT_WP1_OK")
 	quit(0)
+
+
+func _strongest_expiry_trace(indexed: bool, insert_mixed_modifier := false, shared_definition := false) -> Array:
+	var attrs := AttributeServiceScript.new()
+	attrs.use_expiry_strongest_index = indexed
+	var service := BuffServiceScript.new(attrs)
+	service.use_shared_expiry_display = indexed
+	var unit := MockUnit.new()
+	var trace: Array = []
+	var insert_on_update := [false]
+	var inserted: Array = []
+	attrs.attribute_changed.connect(func(_unit: Object, _attr: StringName, effective: float, _base: float):
+		trace.append(effective)
+	)
+	var on_update := func(target: Object, _bid: StringName, group: StringName):
+		trace.append(service.get_group_display_definition(target, group).buff_id)
+		if insert_on_update[0]:
+			insert_on_update[0] = false
+			inserted.append(attrs.acquire_modifier(unit, &"move_speed", CombatTypesScript.ModOp.FLAT_ADD,
+				1.0, &"expiry_tie", CombatTypesScript.StackingPolicy.STRONGEST_MAGNITUDE))
+	service.buff_updated.connect(on_update)
+	var shared := _make_slow_def(&"expiry_shared", &"expiry_tie", 0.75)
+	for i in 38:
+		var definition := shared if shared_definition else _make_slow_def(
+			StringName("expiry_%d" % i), &"expiry_tie", 0.75 if i % 2 == 0 else 1.25)
+		definition.duration = 0.1 if i < 20 else 0.2
+		service.acquire(definition, i, unit)
+	trace.clear()
+	insert_on_update[0] = insert_mixed_modifier
+	service.advance(0.12)
+	service.advance(0.12)
+	for lease in inserted:
+		attrs.release(lease)
+	trace.append(unit.move_speed)
+	service.buff_updated.disconnect(on_update)
+	return trace
 
 
 func _make_slow_def(bid: StringName, gid: StringName, mult: float) -> BuffDefinitionScript:

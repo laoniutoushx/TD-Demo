@@ -29,7 +29,11 @@ var _cached_bctx_ref: WeakRef = null
 var _crowd_director_ref: WeakRef = null
 var _sim_manager_ref: WeakRef = null
 var _sim_managed: bool = false
-var _sim_active: bool = true
+var _sim_active: bool = true:
+	set(value):
+		if not value and _mover != null and _mover.range_bound:
+			_mover.restore_motion()
+		_sim_active = value
 var _boss_alive_time: float = 0.0
 var _boss_summon_timer: float = 0.0
 var _boss_shield_timer: float = 0.0
@@ -71,6 +75,12 @@ var h_offset: float:
 
 func _ready() -> void:
 	super._ready()
+	# Prototype and summoned units can activate before joining a BattleContext.
+	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.buff_system):
+		var buffs: BuffService = SystemUtil.buff_system.buff_service
+		if buffs != null and buffs.use_timed_store:
+			buffs.control_service.register_unit_target(self, update_control_block_mask, _on_control_state_changed)
+			buffs._ensure_target_hooks(self, get_instance_id())
 	_mover.bind_body((self as Variant) as Node3D)
 	_mover.use_model_front = use_model_front
 	_mover.look_ahead_distance = look_ahead_distance
@@ -150,6 +160,13 @@ func _tick_enemy_effects(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.process_begin()
+	_process_profiled(delta)
+	metrics.process_end("enemy_process", started)
+
+
+func _process_profiled(delta: float) -> void:
 	_tick_enemy_effects(delta)
 
 
@@ -174,6 +191,7 @@ func _get_combat_context() -> Object:
 
 
 func _unregister_from_crowd_director() -> void:
+	_crowd_control_pose_pending = false
 	if _crowd_director_ref != null:
 		var director: Variant = _crowd_director_ref.get_ref()
 		_crowd_director_ref = null
@@ -182,6 +200,7 @@ func _unregister_from_crowd_director() -> void:
 
 
 func _unregister_from_sim_manager() -> void:
+	sync_actor_pose()
 	_sim_active = false
 	if _sim_manager_ref != null:
 		var mgr: Variant = _sim_manager_ref.get_ref()
@@ -219,6 +238,7 @@ func _release_crisis_slow_lease() -> void:
 
 
 func on_removed_from_battle_context() -> void:
+	_mover.restore_motion()
 	_cached_bctx_ref = null
 	_release_crisis_slow_lease()
 
@@ -391,6 +411,37 @@ func remaining_path_distance() -> float:
 	return maxf(0.0, path.total_length * _mover.finish_ratio - _mover.progress)
 
 
+func get_world_position() -> Vector3:
+	if _mover.pose_authority:
+		return _mover.pose_store.get_world_position(_mover.pose_slot)
+	return (self as Variant).global_position
+
+
+func get_world_transform() -> Transform3D:
+	if _mover.pose_authority:
+		return _mover.pose_store.get_world_transform(_mover.pose_slot)
+	return (self as Variant).global_transform
+
+
+func sync_actor_pose() -> void:
+	if _mover.pose_authority and is_inside_tree():
+		_mover.pose_store.sync_actor_pose((self as Variant) as Node3D, _mover.pose_slot)
+
+
+func teleport(pose: Transform3D) -> void:
+	_mover.restore_motion()
+	var actor := (self as Variant) as Node3D
+	if _mover.pose_store != null:
+		_mover.pose_store.teleport(actor, _mover.pose_slot, pose, _mover.progress)
+	else:
+		actor.global_transform = pose
+	_mover._cached_yaw = pose.basis.get_euler().y
+	_mover._cached_scale = pose.basis.get_scale()
+	_mover._prev_world_pos = pose.origin
+	_mover.reset_motion_sample()
+	_mover._sync_spatial_cell_if_changed(pose.origin)
+
+
 func get_move_direction() -> Vector3:
 	return _mover.get_move_direction()
 
@@ -403,7 +454,8 @@ func _health_bar_create() -> void:
 
 
 func _on_locomotion_updated(actual_speed: float, desired_speed: float, is_moving: bool, can_move: bool) -> void:
-	get_animation_controller().set_locomotion_intent(actual_speed, desired_speed, is_moving, can_move)
+	if not (_mover.pose_authority and _ap == null):
+		get_animation_controller().set_locomotion_intent(actual_speed, desired_speed, is_moving, can_move, &"", not _crowd_control_pose_pending)
 
 
 func _on_path_reached_end(_ratio: float) -> void:
@@ -433,16 +485,15 @@ func take_damage(damage_ctx: DamageCtx) -> bool:
 	return super.take_damage(damage_ctx)
 
 
-func _on_control_state_changed(capability: StringName, allowed: bool) -> void:
-	super._on_control_state_changed(capability, allowed)
+func _on_control_state_changed(capability: StringName, _allowed: bool) -> void:
+	if capability != &"CanMove":
+		return
 	if not is_alive():
 		change_state(EnemyState.DEAD)
 		return
-	var ctrl_svc: ControlService = SystemUtil.buff_system.control_service if SystemUtil.buff_system != null else null
-	if ctrl_svc == null:
-		return
-	if not ctrl_svc.is_allowed(self, &"CanMove"):
-		change_state(EnemyState.STUN)
+	if (_control_block_mask & CTRL_NO_MOVE) != 0:
+		if current_state != EnemyState.STUN:
+			change_state(EnemyState.STUN)
 	elif current_state == EnemyState.STUN:
 		change_state(EnemyState.WALKING)
 
@@ -461,8 +512,16 @@ func _physics_process(delta: float) -> void:
 func step_managed_physics(delta: float) -> void:
 	if not is_alive():
 		return
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var effects_started := pressure.begin()
 	_tick_enemy_effects(delta)
+	pressure.end("enemy_effects_tick", effects_started)
+	step_managed_motion(delta)
 
+
+func step_managed_motion(delta: float) -> void:
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var mover_started := pressure.begin()
 	match current_state:
 		EnemyState.IDLE:
 			_mover.reset_for_idle(move_speed, true)
@@ -473,16 +532,81 @@ func step_managed_physics(delta: float) -> void:
 		EnemyState.DEAD:
 			_release_crisis_slow_lease()
 			_mover.reset_for_idle(0.0, false)
+	pressure.end("enemy_mover_step", mover_started)
+
+
+var _crowd_control_pose_pending := false
+var crowd_defers_control_pose := false
+var restore_crowd_visual: Callable
+var crowd_control_transition: Callable
+var sync_crowd_flash: Callable
+
+
+func show_selected_circle() -> void:
+	if restore_crowd_visual.is_valid():
+		restore_crowd_visual.call(self)
+	super.show_selected_circle()
+
+
+func set_hit_flash(active: bool, flash_mat: Material) -> void:
+	super.set_hit_flash(active, flash_mat)
+	if sync_crowd_flash.is_valid():
+		sync_crowd_flash.call(self)
+
+
+func do_logical_death(reason := "killed") -> void:
+	if restore_crowd_visual.is_valid():
+		restore_crowd_visual.call(self)
+	super.do_logical_death(reason)
+
+
+func set_crowd_control_pose_mode(enabled: bool) -> void:
+	if not enabled:
+		flush_crowd_control_pose()
+	get_animation_controller().set_stun_lod(enabled)
+
+
+func flush_crowd_control_pose() -> void:
+	if not _crowd_control_pose_pending:
+		return
+	_crowd_control_pose_pending = false
+	if not is_alive() or not is_inside_tree():
+		return
+	var ctrl := get_animation_controller()
+	if current_state == EnemyState.STUN and _stun_anim_handle.is_empty():
+		_stun_anim_handle = ctrl.acquire_action(&"stunned", {"auto_release_on_finish": false})
+	elif current_state == EnemyState.WALKING:
+		ctrl.refresh_locomotion()
+		if not _stun_anim_handle.is_empty():
+			ctrl.release_action(_stun_anim_handle, &"stun_ended")
+			_stun_anim_handle = {}
 
 
 func change_state(new_state: EnemyState) -> void:
+	if crowd_control_transition.is_valid() and is_alive() and (
+			new_state == EnemyState.STUN or (new_state == EnemyState.WALKING and current_state == EnemyState.STUN)):
+		if crowd_control_transition.call(self, new_state == EnemyState.STUN):
+			pre_state = current_state
+			current_state = new_state
+			_crowd_control_pose_pending = false
+			if new_state == EnemyState.STUN:
+				_mover.reset_for_idle(0.0, false)
+			else:
+				_mover.reset_motion_sample(false)
+			return
+	if new_state != EnemyState.WALKING and restore_crowd_visual.is_valid():
+		restore_crowd_visual.call(self)
 	if not is_alive() and new_state != EnemyState.DEAD:
 		return
 	pre_state = current_state
 	current_state = new_state
 
 	var ctrl := get_animation_controller()
-	if new_state != EnemyState.STUN and not _stun_anim_handle.is_empty():
+	var defer_pose := ((new_state == EnemyState.STUN or (new_state == EnemyState.WALKING and pre_state == EnemyState.STUN))
+		and crowd_defers_control_pose and ctrl.can_defer_stun_pose())
+	_crowd_control_pose_pending = defer_pose
+	ctrl.set_stun_lod(defer_pose)
+	if new_state != EnemyState.STUN and new_state != EnemyState.WALKING and not _stun_anim_handle.is_empty():
 		ctrl.release_action(_stun_anim_handle, &"stun_ended")
 		_stun_anim_handle = {}
 
@@ -491,13 +615,16 @@ func change_state(new_state: EnemyState) -> void:
 			_mover.reset_for_idle(move_speed, true)
 
 		EnemyState.STUN:
-			if _stun_anim_handle.is_empty():
+			if not defer_pose and _stun_anim_handle.is_empty():
 				_stun_anim_handle = ctrl.acquire_action(&"stunned", {"auto_release_on_finish": false})
 			_mover.reset_for_idle(0.0, false)
 
 		EnemyState.WALKING:
-			_mover.reset_motion_sample()
-			ctrl.set_locomotion_intent(move_speed, move_speed, true, true)
+			_mover.reset_motion_sample(not defer_pose)
+			ctrl.set_locomotion_intent(move_speed, move_speed, true, true, &"", not defer_pose)
+			if not defer_pose and not _stun_anim_handle.is_empty():
+				ctrl.release_action(_stun_anim_handle, &"stun_ended")
+				_stun_anim_handle = {}
 
 		EnemyState.DEAD:
 			_release_crisis_slow_lease()
@@ -544,7 +671,7 @@ func _process_wave_ability(delta: float) -> void:
 			SOS.main.message_bar.set_message("%s正在引导宁静" % title)
 			return
 		for enemy in get_tree().get_nodes_in_group(&"enemy"):
-			if enemy is Enemy and enemy.is_alive() and enemy.global_position.distance_squared_to(self.get("global_position")) <= 64.0:
+			if enemy is Enemy and enemy.is_alive() and enemy.get_world_position().distance_squared_to(get_world_position()) <= 64.0:
 				enemy.health += enemy.max_health * 0.03
 		_tranquility_ticks -= 1
 		_wave_ability_timer = 1.0 if _tranquility_ticks > 0 else 17.0

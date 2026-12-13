@@ -7,12 +7,17 @@ const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 
 static var _cached_deities_sec: Dictionary = {}
 static var _sos_ref: WeakRef
+static var _active_battle_ref: WeakRef
 static var damage_trace: Callable
+static var _batch_simple_hits := "--batch-simple-hits" in OS.get_cmdline_user_args()
+static var _reuse_hit_traits := "--reuse-hit-traits" in OS.get_cmdline_user_args()
+static var _skip_guaranteed_skill_evasion := "--skip-guaranteed-skill-evasion" in OS.get_cmdline_user_args()
 
 static func _next_randf() -> float:
 	return CombatRng.next_float()
 
 class DamageResult extends RefCounted:
+	var exposed := false
 	var target_alive := false
 	var missed := false
 	var immune := false
@@ -70,9 +75,8 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	var target_node: Variant = target
 	var impact_position := Vector3.ZERO
 	if target_node is Node3D:
-		impact_position = target_node.global_position if target_node.is_inside_tree() else target_node.position
-	var active_level := _get_active_level()
-	var battle: Object = active_level.get(&"combat_context") if is_instance_valid(active_level) else null
+		impact_position = target.get_world_position() if target_node.is_inside_tree() else target_node.position
+	var battle := _get_active_battle()
 	if battle != null and not battle.accepting_events:
 		return result
 	if source_modifiers and is_instance_valid(ctx.source):
@@ -84,16 +88,25 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	if source_modifiers or target_modifiers:
 		target.play_damage_contact_audio()
 	if target_modifiers and not target.take_damage_callback_list.is_empty():
-		for callback in target.take_damage_callback_list.duplicate():
+		var callbacks := target.take_damage_callback_list
+		if callbacks.size() == 1:
+			var callback: Callable = callbacks[0]
 			if callback.is_valid():
 				ctx = callback.call(ctx)
-				if ctx == null or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_alive():
-					return result
+			if ctx == null or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_alive():
+				return result
+		else:
+			for callback in callbacks.duplicate():
+				if callback.is_valid():
+					ctx = callback.call(ctx)
+					if ctx == null or not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_alive():
+						return result
 	if not is_instance_valid(target) or not target.is_alive():
 		return result
 
 	result.target_alive = true
-	if target_modifiers and ctx.damage_type != DamageCtx.DamageType.MISS:
+	var guaranteed_skill_hit := _skip_guaranteed_skill_evasion and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL and not ctx.can_miss
+	if target_modifiers and not guaranteed_skill_hit and ctx.damage_type != DamageCtx.DamageType.MISS:
 		var target_can_move := true
 		if target.has_method(&"can_move"):
 			target_can_move = bool(target.call(&"can_move"))
@@ -152,6 +165,23 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult: float = DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
+	# Crit, source and target callbacks, immunity and evasion have already run.
+	# Commit through the same event and health path, including reentrant hooks.
+	if (_batch_simple_hits and target_modifiers and source_modifiers and not damage_trace.is_valid()
+			and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL and ctx.attack_element_type == 0
+			and dmg_cat == DamageCtx.DamageCategory.MAGICAL
+			and target.armor_shell_remaining == 0.0 and target.shield_remaining == 0.0
+			and target.magic_resistance == 0.0 and target.max_hit_hp_ratio <= 0.0
+			and target.runtime.temporary_shields.is_empty() and target is Enemy
+			and (target as Enemy)._enemy_flags == 0 and target.get(&"_boss_enraged_flag") != true
+			and target.clazz != null and not target.clazz.get(&"is_boss")
+			and int(target.clazz.get(&"population_weight")) < 2
+			and battle != null and float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0)) <= 0.0
+			and buff_service != null and buff_service.hit_traits_for_damage(target.get_instance_id()) == 0):
+		var amount := maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult
+		if amount > 0.0 and amount < target.health:
+			Pressure.peak("simple_skill_hit", 1)
+			return _commit_hit(ctx, result, target, battle, buff_service, impact_position, amount, true, 0, buff_service.hit_traits_revision)
 	if ctx.attack_element_type >= 1 and ctx.attack_element_type <= 5:
 		if _cached_deities_sec.is_empty():
 			_cached_deities_sec = ItemSystem.Balance.section("deities")
@@ -193,7 +223,14 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	var remaining: float = maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(taken_mult, 0.0) * type_mult * boss_mult * orig_mult
 	if target.get(&"_boss_enraged_flag") == true:
 		remaining *= 0.45
-	var ms_spec: Dictionary = buff_service.get_mana_shield_spec(target) if (target_modifiers and buff_service != null) else {}
+	var hit_traits := -1
+	var hit_traits_revision := -1
+	if _reuse_hit_traits and target_modifiers and buff_service != null:
+		hit_traits = buff_service.hit_traits_for_damage(target.get_instance_id())
+		hit_traits_revision = buff_service.hit_traits_revision
+	var ms_spec: Dictionary = {}
+	if target_modifiers and buff_service != null and (hit_traits & BuffService.HIT_MANA_SHIELD) != 0:
+		ms_spec = buff_service.get_mana_shield_spec(target)
 	if not ms_spec.is_empty() and bool(ms_spec.get("before_defense", false)):
 		remaining = _apply_mana_shield(target, ms_spec, remaining, result)
 	if target_modifiers and not ctx.bypasses_defense():
@@ -213,8 +250,8 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 				if ctx.armor_min_damage_ratio > 0.0:
 					armor_ratio = maxf(ctx.armor_min_damage_ratio, armor_ratio)
 				remaining *= armor_ratio
-		if target_modifiers and target.get(&"max_hit_hp_ratio") != null and float(target.get(&"max_hit_hp_ratio")) > 0.0 and target.max_health > 0.0:
-			remaining = minf(remaining, target.max_health * float(target.get(&"max_hit_hp_ratio")))
+		if target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
+			remaining = minf(remaining, target.max_health * target.max_hit_hp_ratio)
 		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
 			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
 		if target.use_layered_defense:
@@ -224,8 +261,8 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 			remaining = maxf(0.0, remaining - result.shell_damage / shell_multiplier)
 			result.shell_broken = result.shell_damage > 0.0 and target.armor_shell_remaining <= 0.0
 	else:
-		if target_modifiers and target.get(&"max_hit_hp_ratio") != null and float(target.get(&"max_hit_hp_ratio")) > 0.0 and target.max_health > 0.0:
-			remaining = minf(remaining, target.max_health * float(target.get(&"max_hit_hp_ratio")))
+		if target_modifiers and target.max_hit_hp_ratio > 0.0 and target.max_health > 0.0:
+			remaining = minf(remaining, target.max_health * target.max_hit_hp_ratio)
 		if not ms_spec.is_empty() and not bool(ms_spec.get("before_defense", false)):
 			remaining = _apply_mana_shield(target, ms_spec, remaining, result)
 	if target_modifiers:
@@ -237,6 +274,12 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 			target.shield_remaining -= absorbed
 			remaining -= absorbed
 
+	return _commit_hit(ctx, result, target, battle, buff_service, impact_position, remaining, target_modifiers, hit_traits, hit_traits_revision)
+
+
+static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, battle: Object,
+		buff_service: BuffService, impact_position: Vector3, remaining: float, target_modifiers: bool,
+		hit_traits: int, hit_traits_revision: int) -> DamageResult:
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
 	if battle != null and battle.damage_monitor.is_valid() and target.player_group != 0 and not target.has_meta(&"resource_enemy") and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
 		battle.damage_monitor.call(result.health_damage, result.shell_damage, target.clazz != null and target.clazz.get(&"is_boss") == true, int(target.get_meta(&"origin_wave", 0)))
@@ -253,7 +296,8 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	var hitch_ratio := 0.0
 	var hitch_targets: Array = []
 	if target_modifiers and not ctx.is_hitch_echo and result.health_damage > 0.0 and buff_service != null:
-		hitch_ratio = buff_service.get_hitch_share_ratio(target)
+		if (hit_traits & BuffService.HIT_HITCH) != 0 or hit_traits_revision != buff_service.hit_traits_revision:
+			hitch_ratio = buff_service.get_hitch_share_ratio(target)
 		if hitch_ratio > 0.0:
 			hitch_targets = buff_service.get_hitch_targets(target)
 	if result.health_damage > 0.0:
@@ -269,7 +313,8 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 		elif buff_service != null and target_modifiers:
 			var live_target := ctx.target
 			if is_instance_valid(live_target) and live_target == target and live_target.is_alive() and not live_target.is_queued_for_deletion():
-				buff_service.notify_damage_taken(live_target, result.health_damage)
+				if (hit_traits & BuffService.HIT_DETONATE) != 0 or hit_traits_revision != buff_service.hit_traits_revision:
+					buff_service.notify_damage_taken(live_target, result.health_damage)
 		if hitch_ratio > 0.0 and not hitch_targets.is_empty():
 			var echo_dmg := result.health_damage * hitch_ratio
 			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
@@ -325,6 +370,24 @@ static func _get_active_level() -> Object:
 	return lc.get(&"_cur_scene")
 
 
+static func set_active_battle(battle: Object) -> void:
+	_active_battle_ref = weakref(battle) if is_instance_valid(battle) else null
+
+
+static func clear_active_battle(battle: Object) -> void:
+	if _active_battle_ref != null and _active_battle_ref.get_ref() == battle:
+		_active_battle_ref = null
+
+
+static func _get_active_battle() -> Object:
+	if _active_battle_ref != null:
+		var battle := _active_battle_ref.get_ref() as Object
+		if battle != null:
+			return battle
+	var level := _get_active_level()
+	return level.get(&"combat_context") if is_instance_valid(level) else null
+
+
 static func apply_combat_context_defaults(ctx: DamageCtx, source: Object = null) -> void:
 	if ctx == null:
 		return
@@ -333,9 +396,10 @@ static func apply_combat_context_defaults(ctx: DamageCtx, source: Object = null)
 			ctx.attack_element_type = int(source.get(&"attack_element_type"))
 		if ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL and source.get(&"runtime") != null:
 			ctx.damage *= source.runtime.get_spirit_skill_mult()
-	var lvl := _get_active_level()
-	if is_instance_valid(lvl) and lvl.get(&"combat_context") != null and ctx.armor_min_damage_ratio <= 0.0:
-		ctx.armor_min_damage_ratio = float(lvl.get(&"combat_context").global_stats.get(&"armor_min_damage_ratio", 0.0))
+	if ctx.armor_min_damage_ratio <= 0.0:
+		var battle := _get_active_battle()
+		if battle != null:
+			ctx.armor_min_damage_ratio = float(battle.global_stats.get(&"armor_min_damage_ratio", 0.0))
 
 
 static func _apply_mana_shield(target: BaseUnit, ms_spec: Dictionary, remaining: float, result: DamageResult) -> float:
@@ -370,8 +434,8 @@ static func roll_source_critical(ctx: DamageCtx) -> void:
 	if dmg_cat == DamageCtx.DamageCategory.PURE:
 		return
 	var crit_res := 0.0
-	if is_instance_valid(ctx.target) and ctx.target.get(&"crit_chance_resist") != null:
-		crit_res = clampf(float(ctx.target.get(&"crit_chance_resist")), 0.0, 0.75)
+	if is_instance_valid(ctx.target):
+		crit_res = clampf(ctx.target.crit_chance_resist, 0.0, 0.75)
 	if dmg_cat == DamageCtx.DamageCategory.PHYSICAL:
 		if ctx.damage_source_type != DamageCtx.DamageSourceType.SKILL or ctx.can_crit:
 			for id in source.runtime.legacy_critical_rolls:
@@ -385,10 +449,10 @@ static func roll_source_critical(ctx: DamageCtx) -> void:
 				ctx.damage_type = DamageCtx.DamageType.CRITICAL
 				ctx.damage *= effective_crit_multiplier(maxf(source.crit_multiplier, 1.0), ctx.target)
 	elif dmg_cat == DamageCtx.DamageCategory.MAGICAL:
-		if ctx.can_spell_crit and source.get(&"spell_crit_chance") != null:
-			var sc_chance: float = maxf(0.0, float(source.get(&"spell_crit_chance")) - crit_res)
+		if ctx.can_spell_crit:
+			var sc_chance: float = maxf(0.0, source.spell_crit_chance - crit_res)
 			if sc_chance > 0.0 and _next_randf() < sc_chance:
-				var sc_mult: float = float(source.get(&"spell_crit_multiplier")) if source.get(&"spell_crit_multiplier") != null else 1.5
+				var sc_mult: float = source.spell_crit_multiplier
 				ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
 				ctx.is_spell_crit = true
 				ctx.damage *= effective_crit_multiplier(maxf(sc_mult, 1.0), ctx.target)
@@ -399,7 +463,8 @@ static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: Dama
 		return
 	var root_id := ctx.attack_uid
 	var total_dmg: float = result.shell_damage + result.shield_damage + result.health_damage
-	if not result.missed and total_dmg > 0.0 and is_instance_valid(ctx.source) and is_instance_valid(ctx.target):
+	if not result.missed and total_dmg > 0.0 and is_instance_valid(ctx.source) and is_instance_valid(ctx.target) and battle.prepare_rule_only_event(&"on_damage_dealt", ctx.source, ctx.target):
+		result.exposed = true
 		var dealt_payload := CombatEventPayload.create(&"on_damage_dealt", root_id, ctx.source, ctx.target, ctx.proc_depth, {
 			"attack_round": ctx.attack_round,
 			"is_secondary": ctx.is_secondary,
@@ -411,7 +476,7 @@ static func _emit_resolution_events(battle: Object, ctx: DamageCtx, result: Dama
 		dealt_payload.damage_ctx = ctx
 		dealt_payload.damage_result = result
 		battle.emit_combat_event(&"on_damage_dealt", dealt_payload)
-	if result.shell_broken:
+	if result.shell_broken and battle.prepare_rule_only_event(&"on_shell_broken", ctx.source, ctx.target):
 		var shell_payload := CombatEventPayload.create(&"on_shell_broken", root_id, ctx.source, ctx.target, ctx.proc_depth, {"tags": target_buff_tags})
 		shell_payload.position = impact_position
 		shell_payload.parent_event_id = ctx.parent_event_id

@@ -90,7 +90,8 @@ func _aim_turret_top_toward(target: Node3D, slerp_weight: float, snap: bool) -> 
 	var top: Node3D = _resolve_turret_top()
 	if not is_instance_valid(top) or not top.is_inside_tree() or not is_instance_valid(target) or not target.is_inside_tree():
 		return
-	var look_target := Vector3(target.global_position.x, top.global_position.y, target.global_position.z)
+	var look_target: Vector3 = target.get_world_position() if (target as Variant) is BaseUnit else target.global_position
+	look_target.y = top.global_position.y
 	var offset := look_target - top.global_position
 	if offset.length_squared() <= 0.000001:
 		return
@@ -230,6 +231,8 @@ func switch_magic_form(form_id: StringName) -> bool:
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _physics_process(delta: float) -> void:
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := pressure.begin()
 	_sim_tick += 1
 	if is_alive():
 		_tick_regen(delta)
@@ -315,12 +318,13 @@ func _physics_process(delta: float) -> void:
 
 		TurretState.FREEZEING:	# 冻结
 			set_physics_process(false)
+	pressure.end("turret_physics_total", started)
 				
 
 
 
 
-func can_fire_at(candidate: Variant) -> bool:
+func can_fire_at(candidate: Variant, range_grace: float = 0.0) -> bool:
 	if not is_instance_valid(candidate) or not candidate is BaseUnit:
 		return false
 	var target := candidate as BaseUnit
@@ -329,7 +333,8 @@ func can_fire_at(candidate: Variant) -> bool:
 	var resource := clazz as TurretResource
 	if resource != null and resource.attack_damage_category == 1 and not target.is_targetable_by_magic(false):
 		return false
-	return target.player_group != player_group and _horizontal_distance_squared(target) <= attack_range * attack_range
+	var range_limit := attack_range + maxf(0.0, range_grace)
+	return target.player_group != player_group and _horizontal_distance_squared(target) <= range_limit * range_limit
 
 
 func _should_search_for_target() -> bool:
@@ -362,17 +367,26 @@ func _first_target() -> BaseUnit:
 	var best: BaseUnit
 	var best_score := INF
 	var best_order := 0
-	for candidate in _scored_target_candidates(legacy):
-		if not can_fire_at(candidate):
+	var candidates := _scored_target_candidates(legacy)
+	if pressure.profile_scale_work:
+		pressure.count_work(&"target_candidates_checked", candidates.size())
+	if legacy:
+		for candidate in candidates:
+			if can_fire_at(candidate):
+				pressure.end("tower_targeting", started)
+				return candidate
+		pressure.end("tower_targeting", started)
+		pressure.tower_event(self, "empty_searches")
+		return null
+	for raw in candidates:
+		if not is_instance_valid(raw) or not raw is BaseUnit or not raw.is_inside_tree():
 			continue
-		if legacy:
-			pressure.end("tower_targeting", started)
-			return candidate
+		var candidate := raw as BaseUnit
 		var score := _target_score(candidate, first)
 		if best != null and score > best_score:
 			continue
 		var id := int(candidate.get_meta(&"_sim_order", candidate.get_instance_id()))
-		if best == null or score < best_score or id < best_order:
+		if (best == null or score < best_score or id < best_order) and can_fire_at(candidate):
 			best = candidate
 			best_score = score
 			best_order = id
@@ -403,7 +417,7 @@ func _ranked_targets() -> Array[BaseUnit]:
 
 
 func _horizontal_distance_squared(target: BaseUnit) -> float:
-	var offset: Vector3 = target.global_position - self.global_position
+	var offset: Vector3 = target.get_world_position() - self.global_position
 	return Vector2(offset.x, offset.z).length_squared()
 
 

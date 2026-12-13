@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
 @export var on_hit_buff: BuffDefinition = null
@@ -156,7 +158,7 @@ class _ThunderChainRuntime extends EffectRuntime:
 				continue
 			if c.has_method("is_alive") and not c.is_alive():
 				continue
-			var d_sq := origin_pos.distance_squared_to(c.global_position)
+			var d_sq := origin_pos.distance_squared_to(WorldPose.position_of(c))
 			if d_sq < best_dist_sq:
 				best_dist_sq = d_sq
 				best = c

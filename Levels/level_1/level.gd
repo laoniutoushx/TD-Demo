@@ -42,6 +42,8 @@ var _picker_candidates: Array[Turret]:
 
 func _enter_tree() -> void:
 	combat_context = BattleContext.new(SOS.main.level_controller.session_id)
+	if SOS.main.level_controller._cur_scene == self:
+		load("res://System/damage_system/damage_resolver.gd").set_active_battle(combat_context)
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
 		enable_pantheon_blessings = true
 	if enable_pantheon_blessings:
@@ -61,12 +63,16 @@ func _on_blessing_draft_requested(kind: StringName, pick_count: int, min_rarity:
 func _physics_process(delta: float) -> void:
 	if combat_context == null or not SOS.main.level_controller.battle_active:
 		return
+	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := pressure.begin()
 	combat_context.advance(delta, SystemUtil.skill_system.combat_ticker, SystemUtil.buff_system.buff_service)
+	pressure.end("level_physics_total", started)
 
 
 func _exit_tree() -> void:
 	if combat_context != null:
 		combat_context.clear()
+		load("res://System/damage_system/damage_resolver.gd").clear_active_battle(combat_context)
 
 
 func _ready() -> void:

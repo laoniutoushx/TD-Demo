@@ -26,6 +26,7 @@ var _disposed: bool = false
 var _session_valid_fn: Callable = Callable()
 var _commit_cost_fn: Callable = Callable()
 var _cost_committed: bool = false
+var _source_is_alive: Callable
 
 
 func _init(
@@ -37,6 +38,9 @@ func _init(
 ) -> void:
 	plan = p_plan
 	ctx = p_ctx
+	var source := ctx.get_source()
+	if is_instance_valid(source) and source.has_method(&"is_alive"):
+		_source_is_alive = Callable(source, &"is_alive")
 	presentation_port = p_presentation_port
 	buff_service = p_buff_service
 	control_service = p_control_service
@@ -70,17 +74,33 @@ func signal_gate(gate_name: StringName, phase_gen: int = -1) -> bool:
 	if _finished:
 		return false
 	if phase_gen >= 0 and phase_gen != ctx.phase_generation:
-		ctx.record_trace(&"stale_gate_dropped", {"gate": gate_name, "got_gen": phase_gen})
+		if ctx.trace_enabled:
+			ctx.record_trace(&"stale_gate_dropped", {"gate": gate_name, "got_gen": phase_gen})
 		return false
 	if not _gates.has(gate_name):
 		return false
 	var gate: CombatGate = _gates[gate_name]
 	var ok := gate.signal_event()
-	ctx.record_trace(&"gate_latched" if ok else &"gate_ignored", {"gate": gate_name})
+	if ctx.trace_enabled:
+		ctx.record_trace(&"gate_latched" if ok else &"gate_ignored", {"gate": gate_name})
 	return ok
 
 
+func _start_effect(runtime: EffectRuntime) -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.begin() if metrics.profile_phase2 else -1
+	runtime.start(ctx)
+	metrics.end("ability_effect_start", started)
+
+
 func advance(delta: float) -> void:
+	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
+	var started := metrics.begin() if metrics.profile_phase2 else -1
+	advance_profiled(delta)
+	metrics.end("ability_advance", started)
+
+
+func advance_profiled(delta: float) -> void:
 	if _finished or _disposed:
 		return
 	if _session_valid_fn.is_valid() and not bool(_session_valid_fn.call(ctx.session_id)):
@@ -102,14 +122,19 @@ func advance(delta: float) -> void:
 		_phase_elapsed += step_delta
 		remaining_delta -= step_delta
 
-		for g in _gates.values():
-			(g as CombatGate).advance(step_delta)
+		for key in _gates:
+			(_gates[key] as CombatGate).advance(step_delta)
 
+		const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+		var sustained_started := Pressure.begin() if Pressure.profile_phase2 else -1
 		for rt in _sustained_runtimes:
 			if not rt.disposed:
 				rt.advance(step_delta)
+		Pressure.end("ability_sustained_advance", sustained_started)
 
+		var cues_started := Pressure.begin() if Pressure.profile_phase2 else -1
 		_update_phase_cues()
+		Pressure.end("ability_phase_cues", cues_started)
 
 		var transitioned := false
 		for trans in _current_phase.transitions:
@@ -125,7 +150,8 @@ func advance(delta: float) -> void:
 			continue
 
 		if _phase_elapsed >= _current_phase.max_duration - 0.000001:
-			ctx.record_trace(&"phase_timeout", {"phase": _current_phase.phase_id, "target": _current_phase.timeout_target})
+			if ctx.trace_enabled:
+				ctx.record_trace(&"phase_timeout", {"phase": _current_phase.phase_id, "target": _current_phase.timeout_target})
 			_transition_to(_current_phase.timeout_target, &"timeout")
 			if remaining_delta <= 0.0:
 				break
@@ -183,7 +209,8 @@ func _condition_step_hint(cond: ConditionDefinition, current_best: float) -> flo
 func cancel(reason: StringName = &"cancel") -> void:
 	if _finished:
 		return
-	ctx.record_trace(&"cancelled", {"reason": reason})
+	if ctx.trace_enabled:
+		ctx.record_trace(&"cancelled", {"reason": reason})
 	for rt in _sustained_runtimes:
 		rt.cancel(reason)
 	_exit_current_phase(reason)
@@ -210,18 +237,14 @@ func _enter_phase(phase_id: StringName) -> void:
 		return
 	_phase_hops += 1
 	if _phase_hops > plan.definition.max_phase_hops:
-		ctx.record_trace(&"max_phase_hops_exceeded", {"hops": _phase_hops})
+		if ctx.trace_enabled:
+			ctx.record_trace(&"max_phase_hops_exceeded", {"hops": _phase_hops})
 		_finish(&"cancel")
 		return
 
 	var phase: PhaseDefinition = plan.phase_map[phase_id]
 	if _commit_cost_fn.is_valid() and not _cost_committed:
-		var has_explicit_commit := false
-		for p in plan.definition.phases:
-			if p != null and p.commits_cost:
-				has_explicit_commit = true
-				break
-		var should_commit: bool = phase.commits_cost if has_explicit_commit else not (phase_id == &"windup" or phase_id == &"prepare" or (phase.on_enter.is_empty() and phase.sustained.is_empty()))
+		var should_commit: bool = phase.commits_cost if plan.has_explicit_commit else not (phase_id == &"windup" or phase_id == &"prepare" or (phase.on_enter.is_empty() and phase.sustained.is_empty()))
 		if should_commit:
 			if not bool(_commit_cost_fn.call()):
 				cancel(&"cost_failed")
@@ -234,7 +257,8 @@ func _enter_phase(phase_id: StringName) -> void:
 		_in_world_scope = true
 
 	_setup_phase_gates(phase)
-	ctx.record_trace(&"phase_enter", {"phase": phase_id})
+	if ctx.trace_enabled:
+		ctx.record_trace(&"phase_enter", {"phase": phase_id})
 	phase_entered.emit(phase_id, ctx.phase_generation)
 
 	for eff in phase.on_enter:
@@ -245,7 +269,7 @@ func _enter_phase(phase_id: StringName) -> void:
 			var rt := eff.create_runtime(ctx)
 			if rt != null:
 				_sustained_runtimes.append(rt)
-				rt.start(ctx)
+				_start_effect(rt)
 
 	_emit_phase_cues(phase)
 
@@ -267,7 +291,8 @@ func _exit_current_phase(reason: StringName) -> void:
 	_cleanup_runtimes()
 	_stop_phase_cues(reason)
 	_gates.clear()
-	ctx.record_trace(&"phase_exit", {"phase": exiting.phase_id, "reason": reason})
+	if ctx.trace_enabled:
+		ctx.record_trace(&"phase_exit", {"phase": exiting.phase_id, "reason": reason})
 	phase_exited.emit(exiting.phase_id, reason)
 	_current_phase = null
 
@@ -291,7 +316,7 @@ func _run_instant_effect(eff: EffectDefinition) -> void:
 		return
 	var rt := eff.create_runtime(ctx)
 	if rt != null:
-		rt.start(ctx)
+		_start_effect(rt)
 		rt.dispose()
 
 
@@ -306,7 +331,7 @@ func _is_interrupted_by_control() -> bool:
 	var src := ctx.get_source()
 	if not is_instance_valid(src):
 		return true
-	if src.has_method(&"is_alive") and not src.call(&"is_alive"):
+	if _source_is_alive.is_valid() and not _source_is_alive.call():
 		return true
 	if control_service == null:
 		return false
@@ -389,6 +414,17 @@ func _emit_phase_cues(phase: PhaseDefinition) -> void:
 
 
 func _update_phase_cues() -> void:
+	if _cue_handles.is_empty() and _ability_cue_handles.is_empty():
+		return
+	var port := presentation_port as PresentationPort
+	if port != null:
+		if ctx.params.is_empty():
+			return
+		for h in _cue_handles:
+			port.update(h, ctx.params)
+		for h in _ability_cue_handles:
+			port.update(h, ctx.params)
+		return
 	if presentation_port == null or not presentation_port.has_method(&"update"):
 		return
 	for h in _cue_handles:

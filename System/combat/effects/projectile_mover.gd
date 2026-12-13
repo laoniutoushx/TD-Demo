@@ -1,6 +1,8 @@
 class_name ProjectileMover
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var speed: float = 20.0
 @export var hit_radius: float = 0.5
 @export var max_distance: float = 30.0
@@ -34,7 +36,7 @@ class _ProjectileRuntime extends EffectRuntime:
 		var target := _ctx.get_target()
 		if is_instance_valid(target) and (not target.has_method(&"is_alive") or target.call(&"is_alive")):
 			if target is Node3D:
-				_last_known_target_pos = (target as Node3D).global_position
+				_last_known_target_pos = WorldPose.position_of(target)
 		var to_target := _last_known_target_pos - _pos
 		var dist := to_target.length()
 		var step := _def.speed * delta

@@ -1,6 +1,8 @@
 class_name SpawnZoneEffect
 extends EffectDefinition
 
+const WorldPose = preload("res://System/unit_system/world_pose.gd")
+
 @export var duration: float = 3.0
 @export var radius: float = 2.5
 @export var period: float = 0.5
@@ -35,7 +37,7 @@ class _SpawnZoneRuntime extends EffectRuntime:
 		var center: Vector3 = ctx.target_pos
 		var target := ctx.get_target()
 		if is_instance_valid(target) and target is Node3D and (target as Node3D).is_inside_tree():
-			center = (target as Node3D).global_position
+			center = WorldPose.position_of(target)
 		var zone := _ActiveZone.new(_def, ctx.get_source(), center, ctx.source_snapshot, ctx)
 		ticker.register_zone(zone, _def.max_active_per_owner)
 
@@ -152,7 +154,7 @@ class _ActiveZone extends EffectRuntime:
 					continue
 				if node.has_method(&"is_alive") and not node.call(&"is_alive"):
 					continue
-				var pos: Vector3 = (node as Node3D).global_position
+				var pos: Vector3 = WorldPose.position_of(node)
 				if Vector2(pos.x - _center.x, pos.z - _center.z).length_squared() <= radius_sq:
 					raw_candidates.append(node)
 		return _def.target_selector.select(src, raw_candidates) if _def.target_selector != null else raw_candidates
