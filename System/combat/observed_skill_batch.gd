@@ -1,4 +1,6 @@
 extends RefCounted
+
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
 ## Numeric submission for authored pulses whose script views may receive
 ## synchronous damage signals. World resolves the columns and RNG. The
 ## canonical resolver owns health notification, logical death and triggers.
@@ -46,28 +48,9 @@ class EffectPulse:
 
 var _one := [0]
 var _reuse_effect := false
+var _apply_source := true
 # Optional reference implementation supplied only by the M4 fixture.
 static var curse_reference: Callable
-
-# A template can be checked back in only when no actor or event retained it.
-var _splash_template: DamageCtx
-var _escaped := false
-
-
-func checkout_splash(source: BaseUnit, amount: float, kind: int) -> DamageCtx:
-	var ctx := _splash_template
-	_splash_template = null
-	if ctx == null:
-		return DamageCtx.new(source, null, amount, kind, DamageCtx.DamageSourceType.UNIT)
-	ctx.source = source
-	ctx.damage = amount
-	ctx.damage_type = kind
-	if Pressure.enabled:
-		Pressure.count("projectile_template_reuse")
-	return ctx
-
-
-var _apply_source := true
 
 
 func expiry_hit(ctx: DamageCtx, h: int) -> bool:
@@ -93,7 +76,9 @@ func effect_hits(ctx: DamageCtx, members: Array, first: int, ratio := 0.0, base 
 			_pulse = effect
 			var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
 			Pressure.damage_depth += 1
+			if CpuDetail.damage: CpuDetail.push("batch")
 			var done := _consume_order(members, 0, Vector3.ZERO, -1, 0, _effect_bonus)
+			if CpuDetail.damage: CpuDetail.pop()
 			Pressure.damage_depth -= 1
 			Pressure.end("damage_resolution", started)
 			_pulse = null
@@ -313,13 +298,9 @@ func captured(ctx: DamageCtx, targets: Array, first: int, pulse: Variant, skill:
 	var cursed: bool = bonus > 0.0 and _battle.world.has_method(&"apply_damage_span")
 	if Pressure.enabled:
 		Pressure.count("batch_compile")
-	_escaped = false
-	var compiled := pulse == null and Compiler.CombatRuntime.native_emission_trial and _compiler.projectile(ctx)
-	if compiled:
-		if Pressure.enabled:
-			Pressure.count("native_projectile_emission")
-	else:
-		compiled = _compiler.compile(ctx, _battle, pulse != null and _apply_source, true, true, cursed)
+	if CpuDetail.damage: CpuDetail.push("compile")
+	var compiled := _compiler.compile(ctx, _battle, pulse != null and _apply_source, true, true, cursed)
+	if CpuDetail.damage: CpuDetail.pop()
 	ctx.damage_type = inherited
 	if not compiled:
 		if Pressure.enabled:
@@ -349,11 +330,11 @@ func captured(ctx: DamageCtx, targets: Array, first: int, pulse: Variant, skill:
 	_floating = SystemUtil.floating_text_system
 	_quiet_allowed = _may_skip_normal
 	_critical_filter = -1
+	if CpuDetail.damage: CpuDetail.push("batch")
 	var done := _consume_order(targets, first, origin, radius, exclude, bonus if cursed else 0.0)
+	if CpuDetail.damage: CpuDetail.pop()
 	Pressure.damage_depth -= 1
 	Pressure.end("damage_resolution", started)
-	if Compiler.CombatRuntime.native_emission_trial and pulse == null and done > 0 and not _escaped and ctx.hit_role == &"splash" and ctx.target == null:
-		_splash_template = ctx
 	_splash = null
 	_pulse = null
 	if done < 0:
@@ -411,14 +392,18 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 				if approved:
 					multipliers[1] = 1.0 + bonus if _buffs.count_distinct_curse_groups(_index.existing_proxy(approved)) >= 2 else 1.0
 			var saturated := (_floating == null or _floating.normal_budget_full()) if deferred else quiet
+			if CpuDetail.damage: CpuDetail.push("native_span")
 			consumed = _world.apply_damage_span(targets, cursor, _compiler.args, _compiler.rng,
 				origin, radius, exclude, saturated, approved, channels, packet, multipliers, first,
 				_visuals, options)
+			if CpuDetail.damage: CpuDetail.pop()
 			if Pressure.enabled and bonus > 0.0 and consumed > 0:
 				Pressure.count_work(&"reference_curse_rows" if reference else &"native_curse_rows", consumed)
 		else:
+			if CpuDetail.damage: CpuDetail.push("native_packed")
 			consumed = _world.apply_damage_batch_packed(targets, cursor, _compiler.args, _compiler.rng,
 				origin, radius, exclude, quiet, approved, channels, packet)
+			if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:
 			Pressure.record_batch(consumed, targets.size(), cursor)
 			if consumed >= 0:
@@ -438,6 +423,7 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 					_affected.append(targets[i])
 			var drained := 0
 			if deferred:
+				if CpuDetail.damage: CpuDetail.push("visuals")
 				for j in range(0, _visuals.size(), 4):
 					var ordinal: int = _visuals[j]
 					if ordinal > drained:
@@ -448,6 +434,7 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 					if flags & 1:
 						audible = false
 					drained = ordinal + 1
+				if CpuDetail.damage: CpuDetail.pop()
 				if Pressure.enabled:
 					Pressure.count_work(&"batch_visual_rows", _visuals.size() >> 2)
 			if packet[0] > drained:
@@ -579,6 +566,7 @@ func _settle_captured(h: int, hp: float, shell: float, shield: float, critical: 
 
 func _run(world: Object) -> int:
 	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+	if CpuDetail.damage: CpuDetail.push("batch")
 	Pressure.damage_depth += 1
 	var done := 0
 	var packet := []
@@ -589,8 +577,10 @@ func _run(world: Object) -> int:
 		if not _eligible(view, world):
 			break
 		_compiler.args[23] = float(_compiler.args[22] != 1.0 and _buffs.has_active_group(view, &"five_deity_burn"))
+		if CpuDetail.damage: CpuDetail.push("native_packed")
 		var n: int = world.apply_damage_batch_packed(_ids, done, _compiler.args, _compiler.rng,
 			Vector3.ZERO, -1.0, 0, false, h, channels, packet)
+		if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:
 			Pressure.record_batch(n, _ids.size(), done)
 		if n != 1 or packet.size() != 11 or packet[2] != h:
@@ -603,6 +593,7 @@ func _run(world: Object) -> int:
 		if not resume or packet[7]:
 			break
 	Pressure.damage_depth -= 1
+	if CpuDetail.damage: CpuDetail.pop()
 	Pressure.end("damage_resolution", started)
 	_pulse = null
 	_splash = null
@@ -637,7 +628,6 @@ func _settle(h: int, hp: float, shell: float, shield: float, critical: bool, bro
 		_visited[target.get_instance_id()] = true
 	var ctx: DamageCtx
 	if _splash != null:
-		_escaped = true
 		ctx = _splash
 		ctx.target = target
 		critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL

@@ -1,6 +1,8 @@
 class_name SpawnZoneEffect
 extends EffectDefinition
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
 @export var duration: float = 3.0
@@ -105,7 +107,9 @@ class _ActiveZone extends EffectRuntime:
 			_period_accum += active_delta
 			while _period_accum >= _def.period:
 				_period_accum -= _def.period
+				if CpuDetail.active: CpuDetail.push("zone_periodic")
 				_tick_periodic_effects(inside_nodes)
+				if CpuDetail.active: CpuDetail.pop()
 		for i in range(_active_sustained.size() - 1, -1, -1):
 			var s_entry: Dictionary = _active_sustained[i]
 			var rt: EffectRuntime = s_entry.get("runtime") as EffectRuntime
@@ -113,7 +117,9 @@ class _ActiveZone extends EffectRuntime:
 				_active_sustained.remove_at(i)
 				continue
 			s_entry["elapsed"] = float(s_entry.get("elapsed", 0.0)) + active_delta
+			if CpuDetail.active: CpuDetail.effect(rt, "effect:")
 			rt.advance(active_delta)
+			if CpuDetail.active: CpuDetail.pop()
 			if rt.disposed or float(s_entry["elapsed"]) >= float(s_entry.get("max_duration", 10.0)):
 				rt.dispose()
 				_active_sustained.remove_at(i)
@@ -301,7 +307,9 @@ class _ActiveZone extends EffectRuntime:
 					var sub_ctx := _origin_ctx.derive_for_target(node, _center, true)
 					var rt := (eff as EffectDefinition).create_runtime(sub_ctx)
 					if rt != null:
+						if CpuDetail.active: CpuDetail.effect(rt, "start:")
 						rt.start(sub_ctx)
+						if CpuDetail.active: CpuDetail.pop()
 						if rt.is_sustained():
 							var max_dur: float = float(eff.get(&"duration")) if eff.get(&"duration") != null and float(eff.get(&"duration")) > 0.0 else 10.0
 							_active_sustained.append({"runtime": rt, "elapsed": 0.0, "max_duration": max_dur})

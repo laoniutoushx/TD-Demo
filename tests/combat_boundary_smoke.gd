@@ -40,16 +40,6 @@ func _run() -> void:
 	main.skill_system.spatial_index.update_unit(&"enemy", first)
 	main.skill_system.spatial_index.update_unit(&"enemy", second)
 	await physics_frame
-	if "--native-flight-step" in OS.get_cmdline_user_args():
-		assert(main.barrage_system.native_flight_step_enabled())
-		var kernel: RefCounted = main.barrage_system._native_flight
-		var empty: Array = kernel.call(&"step", PackedVector3Array(), PackedVector3Array(), PackedFloat64Array(), PackedFloat64Array(), PackedFloat64Array(), 0.1)
-		assert(empty.size() == 3 and empty[0].is_empty())
-		var endpoints := PackedVector3Array([Vector3.ZERO, Vector3.RIGHT * 4.0, Vector3.FORWARD])
-		var starts := PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
-		var rows: Array = kernel.call(&"step", starts, endpoints, PackedFloat64Array([0.0, 0.0, 0.5]), PackedFloat64Array([1.0, 8.0, 2.0]), PackedFloat64Array([4.0, 2.0, 0.0]), 0.25)
-		assert(rows[0][1].is_equal_approx(Vector3(2.0, 0.5, 0.0)))
-		assert(rows[1][1] == 0.5 and rows[2] == PackedByteArray([1, 0, 1]))
 	if "--managed-skill-projectiles" in OS.get_cmdline_user_args():
 		var projectile_script := load("res://System/skill_system/domain/SkillProjectile.gd")
 		var ordered_hits: Array[int] = []
@@ -86,7 +76,7 @@ func _run() -> void:
 		assert(main.barrage_system.launch_flight(tower, tower.global_position, second, mark, Callable()))
 		var visual: Node3D = main.barrage_system._flights.back().visual
 		var body: MeshInstance3D = visual.get_node("SM_Bullet_07_Bullets_M_0")
-		var trail: GPUParticles3D = visual.get_node("RibbonTrail")
+		var trail: Trail3D = visual.get_node("RibbonTrail")
 		assert(not body.visible and trail.emitting)
 		await process_frame
 		await process_frame

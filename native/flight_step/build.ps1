@@ -6,6 +6,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$systemDotnet = Join-Path $env:ProgramFiles 'dotnet'
+if ((Test-Path "$systemDotnet/shared/Microsoft.NETCore.App/10.0.*") -and
+    (-not $env:DOTNET_ROOT -or -not (Test-Path "$env:DOTNET_ROOT/shared/Microsoft.NETCore.App/10.0.*"))) {
+    $env:DOTNET_ROOT = $systemDotnet
+}
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $godotExecutable = (Resolve-Path -LiteralPath $Godot).Path
 $tools = Join-Path $project '.godot/native-flight-tools'

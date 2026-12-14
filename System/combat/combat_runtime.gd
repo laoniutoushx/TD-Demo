@@ -36,12 +36,27 @@ const GROUPS := {
 	],
 }
 # Opt-in while parity and graphical performance are being measured.
-const PROJECTILE_FEATURES := [&"missile-multimesh", &"managed-skill-projectiles", &"native-flight-step"]
+const PROJECTILE_FEATURES := [&"missile-multimesh", &"managed-skill-projectiles"]
 const DEFAULT_GROUPS := []
 const REQUIRED := [&"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery",
 	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatVitals", &"TDCombatWorld"]
-# B3 is a measurement-only cohort. Never auto-promote it with GROUPS.
-static var native_emission_trial := "--m4-native-emission" in OS.get_cmdline_user_args()
+# Candidate uses C4.1 independently of the aura/lifetime comparison.
+static var cpu_closure := "--combat-profile=candidate" in OS.get_cmdline_user_args() and "--m4-cpu-closure=off" not in OS.get_cmdline_user_args()
+# Stage 0 replays the pre-meteor control,
+# 1 keeps gap stops, 2 compacts hits and 3 also trials ordered slows.
+static var meteor_trial := _meteor_trial()
+
+
+static func _meteor_trial() -> int:
+	var args := OS.get_cmdline_user_args()
+	if "--combat-profile=candidate" in args:
+		for stage in [0, 1, 2, 3, 4, 5, 6]:
+			if "--m4-meteor=" + str(stage) in args:
+				return stage
+		return 4
+	return 0
+
+
 static var profile := "default"
 static var native_ready := false
 static var native_failure := ""

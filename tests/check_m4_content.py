@@ -75,6 +75,10 @@ def runtime_inputs(root):
     for directory in directories:
         paths.update(p for p in (root / directory).rglob("*") if p.suffix.lower() in {
             ".gd", ".cs", ".gdshader", ".gdshaderinc", ".gdextension", ".gdignore"})
+    # Mirror editor discovery for disabled addons. Explicit resource dependencies
+    # are still checked separately even when their folder is ignored.
+    ignored = {p.parent for p in (root / "addons").rglob(".gdignore")}
+    paths = {p for p in paths if p.name == ".gdignore" or ignored.isdisjoint(p.parents)}
     paths.update(p for p in (root / "native/flight_step").rglob("*") if p.is_file()
                  and (p.suffix.lower() in {".cpp", ".hpp", ".h", ".in", ".ps1", ".json"}
                       or p.name == "SConstruct"))

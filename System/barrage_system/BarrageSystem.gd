@@ -1,5 +1,7 @@
 class_name BarrageSystem extends Node3D
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 
@@ -60,16 +62,6 @@ class Flight extends RefCounted:
 	var generation: int
 	var sequence: int
 	var on_complete: Callable
-	# Attack flights carry their launch snapshot directly. No bound Callable
-	# per missile, and cancellation still drains the completion token.
-	var attack_system: Node
-	var attack: DamageCtx
-	var on_hit: BuffDefinition
-	var mark_ref: WeakRef
-	var session: int
-	var rolled_attack: float
-	var finished: Callable
-
 var _flights: Array[Flight] = []
 var _flight_origins := PackedVector3Array()
 var _flight_speeds := PackedFloat64Array()
@@ -86,9 +78,7 @@ var _active_projectiles: Array[Node3D] = []
 var _visual_pools: Dictionary = {} # scene_path -> Array[Node3D]
 var missile_multimesh_enabled := false
 var managed_skill_projectiles_enabled := false
-var _native_flight: RefCounted
 var _use_packed_flights := false
-var _native_targets := PackedVector3Array()
 var _missile_batches: Dictionary = {}
 var _skill_projectile_phases: Dictionary[int, SkillProjectilePhase] = {}
 var _next_skill_projectile_ticket := 0
@@ -100,9 +90,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	missile_multimesh_enabled = CombatRuntime.has(&"missile-multimesh") and DisplayServer.get_name() != "headless"
 	managed_skill_projectiles_enabled = CombatRuntime.has(&"managed-skill-projectiles")
-	if CombatRuntime.has(&"native-flight-step") and CombatRuntime.ensure_native() and ClassDB.class_exists(&"TDNativeFlightStep"):
-		_native_flight = ClassDB.instantiate(&"TDNativeFlightStep") as RefCounted
-	_use_packed_flights = _native_flight != null or "--no-packed-flight-step" not in args
+	_use_packed_flights = "--no-packed-flight-step" not in args
 	set_process(missile_multimesh_enabled)
 	child_entered_tree.connect(_on_child_entered)
 	child_exiting_tree.connect(_on_child_exiting)
@@ -230,19 +218,6 @@ func _advance_flights(delta: float) -> void:
 		_advance_object_flights(delta)
 		return
 	var started := Pressure.begin()
-	var native_rows := PackedInt32Array()
-	var native_positions := PackedVector3Array()
-	var native_progress := PackedFloat64Array()
-	var native_arrivals := PackedByteArray()
-	if _native_flight != null:
-		var result: Array = _run_native_flight_step(delta)
-		if result.size() == 3:
-			native_positions = result[0]
-			native_progress = result[1]
-			native_arrivals = result[2]
-			native_rows.resize(_flights.size())
-			for i in native_rows.size():
-				native_rows[i] = i
 	var slot := 0
 	while slot < _flights.size():
 		var flight := _flights[slot]
@@ -250,20 +225,14 @@ func _advance_flights(delta: float) -> void:
 		var target: BaseUnit = flight.target.get_ref()
 		if not is_instance_valid(target) or target.is_queued_for_deletion() or not target.is_inside_tree() or not target.is_alive() or _flight_speeds[slot] <= 0.0 or _flight_elapsed[slot] >= 15.0 or (not flight.independent and not is_instance_valid(flight.source.get_ref())):
 			_completed_flights.append(flight)
-			if not native_rows.is_empty():
-				native_rows[slot] = native_rows[_flights.size() - 1]
 			_remove_flight_slot(slot)
 			continue
 		var target_world: Vector3 = target.get_world_position()
 		var target_pos := Vector3(target_world.x, target._height * 0.5, target_world.z)
 		var progress: float
-		if native_rows.is_empty():
-			var origin := _flight_origins[slot]
-			progress = minf(1.0, _flight_progress[slot] + delta * _flight_speeds[slot] / maxf(origin.distance_to(target_pos), 0.001))
-			flight.position = origin.lerp(target_pos, progress) + Vector3.UP * _flight_arcs[slot] * progress * (1.0 - progress)
-		else:
-			progress = native_progress[native_rows[slot]]
-			flight.position = native_positions[native_rows[slot]]
+		var origin := _flight_origins[slot]
+		progress = minf(1.0, _flight_progress[slot] + delta * _flight_speeds[slot] / maxf(origin.distance_to(target_pos), 0.001))
+		flight.position = origin.lerp(target_pos, progress) + Vector3.UP * _flight_arcs[slot] * progress * (1.0 - progress)
 		_flight_progress[slot] = progress
 		var distance_squared := target_pos.distance_squared_to(flight.position)
 		if is_instance_valid(flight.visual) and flight.visual.is_inside_tree():
@@ -274,13 +243,9 @@ func _advance_flights(delta: float) -> void:
 				flight.visual.global_position = flight.position
 			Pressure.end("missile_visual_submit", visual_started)
 		var arrived := progress >= 1.0 or distance_squared < 1.0
-		if not native_rows.is_empty():
-			arrived = native_arrivals[native_rows[slot]] == 1
 		if arrived:
 			flight.arrived = true
 			_completed_flights.append(flight)
-			if not native_rows.is_empty():
-				native_rows[slot] = native_rows[_flights.size() - 1]
 			_remove_flight_slot(slot)
 			continue
 		slot += 1
@@ -329,20 +294,6 @@ func _advance_object_flights(delta: float) -> void:
 		_complete_flight(flight, flight.arrived)
 
 
-func _run_native_flight_step(delta: float) -> Array:
-	_native_targets.resize(_flights.size())
-	for i in _flights.size():
-		var target: BaseUnit = _flights[i].target.get_ref()
-		if is_instance_valid(target) and target.is_inside_tree():
-			var world: Vector3 = target.get_world_position()
-			_native_targets[i] = Vector3(world.x, target._height * 0.5, world.z)
-	return _native_flight.call(&"step", _flight_origins, _native_targets, _flight_progress, _flight_speeds, _flight_arcs, delta)
-
-
-func native_flight_step_enabled() -> bool:
-	return _native_flight != null
-
-
 func _remove_flight_slot(slot: int) -> void:
 	var last := _flights.size() - 1
 	if slot != last:
@@ -371,6 +322,7 @@ func _set_visual_transform(visual: Node3D, from_pos: Vector3, to_pos: Vector3) -
 func _prepare_visual_metadata(root: Node3D) -> void:
 	var gi_list: Array = []
 	var orig_mats: Array = []
+	var trails: Array[Trail3D] = []
 	var gpu_parts: Array = []
 	var cpu_parts: Array = []
 	var lights: Array[Light3D] = []
@@ -383,7 +335,9 @@ func _prepare_visual_metadata(root: Node3D) -> void:
 			var gi := node as GeometryInstance3D
 			gi_list.append(gi)
 			orig_mats.append(gi.material_override)
-		if node is GPUParticles3D:
+		if node is Trail3D:
+			trails.append(node)
+		elif node is GPUParticles3D:
 			gpu_parts.append(node)
 		elif node is CPUParticles3D:
 			cpu_parts.append(node)
@@ -400,6 +354,7 @@ func _prepare_visual_metadata(root: Node3D) -> void:
 			stack.append(ch)
 	root.set_meta(&"_proj_gi", gi_list)
 	root.set_meta(&"_proj_orig_mats", orig_mats)
+	root.set_meta(&"_proj_trails", trails)
 	root.set_meta(&"_proj_gpu_parts", gpu_parts)
 	root.set_meta(&"_proj_cpu_parts", cpu_parts)
 	root.set_meta(&"_proj_lights", lights)
@@ -427,6 +382,9 @@ func _acquire_visual(packed: PackedScene, tint: Color, fire_pos: Vector3) -> Nod
 		effect.queue_free()
 		return null
 	effect.global_position = fire_pos
+	for trail: Trail3D in effect.get_meta(&"_proj_trails"):
+		trail.clear()
+		trail.emitting = true
 	effect.visible = true
 	effect.set_process(true)
 	effect.set_physics_process(true)
@@ -467,6 +425,9 @@ func _release_visual(flight: Flight) -> void:
 	if pool.size() >= MAX_VISIBLE_FLIGHTS:
 		effect.queue_free()
 		return
+	for trail: Trail3D in effect.get_meta(&"_proj_trails"):
+		trail.emitting = false
+		trail.clear()
 	effect.visible = false
 	effect.set_process(false)
 	effect.set_physics_process(false)
@@ -491,21 +452,6 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, _attack_
 	if not completion[1] or flight.generation != _generation or not is_instance_valid(victim):
 		return []
 	return [completion[0], victim.get_instance_id(), victim]
-
-
-func launch_attack(system: Node, source: BaseUnit, target: BaseUnit, fire_pos: Vector3, mark: Marker3D, tint: Color, snapshot: DamageCtx,
-		on_hit: BuffDefinition, session: int, rolled: float, finished: Callable) -> bool:
-	var flight := _launch_flight(source, fire_pos, target, mark, true, tint, Callable())
-	if flight == null:
-		return false
-	flight.attack_system = system
-	flight.attack = snapshot
-	flight.on_hit = on_hit
-	flight.mark_ref = weakref(mark)
-	flight.session = session
-	flight.rolled_attack = rolled
-	flight.finished = finished
-	return true
 
 
 func launch_flight(source: BaseUnit, fire_pos: Vector3, target: BaseUnit, mark: Marker3D, on_complete: Callable, independent := false, tint := Color.WHITE) -> bool:
@@ -558,18 +504,14 @@ func _launch_flight(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, 
 
 func _complete_flight(flight: Flight, arrived: bool) -> void:
 	var started := Pressure.begin()
+	if CpuDetail.active: CpuDetail.push("projectile")
 	var victim: BaseUnit = flight.target.get_ref()
 	var hit := arrived and is_inside_tree() and flight.generation == _generation and is_instance_valid(victim) and not victim.is_queued_for_deletion() and victim.is_inside_tree() and victim.is_alive()
-	if flight.attack != null:
-		if is_instance_valid(flight.attack_system):
-			flight.attack_system._on_attack_arrived(flight.position, victim if hit else null, flight.attack,
-				flight.on_hit, flight.mark_ref, flight.session, flight.rolled_attack, flight.finished)
-		flight.attack = null
-		flight.finished = Callable()
-	elif flight.on_complete.is_valid():
+	if flight.on_complete.is_valid():
 		flight.on_complete.call(flight.position, victim if hit else null)
 	else:
 		flight.completed.emit(flight.position, hit)
+	if CpuDetail.active: CpuDetail.pop()
 	Pressure.end("projectile_resolution", started)
 
 

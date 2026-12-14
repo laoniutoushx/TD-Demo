@@ -1,5 +1,7 @@
 class_name Enemy extends BaseUnit
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const BakedPathDataScript = preload("res://System/movement/baked_path_data.gd")
 const PathCorridorMoverScript = preload("res://System/movement/path_corridor_mover.gd")
 
@@ -595,6 +597,7 @@ func do_logical_death(reason := "killed") -> void:
 	var started := Metrics.begin() if Metrics.profile_scale_work and Metrics.death_depth == 0 else -1
 	var sample := Metrics.sample_damage_sources
 	var entered := Time.get_ticks_usec() if sample else -1
+	if CpuDetail.damage: CpuDetail.push("node_death")
 	Metrics.death_depth += 1
 	if sample:
 		Metrics.death_children.append(0)
@@ -617,6 +620,7 @@ func do_logical_death(reason := "killed") -> void:
 		if not Metrics.death_children.is_empty():
 			Metrics.death_children[-1] += Time.get_ticks_usec() - entered
 	Metrics.death_depth -= 1
+	if CpuDetail.damage: CpuDetail.pop()
 	if started >= 0:
 		Metrics.end("enemy_logical_death", started)
 

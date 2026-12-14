@@ -39,7 +39,9 @@ func hit(target: BaseUnit) -> bool:
 		return _hit(target)
 	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
 	Pressure.damage_depth += 1
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.push("prepared_hit")
 	var alive := _hit(target)
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.pop()
 	Pressure.damage_depth -= 1
 	Pressure.end("damage_resolution", started)
 	return alive

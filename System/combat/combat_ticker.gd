@@ -1,6 +1,8 @@
 class_name CombatTicker
 extends RefCounted
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 var _runners: Array[AbilityRunner] = []
 var _zones: Array[RefCounted] = []
 var _next_cast_id: int = 1
@@ -57,7 +59,9 @@ func register_zone(zone: RefCounted, max_active: int) -> void:
 func advance(delta: float) -> void:
 	for index in range(_zones.size() - 1, -1, -1):
 		var zone := _zones[index]
+		if CpuDetail.active: CpuDetail.effect(zone, "zone:")
 		zone.advance(delta)
+		if CpuDetail.active: CpuDetail.pop()
 		if zone.is_finished():
 			_zones.remove_at(index)
 	for i in range(_runners.size() - 1, -1, -1):
@@ -65,7 +69,9 @@ func advance(delta: float) -> void:
 		if r.is_finished():
 			_runners.remove_at(i)
 			continue
+		if CpuDetail.active: CpuDetail.push("runner")
 		r.advance(delta)
+		if CpuDetail.active: CpuDetail.pop()
 		if r.is_finished():
 			_runners.remove_at(i)
 

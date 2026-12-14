@@ -1,6 +1,7 @@
 #pragma once
 #include "combat_vitals.hpp"
-#include "damage_emission.hpp"
+#include "buff_timeline.hpp"
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include "combat_grid.hpp"
 #include "combat_targets.hpp"
 #include "combat_buffs.hpp"
@@ -123,7 +124,12 @@ public:
 	}
 protected:
 	static void _bind_methods() {
-		ClassDB::bind_method(D_METHOD("gather_cleave","members","start","origin","forward","radius_squared","min_dot","hits","offsets"), &TDCombatWorld::gather_cleave);
+		ClassDB::bind_method(D_METHOD("impact_view_valid","handle","session"), &TDCombatWorld::impact_view_valid);
+		ClassDB::bind_method(D_METHOD("renew_view_slow","handle","session","token","lid","spec","duration"), &TDCombatWorld::renew_view_slow);
+		ClassDB::bind_method(D_METHOD("commit_mixed_slows","targets","start","specs","lids","tokens","duration","leases"), &TDCombatWorld::commit_mixed_slows);
+		ClassDB::bind_method(D_METHOD("impact_specs","members","start"), &TDCombatWorld::impact_specs);
+		ClassDB::bind_method(D_METHOD("commit_impact","members","start","specs","lids","tokens","generations","duration","now","timeline","leases"), &TDCombatWorld::commit_impact);
+		ClassDB::bind_method(D_METHOD("gather_meteor","members","start","origin","radius","half","hits","offsets","compact"), &TDCombatWorld::gather_meteor);
 		ClassDB::bind_method(D_METHOD("bind_observers","handle","mask","dual","burn"), &TDCombatWorld::bind_observers);
 		ClassDB::bind_method(D_METHOD("observer_mask","handle"), &TDCombatWorld::observer_mask);
 		ClassDB::bind_method(D_METHOD("set_observer","handle","bit","enabled"), &TDCombatWorld::set_observer);
@@ -269,30 +275,119 @@ public:
 		else if (z.owner == owner && z.spec == spec) result = z.roster;
 		return result;
 	}
-	// Only inspect the prefix before an actor or a borrowed view. Offsets
-	// let the caller discard speculative geometry after a synchronous proc.
-	int gather_cleave(const Array &members, int start, Vector3 origin, Vector2 forward,
-			double radius_squared, double min_dot, Array hits_out, Array offsets) const {
-		if (start < 0 || start >= members.size() || hits_out.is_read_only() || offsets.is_read_only()
-				|| hits_out.is_typed() || offsets.is_typed() || UtilityFunctions::is_same(hits_out, offsets)
-				|| UtilityFunctions::is_same(hits_out, members) || UtilityFunctions::is_same(offsets, members)) return -1;
+	// Return the first unscanned input. An interrupted batch resumes immediately
+	// after its last committed hit, rechecking all later geometry and observers.
+	int gather_meteor(const Array &members, int start, Vector3 origin, double radius,
+			const PackedVector2Array &half, Array hits_out, Array offsets, bool compact) const {
+		if (start < 0 || start >= members.size() || !origin.is_finite() || !std::isfinite(radius) || radius < 0 ||
+				hits_out.is_read_only() || offsets.is_read_only() || hits_out.is_typed() || offsets.is_typed() ||
+				UtilityFunctions::is_same(hits_out, offsets) || UtilityFunctions::is_same(hits_out, members) ||
+				UtilityFunctions::is_same(offsets, members)) return -1;
 		hits_out.clear();
 		offsets.clear();
 		int i = start;
 		for (; i < members.size() && hits_out.size() < 64; ++i) {
 			if (members[i].get_type() != Variant::INT) break;
 			const Handle h = int64_t(members[i]);
-			if (!is_node_free(h)) continue;
-			if (!unborrowed_row(h)) break;
-			if (table.block_mask(Row(h)) & (1u | 8u)) continue;
-			const auto p = position_at(h);
-			const Vector2 rel(p.x-origin.x,p.z-origin.z);
-			const double d2 = rel.length_squared();
-			if (d2 > radius_squared || (d2 > .0001 && forward.dot(rel.normalized()) < min_dot)) continue;
+			if (!is_node_free(h) || !alive(h)) break;
+			const int spec = spec_id(h);
+			if (spec < 1 || spec > half.size()) break;
+			if (!unborrowed_row(h) && observer_mask(h) != 0) break;
+			const auto extent = half[spec-1];
+			const auto d = (position_at(h) - origin).abs();
+			const Vector2 edge(MAX(d.x-extent.x,0.f), MAX(d.z-extent.y,0.f));
+			if (d.x > radius + 3. || d.z > radius + 3. || edge.length_squared() > radius * radius) {
+				if (!compact) break;
+				continue;
+			}
 			hits_out.push_back(int64_t(h));
 			offsets.push_back(i+1);
 		}
 		return i;
+	}
+	bool impact_view_valid(Handle h, int64_t session) const {
+		return open && session == session_id && is_node_free(h) && alive(h) &&
+			(table.flags[Row(h)] & td::BORROWED_VIEW);
+	}
+	bool renew_view_slow(Handle h, int64_t session, int64_t token, int64_t lid, int spec, double duration) {
+		return impact_view_valid(h, session) && observer_mask(h)==0 && lid>0 && spec>0 &&
+			!(table.flags[Row(h)] & (td::IMMUNE | td::MAGIC_IMMUNE | td::BOSS)) &&
+			!(table.block_mask(Row(h)) & (1u | 4u)) && duration>0 && std::isfinite(duration) &&
+			buffs.matches_ordered(token,h,lid,spec) && buffs.renew_ordered(token,duration);
+	}
+	// Commit only the callback-free prefix. Script publishes all deadlines in
+	// input order, including those of new claims that have no lease entry yet.
+	PackedInt64Array commit_mixed_slows(const Array &targets, int start, const PackedInt32Array &specs,
+			const PackedInt64Array &lids, const PackedInt64Array &tokens, double duration, const Dictionary &leases) {
+		PackedInt64Array out;
+		const int n=specs.size();
+		if (!open || n<1 || n>64 || start<0 || start>targets.size()-n || lids.size()!=n ||
+				tokens.size()!=n || !(duration>0) || !std::isfinite(duration)) return out;
+		Handle seen[64];
+		for (int i=0;i<n;++i) {
+			if (targets[start+i].get_type()!=Variant::INT || lids[i]<=0 || specs[i]<=0) break;
+			const Handle h=int64_t(targets[start+i]);
+			if (!slow_candidate(h)) break;
+			for (int k=0;k<i;++k) if (seen[k]==h || lids[k]==lids[i]) return out;
+			seen[i]=h;
+			auto token=tokens[i];
+			if (token) {
+				if (!leases.has(lids[i]) || !buffs.matches_ordered(token,h,lids[i],specs[i]) ||
+						!buffs.renew_ordered(token,duration)) break;
+			} else {
+				if (leases.has(lids[i])) break;
+				token=buffs.acquire_ordered(table,h,specs[i],duration,lids[i]);
+				if (!token) break;
+			}
+			out.push_back(token);
+		}
+		return out;
+	}
+	bool slow_candidate(Handle h) const {
+		return unborrowed_row(h) && alive(h) &&
+			!(table.flags[Row(h)] & (td::IMMUNE | td::MAGIC_IMMUNE | td::BOSS)) &&
+			!(table.block_mask(Row(h)) & (1u | 4u));
+	}
+	PackedInt32Array impact_specs(const Array &targets, int start) const {
+		PackedInt32Array out;
+		if (start < 0) return out;
+		for (int i=start; i<targets.size() && i-start<64; ++i) {
+			if (targets[i].get_type()!=Variant::INT) break;
+			const Handle h = int64_t(targets[i]);
+			if (!slow_candidate(h)) break;
+			out.push_back(spec_id(h));
+		}
+		return out;
+	}
+	// A run contains either new claims or renewals. Never schedule a renewal
+	// ahead of the preceding new claim's script-side installation.
+	PackedInt64Array commit_impact(const Array &targets, int start, const PackedInt32Array &specs,
+			const PackedInt64Array &lids, const PackedInt64Array &tokens, const PackedInt64Array &generations,
+			double duration, double now, const Ref<TDBuffTimeline> &timeline, const Dictionary &leases) {
+		PackedInt64Array out;
+		const int n = specs.size();
+		const bool renew = !tokens.is_empty();
+		if (!open || timeline.is_null() || n<1 || n>64 || start<0 || start>targets.size()-n ||
+				lids.size()!=n || (renew && (tokens.size()!=n || generations.size()!=n)) ||
+				!(duration>0) || !std::isfinite(now+duration)) return out;
+		for (int j=0;j<n;++j) {
+			if (targets[start+j].get_type()!=Variant::INT || lids[j]<=0) break;
+			const Handle h = int64_t(targets[start+j]);
+			if (!slow_candidate(h)) break;
+			if (renew) {
+				if (generations[j]<=0 || !leases.has(lids[j]) ||
+						!buffs.matches_ordered(tokens[j],h,lids[j],specs[j]) ||
+						!buffs.renew_ordered(tokens[j],duration)) break;
+				out.push_back(timeline->schedule(now+duration,lids[j],generations[j],true,leases)
+						? generations[j] : 0);
+			} else {
+				if (leases.has(lids[j])) break;
+				const auto token = buffs.acquire_ordered(table,h,specs[j],duration,lids[j]);
+				if (!token) break;
+				out.push_back(token);
+			}
+		}
+		return out;
 	}
 	bool unborrowed_row(Handle h) const {
 		return is_node_free(h) && !(table.flags[Row(h)] & td::BORROWED_VIEW);

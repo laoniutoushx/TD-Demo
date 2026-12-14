@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3 uid="uid://d4i83bqlqpy0a"]
+[gd_scene load_steps=18 format=3 uid="uid://d4i83bqlqpy0a"]
 
 [ext_resource type="Material" uid="uid://ceb6m6dh5v0hb" path="res://Asserts/Models/projectiles/m_lightening_std.tres" id="1_euu8j"]
 [ext_resource type="ArrayMesh" uid="uid://xv6ycjsmspbm" path="res://Asserts/Models/projectiles/sm_fireb_blast4_HS.obj" id="2_thylp"]
@@ -8,8 +8,6 @@
 [ext_resource type="Shader" uid="uid://b28qeeghrupsv" path="res://VFX/projectiles/fireball/s_basic_disolve_p.tres" id="6_4mhi3"]
 [ext_resource type="Texture2D" uid="uid://p882hvpsbqve" path="res://Asserts/textures/vfx/projectiles/T_VFX_spark44.jpg" id="7_nv2mq"]
 [ext_resource type="AudioStream" uid="uid://oc4fdrntiy4a" path="res://Asserts/waves/projectile/雷电-创建音效.mp3" id="8_thylp"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_rec5w"]
 render_priority = 0
@@ -33,17 +31,6 @@ shader_parameter/length_along_y = true
 shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.35
-
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_elec"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.5
-sections = 6
-section_length = 0.12
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_gkdsd"]
 render_priority = 0
@@ -94,17 +81,16 @@ cast_shadow = 0
 mesh = SubResource("SphereMesh_5xhtc")
 skeleton = NodePath("../..")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.22
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_elec")
+lifetime = 0.22
+width = 0.5
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="sparks" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.418861)
 material_override = SubResource("ShaderMaterial_gkdsd")

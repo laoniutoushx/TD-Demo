@@ -1,5 +1,7 @@
 class_name Level extends Node3D
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 @onready var ui: Node = $UI
 @onready var action_bar: ActionBar = $ActionBar
 @onready var builder: Turret = %JingweiBuilder
@@ -68,7 +70,9 @@ func _physics_process(delta: float) -> void:
 		return
 	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
 	var started := pressure.begin()
+	if CpuDetail.active: CpuDetail.push("level")
 	combat_context.advance(delta, SystemUtil.skill_system.combat_ticker, SystemUtil.buff_system.buff_service)
+	if CpuDetail.active: CpuDetail.pop()
 	pressure.end("level_physics_total", started)
 
 

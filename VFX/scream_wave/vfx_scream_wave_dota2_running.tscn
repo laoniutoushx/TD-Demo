@@ -1,10 +1,9 @@
-[gd_scene load_steps=42 format=3 uid="uid://wf43ori5gj8a"]
+[gd_scene load_steps=39 format=3 uid="uid://wf43ori5gj8a"]
 
 [ext_resource type="Script" uid="uid://r2nxuo6d2vcj" path="res://VFX/scream_wave/scream_wave.gd" id="1_hsenh"]
 [ext_resource type="Shader" path="res://VFX/scream_wave/Shaders/sonic_crescent_wave.gdshader" id="2_crescent"]
 [ext_resource type="Shader" path="res://VFX/scream_wave/Shaders/sonic_refraction.gdshader" id="3_refract"]
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="4_ribbon"]
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="5_follow"]
 [ext_resource type="Texture2D" uid="uid://b0sxtqtnp28gp" path="res://addons/kenney_particle_pack/T_PerlinNoise_Tiled.png" id="6_noise"]
 [ext_resource type="Texture2D" uid="uid://biaa103yrph3r" path="res://Asserts/textures/vfx/T_VFX_LightRays2.jpg" id="7_streak"]
 [ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/scorch_02.png" id="8_scorch"]
@@ -222,17 +221,6 @@ shader_parameter/depth_fade_distance = 0.35
 _data = [Vector2(0, 0.1), 0.0, 3.0, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.6, 0.0, 0, 0]
 point_count = 3
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_wing"]
-material = SubResource("ShaderMaterial_wing_ribbon")
-shape = 1
-size = 0.65
-sections = 8
-section_length = 0.18
-curve = SubResource("Curve_wing_width")
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_wing_follow"]
-shader = ExtResource("5_follow")
-
 [sub_resource type="BoxShape3D" id="BoxShape3D_hsenh"]
 size = Vector3(3.5, 4, 3.8)
 
@@ -302,31 +290,29 @@ fixed_fps = 60
 process_material = SubResource("ParticleProcessMaterial_debris")
 draw_pass_1 = SubResource("QuadMesh_debris")
 
-[node name="WingletLeft" type="GPUParticles3D" parent="."]
+[node name="WingletLeft" type="Trail3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 0.45, 0.8)
-cast_shadow = 0
 emitting = false
-amount = 1
-lifetime = 2.0
-local_coords = false
-fixed_fps = 60
-trail_enabled = true
-trail_lifetime = 0.28
-process_material = SubResource("ShaderMaterial_wing_follow")
-draw_pass_1 = SubResource("RibbonTrailMesh_wing")
+cast_shadow = 0
+lifetime = 0.28
+width = 0.65
+width_curve = SubResource("Curve_wing_width")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_wing_ribbon")
+min_section_length = 0.025
 
-[node name="WingletRight" type="GPUParticles3D" parent="."]
+[node name="WingletRight" type="Trail3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 0.45, 0.8)
-cast_shadow = 0
 emitting = false
-amount = 1
-lifetime = 2.0
-local_coords = false
-fixed_fps = 60
-trail_enabled = true
-trail_lifetime = 0.28
-process_material = SubResource("ShaderMaterial_wing_follow")
-draw_pass_1 = SubResource("RibbonTrailMesh_wing")
+cast_shadow = 0
+lifetime = 0.28
+width = 0.65
+width_curve = SubResource("Curve_wing_width")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_wing_ribbon")
+min_section_length = 0.025
 
 [node name="FlashLight" type="OmniLight3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 1.5)

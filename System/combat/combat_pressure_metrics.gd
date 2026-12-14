@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+static var profile_cpu_detail := "--m4-profile-cpu-detail" in OS.get_cmdline_user_args()
 static var enabled := false
 static var proof: RefCounted # non-null only during a fixed-clock proof
 static var profile_pulse := "--profile-pulse" in OS.get_cmdline_user_args()

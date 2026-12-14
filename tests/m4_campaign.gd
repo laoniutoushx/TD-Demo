@@ -46,8 +46,41 @@ var _resources: RefCounted
 var _reinforcements := 0
 
 
+# Release requires debug/settings/gdscript/always_track_call_stacks at startup.
+# Never log recursively from a Logger callback. Drain after unregistering.
+class ArrayProbe extends Logger:
+	var lock := Mutex.new()
+	var samples: Array[String] = []
+
+	func _log_error(_fn: String, _file: String, _line: int, code: String, rationale: String,
+			_editor: bool, _kind: int, traces: Array[ScriptBacktrace]) -> void:
+		if not ("TypedArray" in code or "TypedArray" in rationale):
+			return
+		lock.lock()
+		if samples.size() < 8:
+			var frames := ""
+			for trace in traces:
+				frames += trace.format()
+			if frames.is_empty():
+				frames = str(get_stack())
+			samples.append(frames)
+		lock.unlock()
+
+var _array_probe: ArrayProbe
+
+func _exit_tree() -> void:
+	if _array_probe != null:
+		OS.remove_logger(_array_probe)
+		for sample in _array_probe.samples:
+			print("M4_ARRAY_TRACE ", sample)
+		_array_probe = null
+
+
 func launch(main_node: Node, soak: bool) -> void:
 	_main = main_node
+	if "--m4-array-trace" in OS.get_cmdline_user_args():
+		_array_probe = ArrayProbe.new()
+		OS.add_logger(_array_probe)
 	if "--m4-resource-lifetimes" in OS.get_cmdline_user_args():
 		_resources = load("res://tests/m4_render_inventory.gd").new()
 		_resources.watch(get_tree())
@@ -303,6 +336,13 @@ func _physics_process(delta: float) -> void:
 		_initial_waves = wm.cur_wave_index
 		_trace.begin(_start_usec, Engine.get_physics_frames())
 		Metrics.counts.clear()
+		if Metrics.profile_cpu_detail:
+			var args := OS.get_cmdline_user_args()
+			var mode := "all"
+			for slice in ["core", "aura", "damage"]:
+				if "--m4-detail-" + slice in args:
+					mode = slice
+			Metrics.CpuDetail.reset(mode)
 		Metrics.tower_activity.clear()
 		Metrics.audit_towers = true
 		Metrics.process_usec.clear()
@@ -359,6 +399,12 @@ func _finish(reason: String) -> void:
 		return
 	_finishing = true
 	Metrics.enabled = false
+	if Metrics.CpuDetail.active:
+		var detail_file := FileAccess.open(_trace_path + ".cpu.json", FileAccess.WRITE)
+		var detail := Metrics.CpuDetail.finish()
+		if detail_file != null:
+			detail_file.store_string(JSON.stringify(detail))
+			detail_file.close()
 	Metrics.audit_towers = false
 	Metrics.profile_frame_work = false
 	Metrics.profile_scale_work = false

@@ -157,21 +157,19 @@ class _AoeBurstRuntime extends EffectRuntime:
 			if e is int and is_instance_valid(source) and (dmg_val > 0.0 or (dmg_val == 0.0 and max_hp_r > 0.0)):
 				if batch == null:
 					batch = load("res://System/combat/observed_skill_batch.gd").new()
-				# Retain one template only across the existing no-callback run.
-				if not CombatRuntime.native_emission_trial or direct == null or not batch._reuse_effect or buff_def == null:
-					direct = DamageCtxScript.new(source, null, dmg_val, DamageCtxScript.DamageType.NORMAL, DamageCtxScript.DamageSourceType.SKILL)
-					direct.shell_multiplier = sh_mult
-					if elem_ov >= 0:
-						direct.attack_element_type = elem_ov
-					direct.is_secondary = true
-					direct.ignore_defense = ign_def
-					direct.damage_category = int(_def.get(&"damage_category")) as DamageCtxScript.DamageCategory
-					direct.can_crit = bool(_def.get(&"can_crit"))
-					direct.can_spell_crit = bool(_def.get(&"can_spell_crit"))
-					direct.pierces_magic_immune = bool(_def.get(&"pierces_magic_immune"))
-					direct.hit_role = role_name
-					ctx.apply_lineage_to_damage(direct)
-					resolver.apply_combat_context_defaults(direct, source)
+				direct = DamageCtxScript.new(source, null, dmg_val, DamageCtxScript.DamageType.NORMAL, DamageCtxScript.DamageSourceType.SKILL)
+				direct.shell_multiplier = sh_mult
+				if elem_ov >= 0:
+					direct.attack_element_type = elem_ov
+				direct.is_secondary = true
+				direct.ignore_defense = ign_def
+				direct.damage_category = int(_def.get(&"damage_category")) as DamageCtxScript.DamageCategory
+				direct.can_crit = bool(_def.get(&"can_crit"))
+				direct.can_spell_crit = bool(_def.get(&"can_spell_crit"))
+				direct.pierces_magic_immune = bool(_def.get(&"pierces_magic_immune"))
+				direct.hit_role = role_name
+				ctx.apply_lineage_to_damage(direct)
+				resolver.apply_combat_context_defaults(direct, source)
 				# A status belongs immediately after its own hit, including
 				# misses. Do not batch the next target across that boundary.
 				var n: int
@@ -205,8 +203,10 @@ class _AoeBurstRuntime extends EffectRuntime:
 					and is_instance_valid(source) and source is BaseUnit and e is Enemy and e.is_alive()
 					and _def.get(&"apply_source_modifiers") and _def.get(&"damage_category") in [0, 3]):
 				var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+				if Pressure.CpuDetail.damage: Pressure.CpuDetail.push("burst_prefix")
 				var count := system._commit_spell_prefix(null, null, source, targets, cursor - 1,
 					false, Vector3.ZERO, 0.0, {}, dmg_val, elem_ov, max_hp_r)
+				if Pressure.CpuDetail.damage: Pressure.CpuDetail.pop()
 				Pressure.end("damage_resolution", started)
 				attempt = cursor + count + (2 if count else 5)
 				if count > 0:

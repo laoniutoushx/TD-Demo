@@ -15,7 +15,6 @@ enum Slot {
 	CRIT_CHANCE, CRIT_MULTIPLIER, EXTRA_HP_PERCENT, ELITE_MULTIPLIER, BYPASS,
 	NORMAL, METAL, WOOD, WATER, FIRE, EARTH, HERO, HIT_CHANCE, PIERCE_MAGIC_IMMUNE,
 }
-var _emission: Variant
 var args := PackedFloat64Array()
 var rng: RandomNumberGenerator
 var rejected: StringName = &""
@@ -34,91 +33,6 @@ func _reject(why: StringName) -> bool:
 	args.clear()
 	rng = null
 	return false
-
-
-const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
-const Observation = preload("res://System/combat/view_observation.gd")
-var _landing_order := [0]
-var _landing_packet := []
-var _landing_visuals := []
-
-
-# Every primary is an event barrier. Settle the numeric hit in World, then
-# commit at the exact existing health/signal boundary before the next flight.
-func land_projectile(ctx: DamageCtx, target: BaseUnit) -> Variant:
-	if (ctx.damage_type not in [DamageCtx.DamageType.NORMAL, DamageCtx.DamageType.CRITICAL]
-			or ctx.target != target or target.player_group == 0 or not target.is_inside_tree()
-			or target.get(&"_boss_enraged_flag") == true or target.clazz is EnemyResource and target.clazz.is_boss):
-		return null
-	var battle := Resolver._get_active_battle()
-	var world: Object = target.runtime.vitals
-	if battle == null or not battle.accepting_events or battle.world != world:
-		return null
-	var buffs: BuffService = battle.resolve_buff_service()
-	if buffs == null or buffs.get_script() != BuffService or not projectile(ctx, true):
-		return null
-	var bits := Observation.bind()
-	var mode: int = bits.SPAN_VIEWS
-	var bonus := float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
-	var weights := PackedFloat64Array()
-	if bonus > 0:
-		weights = PackedFloat64Array([1.0 + bonus, 1.0])
-		mode |= int(bits.SPAN_CURSE)
-	var h: int = target.runtime.vitals_handle
-	_landing_order[0] = h
-	var position := target.get_world_position()
-	var packet := _landing_packet
-	# No SPAN_PRESENT or silent mode. Dirty rows reject before drawing RNG.
-	var consumed: int = world.apply_damage_span(_landing_order, 0, args, rng, Vector3.ZERO, -1, 0,
-		false, 0, {}, packet, weights, 0, _landing_visuals, mode)
-	if consumed != 1 or packet.size() != 11:
-		return null
-	var result := Resolver.DamageResult.new()
-	result.target_alive = true
-	if packet[8] == Outcome.MISS:
-		result.missed = true
-		ctx.damage_type = DamageCtx.DamageType.MISS
-		target.notify_damage_resolved(ctx, 0.0)
-	elif packet[8] == Outcome.IMMUNE:
-		result.immune = true
-		result.immune_reason = &"invulnerable" if target.is_invulnerable() else &"physical_immune"
-		ctx.immune_reason = result.immune_reason
-		target.notify_damage_resolved(ctx, 0.0)
-	else:
-		result.critical = ctx.damage_type == DamageCtx.DamageType.CRITICAL
-		result.shell_damage = packet[4]
-		result.shield_damage = packet[5]
-		result.shell_broken = packet[7]
-		Resolver._commit_hit(ctx, result, target, battle, buffs, position, packet[3], true, 0, buffs.hit_traits_revision, true)
-		if packet[10]:
-			world.confirm_lethal(h)
-	if Pressure.enabled:
-		Pressure.count("native_projectile_landing")
-		Resolver._record_hit(ctx, result)
-	return result
-
-
-func projectile(ctx: DamageCtx, landing := false) -> bool:
-	if _emission == null:
-		if not ClassDB.class_exists(&"TDDamageEmission"):
-			return false
-		_emission = ClassDB.instantiate(&"TDDamageEmission")
-	if (ctx.get_script() != DamageCtx or (not landing and (ctx.target != null or ctx.hit_role != &"splash"))
-			or ctx.damage_source_type != DamageCtx.DamageSourceType.UNIT or ctx.is_spell_crit
-			or ctx.resolve_damage_category() != DamageCtx.DamageCategory.PHYSICAL
-			or ctx.bypasses_defense() or ctx.pierces_magic_immune or Resolver.damage_trace.is_valid()):
-		return false
-	rng = RandomStream.current
-	var hit := Resolver._source_hit_chance(ctx)
-	if hit < 0.0 or rng == null:
-		return false
-	args = _emission.projectile(Matrix.emission_matrix(), ctx.attack_element_type, ctx.damage,
-		ctx.damage_dealt_mult, Resolver._source_stat(ctx, &"armor_pen"), ctx.armor_min_damage_ratio,
-		ctx.shell_multiplier, Resolver._source_stat(ctx, &"boss_dmg"), hit)
-	if args.is_empty():
-		return false
-	rejected = &""
-	return true
 
 
 func compile(ctx: DamageCtx, battle: Object, source_modifiers := true, target_modifiers := true, packed := false, captured_curses := false) -> bool:
@@ -190,14 +104,6 @@ func compile(ctx: DamageCtx, battle: Object, source_modifiers := true, target_mo
 
 	# First 12 fields mirror td::Hit. The input DamageCtx already includes
 	# any percentage contribution evaluated by its originating effect.
-	if packed and CombatRuntime.native_emission_trial and (_emission != null or ClassDB.class_exists(&"TDDamageEmission")):
-		if _emission == null:
-			_emission = ClassDB.instantiate(&"TDDamageEmission")
-		_emission.source_hit(category, ctx.damage, source.damage_dealt_mult if modify else ctx.damage_dealt_mult,
-			Resolver._source_stat(ctx, &"armor_pen" if physical else &"magic_pen"), ctx.armor_min_damage_ratio,
-			ctx.shell_multiplier, Resolver._source_stat(ctx, &"boss_dmg"), ctx.bypasses_defense())
-		_emission.roll_policy(chance, multiplier, hit, ctx.pierces_magic_immune)
-		return _compile_elements(ctx, battle, source, modify, skill, true)
 	args.resize(STRIDE + 3 if packed else STRIDE)
 	if packed:
 		args[21] = 1.0 # gonggong_tide
@@ -225,7 +131,7 @@ func compile(ctx: DamageCtx, battle: Object, source_modifiers := true, target_mo
 	return true
 
 
-func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify: bool, skill: bool, native := false) -> bool:
+func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify: bool, skill: bool) -> bool:
 	# Preserve multiply order from DamageResolver._element_multiplier.
 	# Slots 12..18 cover every defense element. Index 3 handles unknown IDs.
 	var element := ctx.attack_element_type
@@ -247,19 +153,13 @@ func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify:
 			if element == 2 and skill and battle.draft.get_card_level(&"qing_teng") > 0:
 				card += float(battle.draft.ranked_value(&"qing_teng", [0.04, 0.07, 0.10]))
 			if element == 3 and battle.draft.get_card_level(&"gonggong_tide") > 0:
-				if not native and args.size() == STRIDE:
+				if args.size() == STRIDE:
 					return _reject(&"per_target_speed")
 				tide = 1.0 + float(battle.draft.ranked_value(&"gonggong_tide", [0.04, 0.07, 0.10]))
 			if element == 4 and battle.draft.get_card_level(&"zhurong_melt") > 0:
-				if not native and args.size() == STRIDE:
+				if args.size() == STRIDE:
 					return _reject(&"per_target_burn_group")
 				melt = 1.0 + float(battle.draft.ranked_value(&"zhurong_melt", [0.03, 0.05, 0.07]))
-	if native:
-		args = _emission.compile_span(Matrix.emission_matrix(), element, affinity, power, card, tide, melt)
-		if args.is_empty():
-			return _reject(&"nonfinite_damage")
-		rejected = &""
-		return true
 	if args.size() > STRIDE:
 		args[21] = tide
 		args[22] = melt

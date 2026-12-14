@@ -6,6 +6,8 @@ var undo_redo : EditorUndoRedoManager
 
 
 func _enter_tree() -> void:
+	if not _has_main_screen():
+		return
 	editor_view = load(get_script().resource_path.get_base_dir() + "/editor_view.tscn").instantiate()
 	editor_view.editor_interface = get_editor_interface()
 	if editor_view.editor_interface == null:
@@ -34,8 +36,9 @@ func _make_visible(visible):
 			editor_view.display_folder(editor_view.current_path)
 
 
-func _has_main_screen():
-	return true
+func _has_main_screen() -> bool:
+	# A 4.8 headless export has no main viewport to own the generated EditorDock.
+	return DisplayServer.get_name() != "headless"
 
 
 func _get_plugin_icon():

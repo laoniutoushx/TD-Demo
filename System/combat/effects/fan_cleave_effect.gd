@@ -80,27 +80,9 @@ class _FanCleaveRuntime extends EffectRuntime:
 		var index := SkillSystem.mixed_enemy_index(_def.radius)
 		var batch: Variant
 		var members := SkillSystem.sweep_members(index, origin, _def.radius)
-		var native: bool = preload("res://System/combat/combat_runtime.gd").native_emission_trial and index != null and src_group == 0 and index._world.has_method(&"gather_cleave")
-		var hits := []
-		var offsets := []
 		var cursor := 0
 		while cursor < members.size():
 			var member: Variant = members[cursor]
-			if native and member is int:
-				var end: int = index._world.gather_cleave(members, cursor, origin, fwd_2d, r_sq, min_dot, hits, offsets)
-				if end > cursor:
-					if hits.is_empty():
-						cursor = end
-						continue
-					if batch == null:
-						batch = load("res://System/combat/observed_skill_batch.gd").new()
-					var command := _cleave_context(ctx, source, null, cleave_dmg)
-					var consumed: int = batch.effect_hits(command, hits, 0)
-					if consumed > 0:
-						cursor = offsets[consumed - 1]
-						continue
-					# Unsupported source: return to the original ordered resolver.
-					native = false
 			cursor += 1
 			if not member is int and (not is_instance_valid(member) or not member is Node3D \
 					or not member.has_method(&"is_alive") or not member.is_alive()):

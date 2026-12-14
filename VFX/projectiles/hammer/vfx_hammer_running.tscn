@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3 uid="uid://bg1lkqccck6ln"]
+[gd_scene load_steps=18 format=3 uid="uid://bg1lkqccck6ln"]
 
 [ext_resource type="Shader" uid="uid://drr4tfk0dv73p" path="res://VFX/projectiles/hammer/hammer_shader.tres" id="1_lp126"]
 [ext_resource type="PackedScene" uid="uid://cghosnld32yev" path="res://Asserts/mesh/hammer/hammer.glb" id="1_nyt1y"]
@@ -10,8 +10,6 @@
 [ext_resource type="Texture2D" uid="uid://btpsylbkah4u1" path="res://addons/kenney_particle_pack/dirt_03.png" id="7_au8ww"]
 [ext_resource type="PackedScene" uid="uid://qwvj86yv68ko" path="res://Asserts/mesh/mjolnir_gltf/mjolnir.gltf" id="8_bbdbi"]
 [ext_resource type="AudioStream" uid="uid://oc4fdrntiy4a" path="res://Asserts/waves/projectile/雷电-创建音效.mp3" id="9_xrwk6"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_o3b3w"]
 render_priority = 0
@@ -57,17 +55,6 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.4
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_hammer"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 1.0
-sections = 6
-section_length = 0.15
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [node name="Hammer" type="Node3D"]
 transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0)
 
@@ -96,18 +83,17 @@ local_coords = true
 process_material = SubResource("ParticleProcessMaterial_adktr")
 draw_pass_1 = SubResource("QuadMesh_yjg4k")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.62, 0)
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.25
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_hammer")
+lifetime = 0.25
+width = 1.0
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="AudioStreamPlayer3D" type="AudioStreamPlayer3D" parent="."]
 stream = ExtResource("9_xrwk6")
 volume_db = 15.0

@@ -1,4 +1,6 @@
 extends RefCounted
+
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
 ## Campaign-owned adapter. The World owns ordinary rows. Actors, handles and
 ## borrowed script views share one insertion order and one damage history.
 const BattleContext = preload("res://System/combat/battle_context.gd")
@@ -158,6 +160,7 @@ func finish(h: int, reason: StringName) -> bool:
 		return false
 	var killed := reason == &"killed"
 	var started := Pressure.begin() if Pressure.profile_scale_work and Pressure.death_depth == 0 else -1
+	if CpuDetail.damage: CpuDetail.push("native_death")
 	Pressure.death_depth += 1
 	var sample := Pressure.sample_damage_sources
 	var entered := Time.get_ticks_usec() if sample else -1
@@ -181,6 +184,7 @@ func finish(h: int, reason: StringName) -> bool:
 		if not Pressure.death_children.is_empty():
 			Pressure.death_children[-1] += Time.get_ticks_usec() - entered
 	Pressure.death_depth -= 1
+	if CpuDetail.damage: CpuDetail.pop()
 	if started >= 0:
 		Pressure.end("enemy_logical_death", started)
 	_finishing.erase(h)

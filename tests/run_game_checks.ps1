@@ -1,11 +1,16 @@
 param(
-    [string]$GodotExecutable = 'H:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe',
+    [string]$GodotExecutable = 'H:\Godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe',
     [ValidateSet('forward', 'headless')][string]$Renderer = 'forward',
     [ValidateSet('tornado-fox', 'vfx-parameters', 'tornado-reference', 'tornado-review', 'vfx-catalog', 'vfx-lab', 'reference-projectiles', 'reference-review', 'projectile-trails', 'full', 'menu-exit', 'combat-exit', 'rts-quality', 'selection-input', 'cursor-policy', 'skill-vfx-buff', 'edge-scroll', 'scene-review', 'battle-review', 'bank-review', 'visual-benchmark', 'tree-review', 'skill-click', 'building-vfx', 'foundation-blend', 'tactical-grid', 'tactical-subgrid', 'anim-collab', 'path-locomotion')][string]$Scenario = 'full',
     [int]$TimeoutSeconds = 180
 )
 
 $ErrorActionPreference = 'Stop'
+$systemDotnet = Join-Path $env:ProgramFiles 'dotnet'
+if ((Test-Path "$systemDotnet/shared/Microsoft.NETCore.App/10.0.*") -and
+    (-not $env:DOTNET_ROOT -or -not (Test-Path "$env:DOTNET_ROOT/shared/Microsoft.NETCore.App/10.0.*"))) {
+    $env:DOTNET_ROOT = $systemDotnet
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $artifactRoot = Join-Path $projectRoot '.godot'
 $null = New-Item -ItemType Directory -Force -Path $artifactRoot

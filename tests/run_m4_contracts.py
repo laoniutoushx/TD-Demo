@@ -11,6 +11,7 @@ from run_pressure import ROOT, GODOT
 # holding the native extension open after the Windows console proxy exits.
 ENGINE = GODOT.with_name(GODOT.name.replace("_console.exe", ".exe"))
 CASES = {
+    "cpu_detail_smoke": ("CPU_DETAIL_OK",),
     "phase0_smoke": ("PHASE0_OK",),
     "m4_ground_loot_smoke": ("M4_GROUND_LOOT_DONE",),
     "blood_decal_smoke": ("[BLOOD_TEST] ALL TESTS PASSED! SUCCESS.",),
@@ -47,6 +48,8 @@ def run(out, name, markers, engine, timeout, production=False):
                                   timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             pass
+    if not production and name == "native_aura_bridge_smoke":
+        markers = (*markers, "M4_METEOR_TIMELINE_OK")
     lines = set()
     for path in (log, out / (name + ".out")):
         if path.is_file():

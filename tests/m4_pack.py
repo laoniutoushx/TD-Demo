@@ -1,4 +1,4 @@
-"""Validate actual Godot 4.7 Windows PCK v4 contents, including imported payloads."""
+"""Validate actual Godot 4.8 Windows PCK v4 contents, including imported payloads."""
 
 import hashlib
 import json
@@ -106,7 +106,7 @@ def verify_pack(pack, inventory, *, build_recovery=False):
             except struct.error as exc:
                 raise ValueError("truncated UID cache") from exc
             if added:
-                if not build_recovery or (major, minor) != (4, 7):
+                if not build_recovery or (major, minor) not in ((4, 7), (4, 8)):
                     raise ValueError(f"missing terrain UID mappings {added}")
                 # Relocate the single cache record in a new, unsigned build.
                 # All other payloads and offsets stay byte-for-byte intact.

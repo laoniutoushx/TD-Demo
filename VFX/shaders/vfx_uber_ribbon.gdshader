@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode particle_trails, blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
+render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled;
 
 uniform vec4 trail_color : source_color = vec4(1.0, 1.4, 2.2, 1.0);
 uniform float emission_energy : hint_range(0.0, 10.0) = 2.5;
@@ -12,12 +12,19 @@ uniform float tail_fade : hint_range(0.5, 1.0) = 0.85;
 uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
 uniform float depth_fade_distance : hint_range(0.0, 5.0) = 0.5;
 
+// Native Trail3D supplies a tangent and a signed billboard half-width.
+void vertex() {
+	vec3 eye = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 side = cross(VERTEX - eye, CUSTOM0.xyz);
+	VERTEX += side * (CUSTOM0.w * inversesqrt(max(dot(side, side), 1e-12)));
+}
+
 void fragment() {
-	vec2 uv = UV + uv_scroll * TIME;
+	vec2 uv = (length_along_y ? UV.yx : UV) + uv_scroll * TIME;
 	vec4 tex = texture(trail_texture, uv);
 
-	float length_coord = length_along_y ? UV.y : UV.x;
-	float width_coord = length_along_y ? UV.x : UV.y;
+	float length_coord = UV.x;
+	float width_coord = UV.y;
 
 	// Length-wise fade (head fade-in, tail fade-out)
 	float fade = smoothstep(0.0, max(head_fade, 0.001), length_coord) * (1.0 - smoothstep(min(tail_fade, 0.999), 1.0, length_coord));

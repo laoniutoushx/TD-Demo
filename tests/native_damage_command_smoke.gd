@@ -98,7 +98,6 @@ func _run() -> void:
 		assert(_cases == CASES and _kills > 0)
 		for count in _outcomes:
 			assert(count > 0)
-		_check_emissions()
 		_check_curse_prefix()
 		_world.end_session()
 	_resolver.clear_active_battle(_battle)
@@ -202,41 +201,12 @@ func _setup_world() -> void:
 		PackedVector3Array([Vector3.RIGHT, Vector3.RIGHT]), PackedFloat32Array([0,10])))
 
 
-func _check_emissions() -> void:
-	var policy: Variant = load("res://System/combat/combat_runtime.gd")
-	var previous: bool = policy.native_emission_trial
-	policy.native_emission_trial = true
-	var compiler: Variant = load("res://System/combat/native_damage_command.gd").new()
-	var rng: int = _battle.combat_rng.state
-	for i in CASES:
-		var ctx: Variant = _make_context(i, null)
-		if not compiler.compile(ctx, _battle):
-			continue
-		var reference: PackedFloat64Array = compiler.args
-		assert(compiler.compile(ctx, _battle, true, true, true))
-		assert(compiler.args.slice(0, reference.size()) == reference)
-	for element in range(-1, 8):
-		var splash: Variant = _ctx_class.new(_source, null, 71.0)
-		splash.attack_element_type = element
-		splash.hit_role = &"splash"
-		splash.is_secondary = true
-		assert(compiler.compile(splash, _battle, false, true, true))
-		var reference: PackedFloat64Array = compiler.args
-		assert(compiler.projectile(splash) and compiler.args == reference)
-	assert(_battle.combat_rng.state == rng)
-	policy.native_emission_trial = previous
-
-
 func _check_curse_prefix() -> void:
 	var args := PackedFloat64Array([3, 100, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0,
 			1, 1, 1, 1, 1, 1, 1, -1, 0, 1, 1, 0])
 	var order := [0]
 	for i in 3:
 		order.append(_world.spawn_resolved(1, 1, _rows[0], 4, 0, 0, 0, 0))
-	var selected := []
-	var ends := []
-	assert(_world.gather_cleave([order[1], null, order[2]], 0, _world.position_at(order[1]), Vector2.RIGHT,
-		100.0, -1.0, selected, ends) == 1 and selected == [order[1]] and ends == [1])
 	var packet := []
 	var rng: RandomNumberGenerator = _battle.combat_rng
 	var before := rng.state

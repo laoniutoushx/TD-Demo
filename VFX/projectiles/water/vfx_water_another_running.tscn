@@ -1,10 +1,8 @@
-[gd_scene load_steps=11 format=3 uid="uid://ngfv8noop2ft"]
+[gd_scene load_steps=8 format=3 uid="uid://ngfv8noop2ft"]
 
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="1_ribbon"]
 [ext_resource type="Texture2D" uid="uid://b0sxtqtnp28gp" path="res://addons/kenney_particle_pack/T_PerlinNoise_Tiled.png" id="2_noise"]
 [ext_resource type="AudioStream" uid="uid://buq0byk7dwh4p" path="res://Asserts/waves/fire-ball.wav" id="6_et5y0"]
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ohim7"]
 transparency = 1
 blend_mode = 1
@@ -35,33 +33,21 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.35
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_water"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.25
-sections = 6
-section_length = 0.1
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [node name="VfxWaterRunning" type="Node3D"]
 transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)
 
 [node name="WaterLine" type="MeshInstance3D" parent="."]
 mesh = SubResource("PlaneMesh_hu6m5")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.25
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_water")
-fixed_fps = 60
+lifetime = 0.25
+width = 0.25
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
 [node name="AudioStreamPlayer3D" type="AudioStreamPlayer3D" parent="."]
 stream = ExtResource("6_et5y0")

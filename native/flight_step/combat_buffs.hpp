@@ -482,6 +482,11 @@ public:
 		if (token) ++ordered_active;
 		return token;
 	}
+	bool matches_ordered(int64_t token, Handle h, Handle source, unsigned spec) const {
+		const Id i = Id(token);
+		return i < pool.size() && pool[i].token == token && pool[i].target == h &&
+			pool[i].source == source && pool[i].spec == spec && pool[i].channel == ordered_channel;
+	}
 	bool renew_ordered(int64_t token, double duration) {
 		const Id i = Id(token);
 		if (i >= pool.size() || pool[i].token != token || pool[i].channel != ordered_channel

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 const DamageTypeMatrixScript = preload("res://System/damage_system/damage_type_matrix.gd")
@@ -45,7 +47,9 @@ static func resolve(ctx: DamageCtx, source_modifiers := true, target_modifiers :
 		return _resolve_traced(ctx, source_modifiers, target_modifiers)
 	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
 	Pressure.damage_depth += 1
+	if CpuDetail.damage: CpuDetail.push("resolver")
 	var result := _resolve_traced(ctx, source_modifiers, target_modifiers)
+	if CpuDetail.damage: CpuDetail.pop()
 	Pressure.damage_depth -= 1
 	Pressure.end("damage_resolution", started)
 	_record_hit(ctx, result)
@@ -237,6 +241,7 @@ static func try_splash(ctx: DamageCtx, result: DamageResult, source: BaseUnit, t
 		return false
 	var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
 	Pressure.damage_depth += 1
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.push("physical_pulse")
 	var pos := target.get_world_position()
 	var mult := DamageTypeMatrixScript.get_multiplier(ctx.attack_element_type, target.defense_element_type)
 	var amount := maxf(ctx.damage, 0.0) * maxf(ctx.damage_dealt_mult, 0.0) * maxf(target.damage_taken_mult, 0.0) * mult
@@ -258,6 +263,7 @@ static func try_splash(ctx: DamageCtx, result: DamageResult, source: BaseUnit, t
 		amount = _absorb_shell(ctx, result, target, amount)
 		amount = _absorb_shields(result, target, amount)
 	_commit_hit(ctx, result, target, battle, buffs, pos, amount, true, 0, revision)
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.pop()
 	Pressure.damage_depth -= 1
 	Pressure.end("damage_resolution", started)
 	if Pressure.enabled:
@@ -534,6 +540,7 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 		target.runtime.vitals.record_script_hit(target.runtime.vitals_handle)
 		if Pressure.enabled and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
 			Pressure.count("handle_script_skill_hits")
+			if CpuDetail.active: CpuDetail.script_hit(ctx)
 	if Pressure.proof != null:
 		Pressure.proof.hit(ctx.source, target, result.shell_damage + result.shield_damage + result.health_damage + result.mana_shield_damage, result.critical)
 	if battle != null and battle.damage_monitor.is_valid() and target.player_group != 0 and not target.has_meta(&"resource_enemy") and is_instance_valid(ctx.source) and ctx.source.player_group == 0:

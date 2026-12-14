@@ -3,6 +3,7 @@ extends RefCounted
 
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 const ENEMY_RESISTANCE := [0.10, 0.25, 0.45]
 const CONTROL_DURATION_CAP := [2.5, 2.0, 1.5]
@@ -418,20 +419,25 @@ func _record_projection(h: int, spec: int, def: BuffDefinition, source: RefCount
 
 
 # An actor, borrowed view or nested listener invalidates these scan tokens.
-func can_project_zone(scan: int, def: BuffDefinition) -> bool:
+func can_project_zone(scan: int, def: BuffDefinition, initial := false) -> bool:
 	if not scan or scan != _aura_scan_serial or not _aura_layers.has(def):
 		return false
-	if scan != _quiet_cap_scan and scan != _quiet_apply_scan:
+	if initial and (_aura_catalog == null or not _aura_catalog.buff_id(def) or not def.cues.is_empty()
+			or not def.max_stack_effects.is_empty() or def.status_meta_flag != &""):
+		return false
+	if not initial and scan != _quiet_cap_scan and scan != _quiet_apply_scan:
 		return false
 	var battle: Variant = _aura_battle.get_ref()
 	if battle == null or not battle.accepting_events:
 		return false
 	if scan != _quiet_apply_scan:
+		if initial and Pressure.profile_scale_work: Pressure.count("world_aura_apply_probes")
 		if (_aura_observable(attribute_service.attribute_changed, &"_on_attribute_changed")
 				or _aura_observable(buff_applied, &"_on_service_buff_applied")
 				or not battle.use_rule_event_shortcut or battle.rules.has_listeners(&"on_status_applied", null, null)):
 			return false
 		_quiet_apply_scan = scan
+	if initial and Pressure.profile_scale_work: Pressure.count("world_aura_cap_probes")
 	if scan != _quiet_cap_scan and _aura_observable(buff_updated, &"_on_service_buff_updated"):
 		return false
 	_quiet_cap_scan = scan
@@ -785,6 +791,8 @@ var _slow_origin := {}
 var _resist_def_cache: Dictionary = {}  # deterministic enemy resist cache (move_slow / periodic_debuff only)
 # Prepared STACK leases share one weak source. REFRESH can replace its
 # source independently, so it keeps using the per-lease validity check.
+const LifetimeIndex = preload("res://System/combat/buff_lifetime_index.gd")
+var _lifetimes := LifetimeIndex.new()
 var _stack_sources: Dictionary = {} # WeakRef -> set of live lease ids
 var _source_present_lids: Dictionary = {} # lease_id -> true (WHILE_SOURCE_PRESENT leases)
 # Parallel min-heap columns. Lease IDs and generations keep their full integer range.
@@ -1034,7 +1042,10 @@ func _add_alias(target_id: int, target: Object, definition: BuffDefinition, sour
 	if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 		_schedule_expire(new_lid, alias_entry, duration)
 	elif definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
-		_source_present_lids[new_lid] = true
+		if CombatRuntime.cpu_closure:
+			_lifetimes.bind(new_lid, alias_entry.source_ref)
+		else:
+			_source_present_lids[new_lid] = true
 	_register_source_hook(source_token, new_lid, definition)
 	lease_ids.append(new_lid)
 	_publish_observed_status(target_id, definition, group_key)
@@ -1103,6 +1114,8 @@ func try_handle_status(h: int, definition: BuffDefinition, source: Object, snaps
 		_schedule_expire(primary_id, primary, duration)
 		primary.context = snapshot.duplicate()
 		primary.source_ref = reference
+		if CombatRuntime.cpu_closure and effective.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+			_lifetimes.bind(primary_id, reference)
 		return _add_alias(-h, null, effective, source, src, reference, key, group, snapshot, duration)
 	if add_source:
 		return null
@@ -1142,34 +1155,76 @@ func try_handle_status(h: int, definition: BuffDefinition, source: Object, snaps
 # The caller owns a captured, ordered list. Never group by resistance or
 # deduplicate targets: each update can synchronously remove the next lease.
 func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: Array, index: Object = null) -> void:
+	var detail := CpuDetail.active
 	var prepared := prepare_source(source)
 	var empty := {}
 	var refreshed := 0
-	for member in targets:
+	var cursor := 0
+	while cursor < targets.size():
+		var member: Variant = targets[cursor]
+		if CombatRuntime.meteor_trial in [3, 6] and member is int and not _views.has(member):
+			if detail: CpuDetail.push("submit")
+			var consumed := preload("res://System/combat/meteor_status_batch.gd").submit(self, definition, source, targets, cursor, CombatRuntime.meteor_trial == 6)
+			if detail: CpuDetail.pop()
+			if consumed > 0:
+				cursor += consumed
+				continue
+			if Pressure.enabled:
+				Pressure.count("meteor_status_fallback")
+		cursor += 1
 		var target: Variant = member
 		if member is int:
-			if try_handle_status(member, definition, source, empty) != null:
+			if detail: CpuDetail.push("handle_status")
+			var handled := try_handle_status(member, definition, source, empty) != null
+			if detail: CpuDetail.pop()
+			if handled:
 				continue
+			if detail:
+				Pressure.count("impact_attached" if _views.has(member) else "impact_unattached")
+				CpuDetail.push("resolve")
 			target = index.resolve_member(member, &"impact_observer") if index != null else null
+			if detail: CpuDetail.pop()
 		if not is_instance_valid(target):
 			continue
-		if (prepared != null and is_instance_valid(source) and target is Node
-				and target.get_script() != null and target.get_script().resource_path == "res://Unit/enemy/enemy.gd"
+		var proxy: bool = target is Node and target.has_meta(&"_world_proxy")
+		if detail:
+			Pressure.count("impact_proxy" if proxy else "impact_actor")
+			CpuDetail.push("refresh")
+		var renewed: bool = (prepared != null and is_instance_valid(source) and target is Node
+				and target.get_script() != null
+				and (target.get_script().resource_path == "res://Unit/enemy/enemy.gd"
+					or (CombatRuntime.meteor_trial >= 4 and proxy and _valid_impact_view(target, member)))
 				and prepared.validated_definition == definition
 				and prepared.validation_epoch == _asset_validation_epoch and _expiry_display_depth == 0
 				and definition.group_id == &"move_slow" and definition.controls.is_empty()
 				and definition.stacking == CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
 				and definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED
-				and _refresh_impact_slow(definition, prepared.instance_id, target)):
+				and _refresh_impact_slow(definition, prepared.instance_id, target, source, proxy))
+		if detail: CpuDetail.pop()
+		if renewed:
 			refreshed += 1
 			continue
+		if detail:
+			preload("res://System/combat/meteor_status_batch.gd").diagnose(self, target, definition, source)
+			CpuDetail.push("acquire")
 		acquire(definition, source, target, empty, prepared, false)
+		if detail: CpuDetail.pop()
 	if Pressure.sample_damage_sources:
 		Pressure.count_work(&"impact_targets", targets.size())
 		Pressure.count_work(&"impact_refreshes", refreshed)
 
 
-func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: Node) -> bool:
+func _valid_impact_view(target: Variant, member: Variant) -> bool:
+	if target.get_script().resource_path != "res://System/unit_system/combat_enemy_proxy.gd":
+		return false
+	var h: int = target.world_handle
+	var tid: int = target.get_instance_id()
+	return (h != 0 and (not member is int or member == h) and target.get_meta(&"_world_proxy") == h
+			and _views.get(h) == tid and _attached.get(tid) == h and target._world == _aura_world
+			and _aura_world != null and _aura_world.impact_view_valid(h, target.world_session))
+
+
+func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: Node, source: Object, proxy: bool) -> bool:
 	var tid := target.get_instance_id()
 	var groups: Variant = _groups.get(tid)
 	if groups == null or not groups.has(&"move_slow") or not _hooked_targets.has(tid):
@@ -1184,6 +1239,9 @@ func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: No
 	if (entry.get("is_alias", false) or not entry.get("context", {}).is_empty() or target.is_queued_for_deletion()
 			or not _is_enemy_target(target) or not target.has_method(&"is_alive")):
 		return false
+	if proxy and (entry.target_id != tid or entry.source_ref == null or entry.source_ref.get_ref() != source
+			or _timed.by_target.has(tid) or _expiry_display_groups.has(tid)):
+		return false
 	if not target.is_alive() or _is_immune(target, definition):
 		return false
 	var enemy_type: Variant = target.get(&"clazz")
@@ -1197,7 +1255,17 @@ func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: No
 	_burn_cache.erase(tid)
 	entry.duration = effective.duration
 	group.definition = effective
-	_schedule_expire(lid, entry, effective.duration)
+	var native := false
+	if proxy and CombatRuntime.meteor_trial >= 5 and entry.has("ordered_token") and _aura_catalog != null \
+			and not _aura_observable(buff_updated, &"_on_service_buff_updated"):
+		var view: Variant = target
+		native = _aura_world.renew_view_slow(view.world_handle, view.world_session, entry.ordered_token,
+			lid, _aura_catalog.ordered_id(effective, definition), effective.duration)
+	if proxy and Pressure.enabled:
+		Pressure.count("impact_view_native" if native else "impact_view_fast")
+	_schedule_expire(lid, entry, effective.duration, native)
+	if proxy:
+		_publish_script_recovery(target)
 	buff_updated.emit(target, effective.buff_id, &"move_slow")
 	return true
 
@@ -1318,6 +1386,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 							primary["duration"] = duration
 							primary["context"] = context.duplicate()
 							primary["source_ref"] = existing.get("source_ref")
+							if CombatRuntime.cpu_closure and definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+								_lifetimes.bind(primary_lid, primary.source_ref)
 							grp["definition"] = definition
 							if _definition_effects_differ(p_old_def, definition):
 								_reapply_entry_effects(primary, target, group_key, definition)
@@ -1351,6 +1421,8 @@ func acquire(definition: BuffDefinition, source_token: Variant, target: Object, 
 			primary_entry["duration"] = duration
 			primary_entry["context"] = context.duplicate()
 			primary_entry["source_ref"] = new_src_ref
+			if CombatRuntime.cpu_closure and definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+				_lifetimes.bind(primary_lid, primary_entry.source_ref)
 			group["definition"] = definition
 			if _definition_effects_differ(p_old_def, definition):
 				_reapply_entry_effects(primary_entry, target, group_key, definition)
@@ -1518,7 +1590,9 @@ func _install_lease(definition: BuffDefinition, source_token: Variant, target: O
 	if definition.lifetime_mode == CombatTypes.LifetimeMode.TIMED:
 		_schedule_expire(lid, new_entry, duration)
 	elif definition.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
-		if source_ref != null and definition.stacking == CombatTypes.StackingPolicy.STACK:
+		if CombatRuntime.cpu_closure:
+			_lifetimes.bind(lid, new_entry.source_ref)
+		elif source_ref != null and definition.stacking == CombatTypes.StackingPolicy.STACK:
 			if not _stack_sources.has(source_ref):
 				_stack_sources[source_ref] = {}
 			_stack_sources[source_ref][lid] = true
@@ -1665,8 +1739,8 @@ func _cancel_expiry(lid: int) -> void:
 			_heap_remove(index)
 
 
-func _schedule_expire(lid: int, entry: Dictionary, delay: float) -> void:
-	if entry.has("ordered_token"):
+func _schedule_expire(lid: int, entry: Dictionary, delay: float, already_renewed := false) -> void:
+	if not already_renewed and entry.has("ordered_token"):
 		_aura_world.renew_ordered_buff(entry.ordered_token, delay)
 	var exp_at := _combat_time + maxf(0.0, delay)
 	if _timeline != null:
@@ -1812,9 +1886,13 @@ func _heap_sift_down(index: int) -> void:
 
 func advance(delta: float) -> void:
 	_combat_time += delta
-	if delta <= 0.0 or (pending_timer_count() == 0 and _source_present_lids.is_empty() and _stack_sources.is_empty() and _active_sustained.is_empty()):
+	if delta <= 0.0 or (pending_timer_count() == 0 and _lifetimes.owners.is_empty() and _source_present_lids.is_empty() and _stack_sources.is_empty() and _active_sustained.is_empty()):
 		return
-	var expired_lids: Array[int] = []
+	var frame: LifetimeIndex.Frame = _lifetimes.begin() if CombatRuntime.cpu_closure else LifetimeIndex.Frame.new()
+	var expired_lids: Array[int] = frame.expired
+	if CpuDetail.active and CombatRuntime.cpu_closure:
+		Pressure.count_work(&"buff_source_probes", _lifetimes.owners.size())
+		Pressure.count_work(&"buff_source_claims", _lifetimes.by_lease.size())
 	if not _source_present_lids.is_empty():
 		for lid in _source_present_lids:
 			var s_ref: Variant = _leases[lid].get("source_ref")
@@ -1924,6 +2002,24 @@ func advance(delta: float) -> void:
 				var reason := &""
 				if not pending.is_alias and not pending_def.on_expire_effects.is_empty() and not _expiry_bridge().supported(pending, _aura_world):
 					reason = &"expiry_effect"
+				elif CombatRuntime.cpu_closure:
+					# No script dispatch between these tests. Borrowing invalidates
+					# every cached answer before the next target is inspected.
+					if frame.removed < 0:
+						frame.removed = int(_aura_observable(buff_removed, &"_on_service_buff_removed"))
+					if frame.removed:
+						reason = &"expiry_removed"
+					elif _groups.get(tid, {}).get(pending.group_key, {}).get("lease_ids", []).size() > 1:
+						if frame.updated < 0:
+							frame.updated = int(_aura_observable(buff_updated, &"_on_service_buff_updated"))
+						if frame.updated: reason = &"expiry_updated"
+					if reason == &"" and not pending_def.modifiers.is_empty():
+						if frame.attribute < 0:
+							frame.attribute = int(_aura_observable(attribute_service.attribute_changed, &"_on_attribute_changed"))
+						if frame.attribute: reason = &"expiry_attribute"
+					if reason == &"" and not pending_def.controls.is_empty():
+						if frame.control < 0: frame.control = int(control_service.control_changed.has_connections())
+						if frame.control: reason = &"expiry_control"
 				elif _aura_observable(buff_removed, &"_on_service_buff_removed"):
 					reason = &"expiry_removed"
 				elif (_groups.get(tid, {}).get(pending.group_key, {}).get("lease_ids", []).size() > 1
@@ -1936,10 +2032,11 @@ func advance(delta: float) -> void:
 				if reason != &"":
 					if Pressure.enabled:
 						Pressure.count(reason)
+					if CombatRuntime.cpu_closure: frame.invalidate()
 					_aura_pool.borrow(-tid, &"expiry")
-	var due: Dictionary[int, bool] = {}
+	var due: Dictionary[int, bool] = frame.due
 	var due_indexed := false
-	var compacted_groups: Dictionary[int, bool] = {}
+	var compacted_groups: Dictionary[int, bool] = frame.compacted
 	for lid in expired_lids:
 		if _leases.has(lid) and bool(_leases[lid].get("is_alias", false)):
 			var alias_started := Pressure.expiry_begin()
@@ -2009,6 +2106,9 @@ func advance(delta: float) -> void:
 			if _leases.has(lid):
 				_remove_lease_entry(lid, true, false, true)
 		offset += 1
+	if CombatRuntime.cpu_closure:
+		if CpuDetail.active: Pressure.count_work(&"buff_due_rows", expired_lids.size())
+		_lifetimes.finish(frame)
 	Pressure.end("buff_expiry", expiry_started)
 	if profile_expiry:
 		Pressure.expiry_depth -= 1
@@ -2659,6 +2759,7 @@ func clear_all() -> void:
 	_asset_validation_epoch += 1
 	_slow_origin.clear()
 	_resist_def_cache.clear()
+	_lifetimes.clear()
 	_stack_sources.clear()
 	_source_present_lids.clear()
 	if _timeline != null:
@@ -2707,6 +2808,7 @@ func _remove_lease_entry(lid: int, notify_update := true, alias_already_unlinked
 	if Pressure.proof != null:
 		Pressure.proof.removed(lid)
 	_leases.erase(lid)
+	if CombatRuntime.cpu_closure: _lifetimes.unbind(lid)
 	_source_present_lids.erase(lid)
 	var reference: WeakRef = entry.get("source_ref")
 	if reference != null and _stack_sources.has(reference):

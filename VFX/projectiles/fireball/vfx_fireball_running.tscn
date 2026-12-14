@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3 uid="uid://bpbawpm7sb5as"]
+[gd_scene load_steps=19 format=3 uid="uid://bpbawpm7sb5as"]
 
 [ext_resource type="Shader" uid="uid://5c03f0gttle5" path="res://VFX/projectiles/fireball/fireball_shader.tres" id="1_cohjf"]
 [ext_resource type="ArrayMesh" uid="uid://d0gdqu6mbcenv" path="res://Asserts/mesh/fireball/fireball_mesh.obj" id="2_qq4jm"]
@@ -7,8 +7,6 @@
 [ext_resource type="Texture2D" uid="uid://dayvoj8qjupx0" path="res://Asserts/textures/vfx/T_VFX_basic1.PNG" id="5_br3k4"]
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="6_ribbon"]
 [ext_resource type="AudioStream" uid="uid://buq0byk7dwh4p" path="res://Asserts/waves/fire-ball.wav" id="7_mojgr"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_x1k3y"]
 render_priority = 1
@@ -76,17 +74,6 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.35
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_fire"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.7
-sections = 6
-section_length = 0.12
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [node name="VfxFireball" type="Node3D"]
 transform = Transform3D(-4.37114e-08, 0, 1, 0, 1, 0, -1, 0, -4.37114e-08, 0, 0, 0)
 
@@ -100,16 +87,16 @@ transform = Transform3D(0.65, 0, 0, 0, 0.65, 0, 0, 0, 0.65, 0.194544, 0, 0)
 material_override = SubResource("ShaderMaterial_segpy")
 mesh = SubResource("SphereMesh_fa0kn")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.25
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_fire")
+[node name="RibbonTrail" type="Trail3D" parent="."]
+cast_shadow = 0
+lifetime = 0.25
+width = 0.7
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="Sparks" type="GPUParticles3D" parent="."]
 material_override = SubResource("StandardMaterial3D_mh43y")
 amount = 10

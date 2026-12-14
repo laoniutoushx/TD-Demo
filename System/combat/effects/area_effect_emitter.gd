@@ -1,6 +1,8 @@
 class_name AreaEffectEmitter
 extends EffectDefinition
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
@@ -162,10 +164,12 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			return
 		var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
 		var started := metrics.begin() if metrics.profile_phase2 or metrics.profile_scale_work else -1
+		if CpuDetail.active: CpuDetail.push("overlap")
 		_reconcile_spatial_overlaps()
 		while _rescan_mixed and not disposed:
 			_rescan_mixed = false
 			_reconcile_spatial_overlaps()
+		if CpuDetail.active: CpuDetail.pop()
 		metrics.end("area_overlap_reconcile", started)
 
 	func _reconcile_spatial_overlaps() -> void:
@@ -177,6 +181,11 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		var spatial_idx: Variant = ss.get(&"spatial_index")
 		if spatial_idx == null:
 			return
+		if CombatRuntime.cpu_closure and _ctx.params.has(&"aura_world"):
+			var world: Variant = _ctx.params.aura_world
+			if not world.alive(_ctx.params.aura_owner):
+				return
+			_ctx.params[&"position"] = world.position_at(_ctx.params.aura_owner)
 		var center: Vector3 = _ctx.params.get(&"position", _ctx.origin_pos)
 		var scale_val := maxf(0.01, float(_ctx.params.get(&"growth_scale", 1.0)))
 		var r := _def.radius * scale_val
@@ -200,7 +209,9 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			_slow_roster = ClassDB.instantiate(&"TDAuraRoster")
 		if _slow_roster != null:
 			_scanning_mixed = true
+			if CpuDetail.active: CpuDetail.push("slow")
 			_scan_slow(spatial_idx, center, r, y_min, y_max)
+			if CpuDetail.active: CpuDetail.pop()
 			_scanning_mixed = false
 			return
 		if not _owned_zone and _mixed_roster == null and groups_to_query == ENEMY_GROUPS and _can_use_mixed(spatial_idx):
@@ -209,16 +220,21 @@ class _AreaEmitterRuntime extends EffectRuntime:
 				_mixed_roster = ClassDB.instantiate(&"TDAuraRoster")
 		if _owned_zone:
 			_scanning_mixed = true
+			if CpuDetail.active: CpuDetail.push("owned")
 			_advance_owned_zone(spatial_idx, center, r, y_min, y_max)
+			if CpuDetail.active: CpuDetail.pop()
 			_scanning_mixed = false
 			return
 		if _mixed_roster != null:
 			_scanning_mixed = true
+			if CpuDetail.active: CpuDetail.push("mixed")
 			_scan_mixed(spatial_idx, center, r, y_min, y_max)
+			if CpuDetail.active: CpuDetail.pop()
 			_scanning_mixed = false
 			return
 
 		var native: Variant
+		if CpuDetail.active: CpuDetail.push("legacy")
 		if _native_overlap and groups_to_query == ENEMY_GROUPS and spatial_idx is SpatialUnitIndex:
 			native = spatial_idx._native_query
 			if native != null and not native.has_method(&"overlap_prefix"):
@@ -238,6 +254,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 				if spatial_idx.collect_aura(center, r, y_min, y_max, _present_targets, _current_ids, _query_buf, _aura_buckets, _roster):
 					if AreaMetrics.profile_scale_work:
 						AreaMetrics.count("aura_unchanged")
+					if CpuDetail.active: CpuDetail.pop()
 					return
 			elif _def.unordered_overlap_query:
 				spatial_idx.query_radius_unordered(grp, center, r, true, _query_buf)
@@ -284,6 +301,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		if initial:
 			if AreaMetrics.profile_scale_work:
 				AreaMetrics.count("initial_aura_scans")
+			if CpuDetail.active: CpuDetail.pop()
 			return
 		var exit_started := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
 		var leaving: Array
@@ -316,6 +334,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 					_release_proxy(tid)
 		if exit_started >= 0:
 			AreaMetrics.end("area_leave", exit_started)
+		if CpuDetail.active: CpuDetail.pop()
 
 	func _can_use_mixed(index: Variant) -> bool:
 		if (_roster != null or not _present_targets.is_empty() or _def.on_enter_damage_once
@@ -407,9 +426,18 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			return
 		_zone_index = index
 		_zone_scan = 0
+		if CpuDetail.active: CpuDetail.push("native_aura")
+		var actors: Array = index._actor_radius(&"enemy", center, radius, true, [])
+		var quiet := false
+		if CombatRuntime.cpu_closure:
+			var svc := _get_buff_service()
+			_zone_scan = svc.begin_handle_aura_scan()
+			quiet = svc.can_project_zone(_zone_scan, _def.on_enter_buff, true)
+			if CpuDetail.active and quiet: AreaMetrics.count("aura_initial_quiet")
 		var counts: Vector3i = index._native_query.advance_aura(index._world, _ctx.params.aura_owner,
-			_ctx.params.aura_spec, radius, low, high, index._actor_radius(&"enemy", center, radius, true, []),
-			_zone_enter, _zone_flush, _zone_leave)
+			_ctx.params.aura_spec, radius, low, high, actors,
+			_timed_enter if CpuDetail.aura else _zone_enter, _zone_flush, _zone_leave, quiet)
+		if CpuDetail.active: CpuDetail.pop()
 		_zone_index = null
 		if AreaMetrics.profile_scale_work and counts.x >= 0:
 			AreaMetrics.count("owned_zone_scans")
@@ -419,7 +447,14 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			AreaMetrics.count_work(&"world_aura_batch_caps", counts.z)
 
 
+	func _timed_enter(member: Variant) -> int:
+		if CpuDetail.aura: CpuDetail.push("zone_enter")
+		var decision := _zone_enter(member)
+		if CpuDetail.aura: CpuDetail.pop()
+		return decision
+
 	func _zone_enter(member: Variant) -> int:
+		if CpuDetail.active: AreaMetrics.count("aura_handle_boundary" if member is int else "aura_actor_boundary")
 		if disposed:
 			return -1
 		if member is int:
@@ -447,13 +482,17 @@ class _AreaEmitterRuntime extends EffectRuntime:
 
 
 	func _zone_flush(handles: Array) -> bool:
+		if CpuDetail.aura: CpuDetail.push("projection")
 		var svc: Variant = _get_buff_service()
 		svc.project_zone(handles, _active_leases, _ctx.params.aura_spec, _def.on_enter_buff, self)
+		if CpuDetail.aura: CpuDetail.pop()
 		return not disposed
 
 
 	func _zone_leave(leaving: Array) -> bool:
+		if CpuDetail.aura: CpuDetail.push("leave")
 		_release_mixed_entries(leaving, _get_buff_service())
+		if CpuDetail.aura: CpuDetail.pop()
 		return not disposed
 
 

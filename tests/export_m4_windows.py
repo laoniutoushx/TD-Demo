@@ -42,13 +42,15 @@ def restore_terrain_cache(path, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--godot", type=Path, default=Path(str(GODOT).replace("_mono_win64", "_win64")))
+    parser.add_argument("--godot", type=Path, default=GODOT)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--recovery-mode", action="store_true", help="diagnose editor-only plugin retention")
     args = parser.parse_args()
     version = subprocess.check_output([args.godot, "--version"], text=True).strip()
     templates = Path(os.environ["APPDATA"]) / "Godot/export_templates" / version.split(".official")[0]
+    if not version.startswith("4.8.stable.mono.") or not (templates / "windows_release_x86_64.exe").is_file():
+        parser.error(f"Godot 4.8 Mono and matching Windows templates required ({version}, {templates})")
     src = ROOT / ".godot/native-flight"
     dll = src / "flight_step.dll"
     for source in (ROOT / "native/flight_step").iterdir():
@@ -57,7 +59,7 @@ def main():
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     audit = out / "content"
-    if not check(GODOT, audit, False):
+    if not check(args.godot, audit, False):
         raise SystemExit("Content audit failed before export")
     build = out / "game"
     build.mkdir()

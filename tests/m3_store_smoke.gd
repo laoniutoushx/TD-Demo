@@ -361,12 +361,22 @@ func _run() -> void:
 	assert(updates == [batch[0], batch[0]] and svc.active_lease_count() == batch.size())
 	svc.buff_updated.disconnect(observe)
 	print("M4_CAPPED_AURA_OK")
-	assert(svc._stack_sources.size() == 1 and svc._source_present_lids.size() == 64)
+	if CombatRuntime.cpu_closure:
+		assert(svc._lifetimes.owners.size() == 2 and svc._lifetimes.by_lease.size() == batch.size())
+		var outer_frame = svc._lifetimes.begin()
+		outer_frame.expired.append(42)
+		var inner_frame = svc._lifetimes.begin()
+		assert(inner_frame.expired.is_empty() and outer_frame.expired == [42])
+		svc._lifetimes.finish(inner_frame)
+		svc._lifetimes.finish(outer_frame)
+	else:
+		assert(svc._stack_sources.size() == 1 and svc._source_present_lids.size() == 64)
 	svc.advance(0.1)
 	assert(order.is_empty())
 	sources.clear()
 	svc.advance(0.1)
 	assert(order == batch and svc._stack_sources.is_empty() and svc._source_leases.is_empty())
+	assert(svc._lifetimes.by_lease.is_empty() and svc._lifetimes.owners.is_empty())
 	print("M4_SHARED_AURA_OK")
 	for unit in batch:
 		unit.free()

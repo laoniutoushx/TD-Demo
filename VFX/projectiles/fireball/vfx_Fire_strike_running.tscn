@@ -1,4 +1,4 @@
-[gd_scene load_steps=35 format=4 uid="uid://cntgsbe8u4xcb"]
+[gd_scene load_steps=32 format=4 uid="uid://cntgsbe8u4xcb"]
 
 [ext_resource type="Shader" uid="uid://c1660p2rs4lfs" path="res://VFX/projectiles/fireball/s_ProjectileSoft_B_Disp.tres" id="1_fwhwd"]
 [ext_resource type="Texture2D" uid="uid://8fk5k1sbqvwh" path="res://Asserts/textures/vfx/projectiles/T_VFX_Noise_019.png" id="2_xsmg8"]
@@ -11,8 +11,6 @@
 [ext_resource type="Shader" uid="uid://bxslcncv0mhh1" path="res://VFX/projectiles/fireball/s_Trail_dynamic.tres" id="9_02nb3"]
 [ext_resource type="AudioStream" uid="uid://b4auofxfgqffc" path="res://Asserts/waves/musket_fire_4.wav" id="11_87vbh"]
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="11_ribbon"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="GradientTexture1D" id="GradientTexture1D_oeum1"]
 gradient = ExtResource("3_xfncn")
@@ -98,17 +96,6 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.35
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_fire"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.6
-sections = 6
-section_length = 0.12
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_wknj3"]
 render_priority = 0
 shader = ExtResource("7_d2xpk")
@@ -168,17 +155,16 @@ cast_shadow = 0
 mesh = SubResource("ArrayMesh_qene6")
 skeleton = NodePath("../../..")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.22
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_fire")
+lifetime = 0.22
+width = 0.6
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="flyingFlames" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.441875)
 material_override = SubResource("ShaderMaterial_wknj3")

@@ -14,8 +14,6 @@
 [ext_resource type="Texture2D" path="res://VFX/projectiles/ice_prise/Stylized Ice/Stylized_Ice_001_translucency.png" id="12_trans"]
 [ext_resource type="Texture2D" path="res://addons/kenney_particle_pack/smoke_04.png" id="13_smoke"]
 [ext_resource type="Texture2D" path="res://Asserts/textures/vfx/T_VFX_Trail223.png" id="14_trail"]
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_of25g"]
 render_priority = 0
 shader = ExtResource("2_iyrys")
@@ -54,17 +52,6 @@ shader_parameter/head_fade = 0.03
 shader_parameter/tail_fade = 0.78
 shader_parameter/depth_fade_distance = 0.5
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_ice"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.72
-sections = 24
-section_length = 0.22
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [sub_resource type="Curve" id="Curve_outer_trail"]
 _data = [Vector2(0, 0.65), 0.0, 0.6, 0, 0, Vector2(0.3, 1), 0.0, -0.5, 0, 0, Vector2(1, 0), -1.4, 0.0, 0, 0]
 point_count = 3
@@ -79,14 +66,6 @@ shader_parameter/length_along_y = true
 shader_parameter/head_fade = 0.08
 shader_parameter/tail_fade = 0.72
 shader_parameter/depth_fade_distance = 0.7
-
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_outer_ice"]
-material = SubResource("ShaderMaterial_outer_ribbon")
-shape = 1
-size = 1.35
-sections = 18
-section_length = 0.26
-curve = SubResource("Curve_outer_trail")
 
 [sub_resource type="Curve" id="Curve_wake_alpha"]
 _data = [Vector2(0, 0), 0.0, 4.0, 0, 0, Vector2(0.16, 0.75), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.2, 0.0, 0, 0]
@@ -204,29 +183,29 @@ transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_of25g")
 mesh = ExtResource("5_dkvv2")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="IceSpikeCore2"]
+[node name="RibbonTrail" type="Trail3D" parent="IceSpikeCore2"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 0)
-amount = 1
-lifetime = 30.0
-local_coords = false
-fixed_fps = 60
-trail_enabled = true
-trail_lifetime = 0.45
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_ice")
+cast_shadow = 0
+lifetime = 0.45
+width = 0.72
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-[node name="OuterMistTrail" type="GPUParticles3D" parent="IceSpikeCore2"]
+[node name="OuterMistTrail" type="Trail3D" parent="IceSpikeCore2"]
 visibility_range_end = 30.0
 visibility_range_end_margin = 4.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
-amount = 1
-lifetime = 30.0
-local_coords = false
-fixed_fps = 60
-trail_enabled = true
-trail_lifetime = 0.52
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_outer_ice")
+cast_shadow = 0
+lifetime = 0.52
+width = 1.35
+width_curve = SubResource("Curve_outer_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_outer_ribbon")
+min_section_length = 0.025
 
 [node name="FrostWakeParticles" type="GPUParticles3D" parent="IceSpikeCore2"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)

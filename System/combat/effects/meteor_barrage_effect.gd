@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
@@ -259,13 +261,18 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 		RTS_CTRL.add_trauma(float(_def.get(&"trauma")), point)
 		var elem_ov := int(_def.get(&"attack_element_override"))
 		var hit_units: Array = []
+		if CpuDetail.active: CpuDetail.push("meteor_range")
 		if _batch_impacts and dmg_sys is DamageSystem and dmg_sys.get_script() == DamageSystem:
 			hit_units = dmg_sys.skill_range_damage(_skill, _source, point, _snap_damage_range, _snap_value, elem_ov, true)
 		elif is_instance_valid(dmg_sys):
 			hit_units = dmg_sys.call(&"skill_range_damage", _skill, _source, point, _snap_damage_range, _snap_value, elem_ov)
+		if CpuDetail.active: CpuDetail.pop()
+		if CpuDetail.active: CpuDetail.push("meteor_audio")
 		if not bool(_def.get(&"impact_only_first_audio")) or idx == 0:
 			CommonUtil.play_audio(_source, str(_def.get(&"audio_impact")), float(_def.get(&"audio_impact_vol")))
+		if CpuDetail.active: CpuDetail.pop()
 
+		if CpuDetail.active: CpuDetail.push("meteor_buff")
 		var explicit_buff: BuffDefinition = _def.get(&"impact_buff") as BuffDefinition
 		if (explicit_buff != null or bool(_def.get(&"apply_slow_from_skill"))) and is_instance_valid(buff_sys):
 			var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService
@@ -279,7 +286,9 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 					for au in hit_units:
 						if is_instance_valid(au):
 							buff_svc.acquire(slow_def, _source, au)
+		if CpuDetail.active: CpuDetail.pop()
 
+		if CpuDetail.active: CpuDetail.push("meteor_vfx")
 		if bool(_def.get(&"spawn_burn_decal")):
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"spawn_burn_scorch"):
 				vfx_sys.call(&"spawn_burn_scorch", point)
@@ -297,6 +306,7 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 				dest.global_position = point
 				if vfx_sys.has_method(&"schedule_recycle"):
 					vfx_sys.call(&"schedule_recycle", dest, 1.0)
+		if CpuDetail.active: CpuDetail.pop()
 
 	func _cleanup_pending() -> void:
 		var sys_util := _get_autoload(^"SystemUtil")

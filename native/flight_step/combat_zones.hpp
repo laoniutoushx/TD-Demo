@@ -84,9 +84,8 @@ public:
 	// Keep the query snapshot in spatial order. After a script boundary,
 	// revalidate both the owner and listeners before admitting another run.
 	template<class Next, class Admit, class Flush, class Boundary>
-	static int scan_mixed(int count, Next next, Admit admit, Flush flush, Boundary boundary) {
+	static int scan_mixed(int count, Next next, Admit admit, Flush flush, Boundary boundary, bool quiet = false) {
 		int cursor = 0, entries = 0;
-		bool quiet = false;
 		while (cursor < count) {
 			const int i = next(cursor, quiet);
 			if (i < 0) return -1;

@@ -14,8 +14,17 @@ import time
 
 from m4_trace import startup_failures
 
+# Godot 4.8 Mono embeds CoreCLR. Some launchers pin DOTNET_ROOT to a private .NET 8.
+if os.name == "nt":
+    system_dotnet = Path(os.environ["ProgramFiles"]) / "dotnet"
+    def has_core10(root):
+        return any(
+            p.name.split(".")[-1].isdigit() for p in (root / "shared/Microsoft.NETCore.App").glob("10.0.*"))
+    if not has_core10(Path(os.environ.get("DOTNET_ROOT", "."))) and has_core10(system_dotnet):
+        os.environ["DOTNET_ROOT"] = str(system_dotnet)
+
 ROOT = Path(__file__).resolve().parents[1]
-GODOT = Path(r"H:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe")
+GODOT = Path(r"H:\Godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe")
 SCENARIOS = ("20-towers-autocast", "200-live-combat", "extreme-combat")
 METRICS = (
     "render_p50_ms", "render_p95_ms", "render_p99_ms", "physics_p95_ms",
@@ -32,7 +41,6 @@ WORKLOAD = (
 PROJECTILE_EXPERIMENTS = {
     "missile-multimesh": ("200-live-combat", "extreme-combat"),
     "managed-skill-projectiles": ("extreme-combat",),
-    "native-flight-step": ("extreme-combat",),
 }
 REFERENCE_EXPERIMENTS = {
     "automatic-skills": ("extreme-combat", "automatic_skills"),
@@ -893,7 +901,6 @@ def main():
         segments = {
             "missile-multimesh": "missile_visual_submit",
             "managed-skill-projectiles": "skill_projectile_advance",
-            "native-flight-step": "projectile_advance",
         }
         for label in args.projectile_ab or ():
             for scenario in PROJECTILE_EXPERIMENTS[label]:

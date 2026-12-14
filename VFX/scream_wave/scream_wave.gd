@@ -33,8 +33,8 @@ static var _shared_crescent_mesh: ArrayMesh = null
 @onready var _front_carrier: Node3D = get_node_or_null("WaveFrontCarrier")
 @onready var _dust_particles: GPUParticles3D = get_node_or_null("WaveFrontCarrier/ShockDustParticles")
 @onready var _debris_particles: GPUParticles3D = get_node_or_null("WaveFrontCarrier/SonicDebrisSparks")
-@onready var _winglet_left: GPUParticles3D = get_node_or_null("WingletLeft")
-@onready var _winglet_right: GPUParticles3D = get_node_or_null("WingletRight")
+@onready var _winglet_left: Trail3D = get_node_or_null("WingletLeft")
+@onready var _winglet_right: Trail3D = get_node_or_null("WingletRight")
 @onready var _flash_light: OmniLight3D = get_node_or_null("FlashLight")
 @onready var _hit_area: Area3D = get_node_or_null("Area3D")
 @onready var _hit_shape: CollisionShape3D = get_node_or_null("Area3D/CollisionShape3D")
@@ -137,6 +137,7 @@ func reset_effect() -> void:
 	for w in [_winglet_left, _winglet_right]:
 		if is_instance_valid(w):
 			w.emitting = false
+			w.clear()
 			w.visible = false
 	if is_instance_valid(_audio):
 		if is_inside_tree() and _audio.is_inside_tree():

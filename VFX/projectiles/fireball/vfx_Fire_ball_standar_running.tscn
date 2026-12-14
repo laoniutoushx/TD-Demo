@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3 uid="uid://crd40ycge6qp1"]
+[gd_scene load_steps=18 format=3 uid="uid://crd40ycge6qp1"]
 
 [ext_resource type="Texture2D" uid="uid://b7sqddmatavpl" path="res://Asserts/textures/vfx/projectiles/T_basic1_vfx.PNG" id="1_vjvyl"]
 [ext_resource type="Texture2D" uid="uid://4brcnxrpup27" path="res://Asserts/textures/vfx/projectiles/T_FireTrail.jpg" id="2_f4e2w"]
@@ -7,8 +7,6 @@
 [ext_resource type="ArrayMesh" uid="uid://dwr8m6juolyd8" path="res://Asserts/Models/projectiles/fireball_mesh_st.obj" id="6_ou60u"]
 [ext_resource type="Shader" uid="uid://dqd6vb4yowvwv" path="res://VFX/projectiles/fireball/s_FireHeader_shader.tres" id="7_wi8x6"]
 [ext_resource type="AudioStream" uid="uid://buq0byk7dwh4p" path="res://Asserts/waves/fire-ball.wav" id="9_4s24h"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0mdtd"]
 blend_mode = 1
@@ -60,17 +58,6 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.4
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_fire"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.8
-sections = 8
-section_length = 0.1
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_66jmh"]
 render_priority = 1
 shader = ExtResource("5_ixu2y")
@@ -98,17 +85,16 @@ fixed_fps = 60
 process_material = SubResource("ParticleProcessMaterial_js6lq")
 draw_pass_1 = SubResource("QuadMesh_5ahtw")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.25
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_fire")
+lifetime = 0.25
+width = 0.8
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="FireHead" type="MeshInstance3D" parent="."]
 transform = Transform3D(-0.5, 0, -4.37114e-08, 0, 0.5, 0, 4.37114e-08, 0, -0.5, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_66jmh")

@@ -374,6 +374,12 @@ def main():
                    profile=profile, world_coverage=coverage, exit_code=status, failures=failures,
                    parity_passed=args.parity_reference is not None and not failures,
                    release_soak_passed=release and args.soak and not failures)
+    if "--m4-profile-cpu-detail" in command:
+        detail_path = Path(str(binary) + ".cpu.json")
+        if detail_path.exists() and not status:
+            summary["cpu_detail"] = json.loads(detail_path.read_bytes())
+        else:
+            failures.append("missing cpu detail")
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({"failures": failures, "campaign": report, "interval_ms": trace and trace["interval_ms"]}))
     return int(bool(failures))

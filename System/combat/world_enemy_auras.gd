@@ -1,6 +1,8 @@
 extends Node3D
 ## Ordinary passive emitters follow their generational handle. The ticker
 ## still controls first scan, reverse iteration and synchronous disposal.
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 class Zone:
 	var zone_key := ""
 	var owner: int
@@ -14,7 +16,8 @@ class Zone:
 
 	func advance(delta: float) -> void:
 		if not is_finished() and world.alive(owner):
-			ctx.params[&"position"] = world.position_at(owner)
+			if not CombatRuntime.cpu_closure:
+				ctx.params[&"position"] = world.position_at(owner)
 			runtime.advance(delta)
 
 	func cancel(_reason := &"cancelled") -> void:
@@ -115,6 +118,8 @@ func attach(h: int, bundle: ModifierBundle) -> bool:
 	var origin: Vector3 = zone.world.position_at(h)
 	zone.ctx = ExecutionContext.create_for_cast(_battle.session_id, 0, null, null, origin)
 	zone.ctx.origin_pos = origin
+	if CombatRuntime.cpu_closure:
+		zone.ctx.params[&"aura_world"] = zone.world
 	zone.ctx.params[&"aura_owner"] = h
 	zone.ctx.params[&"aura_spec"] = spec
 	zone.ctx.source_snapshot = {"team": 1, "source_id": -h}

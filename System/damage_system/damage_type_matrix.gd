@@ -33,10 +33,6 @@ static var _matrix := PackedFloat64Array([
 ])
 
 
-static func emission_matrix() -> PackedFloat64Array:
-	return _matrix
-
-
 static func get_multiplier(attack_type: int, defense_type: int) -> float:
 	if attack_type < 0 or attack_type >= ELEMENT_COUNT or defense_type < 0 or defense_type >= ELEMENT_COUNT:
 		return 1.0

@@ -1,6 +1,8 @@
 class_name AbilityRunner
 extends RefCounted
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 signal phase_entered(phase_id: StringName, generation: int)
 signal phase_exited(phase_id: StringName, reason: StringName)
 signal completed(reason: StringName)
@@ -86,10 +88,17 @@ func signal_gate(gate_name: StringName, phase_gen: int = -1) -> bool:
 	return ok
 
 
-func _start_effect(runtime: EffectRuntime) -> void:
+func _start_effect(runtime: EffectRuntime, definition: EffectDefinition) -> void:
 	var metrics := preload("res://System/combat/combat_pressure_metrics.gd")
 	var started := metrics.begin() if metrics.profile_phase2 else -1
+	if metrics.profile_cpu_detail:
+		if CpuDetail.names == null:
+			CpuDetail.names = {}
+		CpuDetail.names[runtime.get_script()] = definition.get_script().resource_path.get_file().get_basename()
+	if CpuDetail.active:
+		CpuDetail.effect(runtime, "start:")
 	runtime.start(ctx)
+	if CpuDetail.active: CpuDetail.pop()
 	metrics.end("ability_effect_start", started)
 
 
@@ -129,7 +138,9 @@ func advance_profiled(delta: float) -> void:
 		var sustained_started := Pressure.begin() if Pressure.profile_phase2 else -1
 		for rt in _sustained_runtimes:
 			if not rt.disposed:
+				if CpuDetail.active: CpuDetail.effect(rt, "effect:")
 				rt.advance(step_delta)
+				if CpuDetail.active: CpuDetail.pop()
 		Pressure.end("ability_sustained_advance", sustained_started)
 
 		var cues_started := Pressure.begin() if Pressure.profile_phase2 else -1
@@ -269,7 +280,7 @@ func _enter_phase(phase_id: StringName) -> void:
 			var rt := eff.create_runtime(ctx)
 			if rt != null:
 				_sustained_runtimes.append(rt)
-				_start_effect(rt)
+				_start_effect(rt, eff)
 
 	_emit_phase_cues(phase)
 
@@ -316,7 +327,7 @@ func _run_instant_effect(eff: EffectDefinition) -> void:
 		return
 	var rt := eff.create_runtime(ctx)
 	if rt != null:
-		_start_effect(rt)
+		_start_effect(rt, eff)
 		rt.dispose()
 
 

@@ -470,7 +470,9 @@ func _prepare_quiet_strikes(battle: Object) -> void:
 # enqueues a visual. Return to the ordered resolver before any observable hit.
 func _try_quiet_strike(target: BaseUnit) -> bool:
 	var started := Pressure.begin() if Pressure.enabled and Pressure.damage_depth == 0 else -1
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.push("quiet_strike")
 	var accepted := _commit_quiet_strike(target)
+	if Pressure.CpuDetail.damage: Pressure.CpuDetail.pop()
 	Pressure.end("damage_resolution", started)
 	return accepted
 

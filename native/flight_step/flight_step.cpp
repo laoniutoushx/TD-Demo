@@ -177,7 +177,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("unbind_row","id"), &TDSpatialQuery::unbind_row);
 		ClassDB::bind_method(D_METHOD("collect_aura", "buckets", "center", "r2", "low", "high", "present", "current", "hits", "roster"), &TDSpatialQuery::collect_aura, DEFVAL(Variant()));
 		ClassDB::bind_method(D_METHOD("overlap_prefix", "hits", "cursor", "low", "high", "present", "current", "roster"), &TDSpatialQuery::overlap_prefix, DEFVAL(Variant()));
-		ClassDB::bind_method(D_METHOD("advance_aura","world","owner","spec","radius","low","high","actors","enter","flush","leave"), &TDSpatialQuery::advance_aura);
+		ClassDB::bind_method(D_METHOD("advance_aura","world","owner","spec","radius","low","high","actors","enter","flush","leave","initial_quiet"), &TDSpatialQuery::advance_aura, DEFVAL(false));
 		ClassDB::bind_method(D_METHOD("next_mixed_entry", "world", "roster", "epoch", "members", "cursor", "low", "high", "quiet_spec"), &TDSpatialQuery::next_mixed_entry, DEFVAL(0));
 		ClassDB::bind_method(D_METHOD("capped_prefix", "hits", "cursor", "low", "high", "present", "current", "state"), &TDSpatialQuery::capped_prefix);
 		ClassDB::bind_method(D_METHOD("departures", "present", "current"), &TDSpatialQuery::departures);
@@ -359,7 +359,7 @@ public:
 	// the emitter, kill another unit or change an upcoming unit's height.
 	Vector3i advance_aura(const Ref<TDCombatWorld> &world, int64_t owner, unsigned spec,
 			double radius, double low, double high, const Array &actors, const Callable &enter,
-			const Callable &flush, const Callable &leave) const {
+			const Callable &flush, const Callable &leave, bool initial_quiet = false) const {
 		const Vector3i aborted(-1,0,0);
 		if (world.is_null() || !enter.is_valid() || !flush.is_valid() || !leave.is_valid()) return aborted;
 		auto roster = world->owned_roster(owner, spec);
@@ -385,7 +385,7 @@ public:
 			}, project, [&](int i) {
 				const int state = enter.call(members[i]);
 				return valid() ? state : -1;
-			});
+			}, initial_quiet);
 		if (entries < 0) return aborted;
 		Array leaving = roster->finish_mixed_scan(epoch);
 		auto silent = roster->mixed_silent_counts(epoch);
@@ -1087,49 +1087,6 @@ public:
 
 #include "combat_step.hpp"
 
-class TDNativeFlightStep : public RefCounted {
-	GDCLASS(TDNativeFlightStep, RefCounted)
-
-protected:
-	static void _bind_methods() {
-		ClassDB::bind_method(D_METHOD("step", "origins", "targets", "progress", "speeds", "arcs", "delta"), &TDNativeFlightStep::step);
-	}
-
-public:
-	Array step(const PackedVector3Array &origins, const PackedVector3Array &targets,
-			const PackedFloat64Array &progress, const PackedFloat64Array &speeds,
-			const PackedFloat64Array &arcs, double delta) const {
-		const auto count = origins.size();
-		if (targets.size() != count || progress.size() != count || speeds.size() != count || arcs.size() != count) {
-			return {};
-		}
-		PackedVector3Array positions;
-		PackedFloat64Array advances;
-		PackedByteArray arrivals;
-		positions.resize(count);
-		advances.resize(count);
-		arrivals.resize(count);
-		auto *position_out = positions.ptrw();
-		auto *progress_out = advances.ptrw();
-		auto *arrival_out = arrivals.ptrw();
-		for (int64_t index = 0; index < count; ++index) {
-			const Vector3 &origin = origins[index];
-			const Vector3 &target = targets[index];
-			const double distance = std::max<double>(origin.distance_to(target), 0.001);
-			const double amount = std::min(1.0, progress[index] + delta * speeds[index] / distance);
-			const Vector3 lift = Vector3(0, 1, 0) * arcs[index] * amount * (1.0 - amount);
-			position_out[index] = origin.lerp(target, amount) + lift;
-			progress_out[index] = amount;
-			arrival_out[index] = amount >= 1.0 || target.distance_squared_to(position_out[index]) < 1.0;
-		}
-		Array result;
-		result.append(positions);
-		result.append(advances);
-		result.append(arrivals);
-		return result;
-	}
-};
-
 // One call per due source, retaining the exact emitter, material and main
 // thread emission order. The RNG is private to presentation.
 class TDStrikeStream : public RefCounted {
@@ -1166,7 +1123,6 @@ extern "C" GDExtensionBool GDE_EXPORT td_native_flight_init(
 	GDExtensionBinding::InitObject init(get_proc_address, library, initialization);
 	init.register_initializer([](ModuleInitializationLevel level) {
 		if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-			ClassDB::register_class<TDNativeFlightStep>();
 			ClassDB::register_class<TDCorridor>();
 			ClassDB::register_class<TDEnemyPoses>();
 			ClassDB::register_class<TDCrowdBuffer>();
@@ -1175,7 +1131,6 @@ extern "C" GDExtensionBool GDE_EXPORT td_native_flight_init(
 			ClassDB::register_class<TDHudGeometry>();
 			ClassDB::register_class<TDBuffTimeline>();
 			ClassDB::register_class<TDCombatVitals>();
-			ClassDB::register_class<TDDamageEmission>();
 			ClassDB::register_class<TDCombatWorld>();
 			ClassDB::register_class<TDStrikeStream>();
 		}

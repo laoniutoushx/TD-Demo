@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CpuDetail = preload("res://System/combat/cpu_detail.gd")
+
 const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 signal blessing_draft_requested(trigger_kind: StringName, pick_count: int, min_rarity: int)
@@ -684,7 +686,10 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 	if event_name == &"on_enemy_leaked" and leak_monitor.is_valid():
 		var tree_dmg := int(payload.meta.get("tree_damage", 1))
 		leak_monitor.call(payload.source, tree_dmg)
-	return rules.dispatch(payload, triggers)
+	if CpuDetail.damage: CpuDetail.push("rule_dispatch")
+	var dispatched := rules.dispatch(payload, triggers)
+	if CpuDetail.damage: CpuDetail.pop()
+	return dispatched
 
 
 # Called only after confirming that no rule needs the dead unit object.
@@ -859,15 +864,23 @@ func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
 		buff_service = statuses
 	var start := Time.get_ticks_usec() if performance_sampling else 0
 	if ticker != null:
+		if CpuDetail.active: CpuDetail.push("skills")
 		ticker.advance(delta)
+		if CpuDetail.active: CpuDetail.pop()
 	var after_skills := Time.get_ticks_usec() if performance_sampling else 0
 	if world != null:
+		if CpuDetail.active: CpuDetail.push("world_status")
 		world.advance_status(delta)
+		if CpuDetail.active: CpuDetail.pop()
 	if statuses != null:
+		if CpuDetail.active: CpuDetail.push("buffs")
 		statuses.advance(delta)
+		if CpuDetail.active: CpuDetail.pop()
 	var after_buffs := Time.get_ticks_usec() if performance_sampling else 0
 	_advancing_with_statuses = statuses != null
+	if CpuDetail.active: CpuDetail.push("rules")
 	advance_rules_only(delta)
+	if CpuDetail.active: CpuDetail.pop()
 	_advancing_with_statuses = false
 	if performance_sampling:
 		var elapsed := Vector3i(after_skills - start, after_buffs - after_skills, Time.get_ticks_usec() - after_buffs)

@@ -1,12 +1,10 @@
-[gd_scene load_steps=18 format=3 uid="uid://38oho63ob3on"]
+[gd_scene load_steps=15 format=3 uid="uid://38oho63ob3on"]
 
 [ext_resource type="Texture2D" uid="uid://it3lumq1trxf" path="res://addons/kenney_particle_pack/smoke_09.png" id="1_pe6gd"]
 [ext_resource type="Texture2D" uid="uid://c6fs5xcepi5hm" path="res://addons/kenney_particle_pack/magic_05.png" id="2_fuxo7"]
 [ext_resource type="Shader" path="res://VFX/shaders/vfx_uber_ribbon.gdshader" id="3_ribbon"]
 [ext_resource type="Texture2D" uid="uid://b0sxtqtnp28gp" path="res://addons/kenney_particle_pack/T_PerlinNoise_Tiled.png" id="4_y3j7m"]
 [ext_resource type="AudioStream" uid="uid://bkutx7v2hechb" path="res://Asserts/waves/projectile/波纹攻击_爱给网_aigei_com.mp3" id="5_xk0yr"]
-
-[ext_resource type="Shader" path="res://VFX/shaders/vfx_ribbon_follow.gdshader" id="99_follow"]
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_h0r0k"]
 gravity = Vector3(0, 0, 0)
@@ -73,17 +71,6 @@ shader_parameter/head_fade = 0.05
 shader_parameter/tail_fade = 0.85
 shader_parameter/depth_fade_distance = 0.35
 
-[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_water"]
-material = SubResource("ShaderMaterial_ribbon")
-shape = 1
-size = 0.4
-sections = 6
-section_length = 0.12
-curve = SubResource("Curve_trail")
-
-[sub_resource type="ShaderMaterial" id="ParticleProcessMaterial_trail"]
-shader = ExtResource("99_follow")
-
 [node name="VfxWaterRunning" type="Node3D"]
 transform = Transform3D(2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0)
 
@@ -99,17 +86,16 @@ draw_pass_2 = SubResource("QuadMesh_h6y5p")
 [node name="WaterLine" type="MeshInstance3D" parent="."]
 mesh = SubResource("PlaneMesh_aku21")
 
-[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+[node name="RibbonTrail" type="Trail3D" parent="."]
 cast_shadow = 0
-amount = 1
-lifetime = 30.0
-local_coords = false
-trail_enabled = true
-trail_lifetime = 0.25
-process_material = SubResource("ParticleProcessMaterial_trail")
-draw_pass_1 = SubResource("RibbonTrailMesh_water")
+lifetime = 0.25
+width = 0.4
+width_curve = SubResource("Curve_trail")
+mesh_alignment = 1
+material_mode = 2
+material = SubResource("ShaderMaterial_ribbon")
+min_section_length = 0.025
 
-fixed_fps = 60
 [node name="AudioStreamPlayer3D" type="AudioStreamPlayer3D" parent="."]
 transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0)
 stream = ExtResource("5_xk0yr")
