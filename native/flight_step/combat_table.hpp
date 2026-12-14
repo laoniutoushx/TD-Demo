@@ -54,7 +54,7 @@ inline double magic_after_resistance(double amount, double resist, double pen) {
 }
 
 struct CombatTable {
-	Entities units;
+	EntityStore units;
 	std::vector<double> hp, mana, shell, shield, progress, base_speed, yaw, evasion;
 	std::vector<float> x, y, z;
 	std::vector<uint32_t> flags, control, script_control, definition;

@@ -9,12 +9,16 @@
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include "combat_movement.hpp"
+#include "combat_events.hpp"
+#include "combat_observers.hpp"
+#include "combat_damage.hpp"
+
 namespace godot {
-// One world per battle. Existing UnitRuntime clients borrow the exact same
-// HP column through TDCombatVitals. Never shadow their damage or advance an
-// actor twice: the batch API accepts only rows owned by native simulation.
-class TDCombatWorld : public TDCombatVitals {
-	GDCLASS(TDCombatWorld, TDCombatVitals)
+class TDCombatWorld : public RefCounted {
+	GDCLASS(TDCombatWorld, RefCounted)
+	CombatVitals vitals{this};
+	td::CombatTable &table = vitals.table;
 	td::CombatGrid grid;
 	td::CombatTargets targets;
 	td::BuffStore buffs;
@@ -33,191 +37,86 @@ class TDCombatWorld : public TDCombatVitals {
 			--mixed_count;
 		}
 	}
-	std::vector<td::Handle> deaths;
-	uint64_t event_growths = 0;
 	bool catalog_loaded = false;
-	uint64_t hits = 0, kills = 0, script_hits = 0, rejected = 0, sequence = 0, events = 0;
 	int64_t session_id = 0;
-	int call_depth = 0;
 	bool open = false;
-	PackedVector3Array points, rights;
-	PackedFloat32Array lengths;
-	std::vector<double> lanes, heights;
 	using Handle = td::Handle;
 	using Row = td::Row;
 	bool owns(Handle h) const { return table.living(h) && !(table.flags[Row(h)] & td::HAS_PROXY); }
 	static bool finite(const PackedFloat64Array &a) {
 		return !a.size() || std::all_of(a.ptr(), a.ptr()+a.size(), [](double n){ return std::isfinite(n); });
 	}
-	Vector3 sample(double progress, double offset, int *segment = nullptr) const {
-		const auto *l = lengths.ptr();
-		const int n = points.size();
-		const double d = std::clamp(progress, 0., double(l[n-1]));
-		const int i = std::clamp(int(std::lower_bound(l+1, l+n, d)-l)-1, 0, n-2);
-		if (segment) *segment = i;
-		const double span = double(l[i+1])-l[i];
-		const double t = span > 0.0001 ? std::clamp((d-l[i])/span, 0., 1.) : 0.;
-		const auto side = rights[i].lerp(rights[i+1], t);
-		return points[i].lerp(points[i+1], t) + (side.length_squared() > .0001 ? side.normalized() : rights[i]) * offset;
-	}
-	void write_position(Row i, const Vector3 &p, double delta = 0.) {
-		// Same look-ahead and turn as PathCorridorMover. Only standard
-		// forward-facing rigs opt into this path. Snap the initial heading.
-		int segment = 0;
-		auto steer = sample(std::max(0., table.progress[i]) + 1.6, lanes[i], &segment) - p;
-		steer.y = 0;
-		if (steer.length_squared() <= .0004) {
-			steer = points[segment+1] - points[segment];
-			steer.y = 0;
-			if (steer.length_squared() <= .0001) steer = Vector3(0,0,-1);
-		}
-		steer.normalize();
-		const double target = std::atan2(double(steer.x), double(steer.z));
-		const double turn = table.specs[table.definition[i]-1].fields[19];
-		table.yaw[i] = delta > 0. ? Math::lerp_angle(table.yaw[i], target, std::min(1., delta * (turn > 0. ? turn : 9.))) : target;
-		table.x[i] = p.x; table.y[i] = real_t(p.y + heights[i]); table.z[i] = p.z;
-		targets.move(table.units.at(i), p.x, p.z);
-		grid.dirty = true;
-	}
-	struct Observation {
-		Handle handle{};
-		uint64_t stamp{};
-		uint32_t mask{};
-		bool dual{}, burn{};
-	};
-	std::vector<Observation> observations;
-	uint64_t span_stamp = 0;
 public:
 	enum Observer { OBS_TEMP_SHIELD = 1, OBS_DAMAGE_CB = 2, OBS_LEGACY_EVASION = 4, OBS_SIGNAL = 8, OBS_HIT_TRAITS = 16, OBS_RULE_OWNER = 32, OBS_META_IMMUNE = 64 };
-	enum Span { SPAN_AUDIO = 1, SPAN_CRIT = 2, SPAN_SHELL = 4, SPAN_INHERITED = 8, SPAN_PRESENT = 16, SPAN_CURSE = 32, SPAN_VIEWS = 64 };
-	// Only the proxy pool may opt in to write-through tracking. A bare
-	// set_view() remains untrusted, and detach always clears the generation.
-	void bind_observers(Handle h, uint32_t mask, bool dual, bool burn) {
-		if (is_node_free(h) && (table.flags[Row(h)] & td::BORROWED_VIEW))
-			observations[Row(h)] = {h, 0, mask, dual, burn};
-	}
-	int observer_mask(Handle h) const {
-		if (!is_node_free(h)) return -1;
-		const auto &o = observations[Row(h)];
-		return o.handle == h && !o.stamp ? int(o.mask) : -1;
-	}
-	void set_observer(Handle h, uint32_t bit, bool enabled) {
-		if (!is_node_free(h)) return;
-		auto &o = observations[Row(h)];
-		if (o.handle != h || o.stamp) return;
-		if (enabled) o.mask |= bit;
-		else o.mask &= ~bit;
-	}
-	void set_observed_status(Handle h, bool traits, bool dual, bool burn) {
-		if (!is_node_free(h)) return;
-		auto &o = observations[Row(h)];
-		if (o.handle != h || o.stamp) return;
-		set_observer(h, OBS_HIT_TRAITS, traits);
-		o.dual = dual;
-		o.burn = burn;
-	}
-	// Valid for just the next synchronous submission. Untracked writes
-	// between dispatches can never inherit an earlier clean decision.
-	void observe_view(Handle h, uint32_t mask, bool dual, bool burn) {
-		if (is_node_free(h) && (table.flags[Row(h)] & td::BORROWED_VIEW))
-			observations[Row(h)] = {h, span_stamp + 1, mask, dual, burn};
-	}
+	using Span = DamageResolver::Span;
+	static constexpr auto SPAN_AUDIO = DamageResolver::SPAN_AUDIO;
+	static constexpr auto SPAN_CRIT = DamageResolver::SPAN_CRIT;
+	static constexpr auto SPAN_SHELL = DamageResolver::SPAN_SHELL;
+	static constexpr auto SPAN_INHERITED = DamageResolver::SPAN_INHERITED;
+	static constexpr auto SPAN_PRESENT = DamageResolver::SPAN_PRESENT;
+	static constexpr auto SPAN_CURSE = DamageResolver::SPAN_CURSE;
+	static constexpr auto SPAN_VIEWS = DamageResolver::SPAN_VIEWS;
+private:
+	MovementSystem motion{table, targets, grid};
+	ObserverRegistry registry{table, {}, 0, OBS_HIT_TRAITS};
+	EventBuffer log;
+	DamageResolver resolver{table, buffs, zones, grid, registry, log, open};
 protected:
-	static void _bind_methods() {
-		ClassDB::bind_method(D_METHOD("impact_view_valid","handle","session"), &TDCombatWorld::impact_view_valid);
-		ClassDB::bind_method(D_METHOD("renew_view_slow","handle","session","token","lid","spec","duration"), &TDCombatWorld::renew_view_slow);
-		ClassDB::bind_method(D_METHOD("commit_mixed_slows","targets","start","specs","lids","tokens","duration","leases"), &TDCombatWorld::commit_mixed_slows);
-		ClassDB::bind_method(D_METHOD("impact_specs","members","start"), &TDCombatWorld::impact_specs);
-		ClassDB::bind_method(D_METHOD("commit_impact","members","start","specs","lids","tokens","generations","duration","now","timeline","leases"), &TDCombatWorld::commit_impact);
-		ClassDB::bind_method(D_METHOD("gather_meteor","members","start","origin","radius","half","hits","offsets","compact"), &TDCombatWorld::gather_meteor);
-		ClassDB::bind_method(D_METHOD("bind_observers","handle","mask","dual","burn"), &TDCombatWorld::bind_observers);
-		ClassDB::bind_method(D_METHOD("observer_mask","handle"), &TDCombatWorld::observer_mask);
-		ClassDB::bind_method(D_METHOD("set_observer","handle","bit","enabled"), &TDCombatWorld::set_observer);
-		ClassDB::bind_method(D_METHOD("set_observed_status","handle","traits","dual","burn"), &TDCombatWorld::set_observed_status);
-		BIND_BITFIELD_FLAG(OBS_TEMP_SHIELD);
-		BIND_BITFIELD_FLAG(OBS_DAMAGE_CB);
-		BIND_BITFIELD_FLAG(OBS_LEGACY_EVASION);
-		BIND_BITFIELD_FLAG(OBS_SIGNAL);
-		BIND_BITFIELD_FLAG(OBS_HIT_TRAITS);
-		BIND_BITFIELD_FLAG(OBS_RULE_OWNER);
-		BIND_BITFIELD_FLAG(OBS_META_IMMUNE);
-		BIND_BITFIELD_FLAG(SPAN_AUDIO);
-		BIND_BITFIELD_FLAG(SPAN_CRIT);
-		BIND_BITFIELD_FLAG(SPAN_SHELL);
-		BIND_BITFIELD_FLAG(SPAN_INHERITED);
-		BIND_BITFIELD_FLAG(SPAN_PRESENT);
-		BIND_BITFIELD_FLAG(SPAN_CURSE);
-		BIND_BITFIELD_FLAG(SPAN_VIEWS);
-		ClassDB::bind_method(D_METHOD("missing_health_damage","handle","base","ratio"), &TDCombatWorld::missing_health_damage);
-		ClassDB::bind_method(D_METHOD("observe_view","handle","mask","dual","burn"), &TDCombatWorld::observe_view);
-		ClassDB::bind_method(D_METHOD("register_spatial","handle","order","simulation"), &TDCombatWorld::register_spatial);
-		ClassDB::bind_method(D_METHOD("clear_spatial"), &TDCombatWorld::clear_spatial);
-		ClassDB::bind_method(D_METHOD("sync_spatial_actor","actor_id","key"), &TDCombatWorld::sync_spatial_actor);
-		ClassDB::bind_method(D_METHOD("spatial_buckets","center","radius","planar","actors","all","out"), &TDCombatWorld::spatial_buckets);
-		ClassDB::bind_method(D_METHOD("unregister_spatial","handle"), &TDCombatWorld::unregister_spatial);
-		ClassDB::bind_method(D_METHOD("query_spatial","center","radius","planar","low","high","excluded_team","category","mode","limit"), &TDCombatWorld::query_spatial);
-		ClassDB::bind_method(D_METHOD("remaining_path_distance","handle"), &TDCombatWorld::remaining_path_distance);
-		ClassDB::bind_method(D_METHOD("active_lease_count"), &TDCombatWorld::active_lease_count);
-		ClassDB::bind_method(D_METHOD("reconcile_aura","source","spec","radius","low","high"), &TDCombatWorld::reconcile_aura);
-		ClassDB::bind_method(D_METHOD("reconcile_mixed_aura","source","spec","radius","roster","actors","out"), &TDCombatWorld::reconcile_mixed_aura);
-		ClassDB::bind_method(D_METHOD("remove_aura","source","spec"), &TDCombatWorld::remove_aura);
-		ClassDB::bind_method(D_METHOD("is_node_free","handle"), &TDCombatWorld::is_node_free);
-		ClassDB::bind_method(D_METHOD("submit_mixed_buff_batch","owner","spec","epoch","members","cursor","low","high","admitted"), &TDCombatWorld::submit_mixed_buff_batch);
-		ClassDB::bind_method(D_METHOD("submit_mixed_buff_span","owner","spec","epoch","members","cursor","low","high","admitted","quiet_caps"), &TDCombatWorld::submit_mixed_buff_span);
-		ClassDB::bind_method(D_METHOD("enter_ordered_zone","roster","epoch","members","cursor","source","spec","duration","out"), &TDCombatWorld::enter_ordered_zone);
-		ClassDB::bind_method(D_METHOD("submit_buff_batch","targets","source","spec","duration","ordered"), &TDCombatWorld::submit_buff_batch, DEFVAL(false));
-		ClassDB::bind_method(D_METHOD("renew_ordered_buff","token","duration"), &TDCombatWorld::renew_ordered_buff);
-		ClassDB::bind_method(D_METHOD("release_ordered_buff","token","expired"), &TDCombatWorld::release_ordered_buff);
-		ClassDB::bind_method(D_METHOD("ordered_lease_count"), &TDCombatWorld::ordered_lease_count);
-		ClassDB::bind_method(D_METHOD("supports_buff","spec"), &TDCombatWorld::supports_buff);
-		ClassDB::bind_method(D_METHOD("enter_handle_aura","target","spec","source"), &TDCombatWorld::enter_handle_aura, DEFVAL(int64_t(0)));
-		ClassDB::bind_method(D_METHOD("mixed_lease_count"), &TDCombatWorld::mixed_lease_count);
-		ClassDB::bind_method(D_METHOD("leave_handle_aura","target","spec"), &TDCombatWorld::leave_handle_aura);
-		ClassDB::bind_method(D_METHOD("leave_handle_aura_batch","handles","count","spec"), &TDCombatWorld::leave_handle_aura_batch);
-		ClassDB::bind_method(D_METHOD("release_buff","lease"), &TDCombatWorld::release_buff);
-		ClassDB::bind_method(D_METHOD("advance_status","delta"), &TDCombatWorld::advance_status);
-		ClassDB::bind_method(D_METHOD("drain_deaths"), &TDCombatWorld::drain_deaths);
-		ClassDB::bind_method(D_METHOD("commit_motion","driver","last","first","units","hud","pending","script","heal","erode","crisis"), &TDCombatWorld::commit_motion);
-		ClassDB::bind_method(D_METHOD("start_session","session_id","capacity"), &TDCombatWorld::start_session);
-		ClassDB::bind_method(D_METHOD("register_specs","schema","enemies","buffs","modifiers"), &TDCombatWorld::register_specs);
-		ClassDB::bind_method(D_METHOD("bind_actor","handle","spec","team","elite","boss"), &TDCombatWorld::bind_actor);
-		ClassDB::bind_method(D_METHOD("set_path","points","rights","lengths"), &TDCombatWorld::set_path);
-		ClassDB::bind_method(D_METHOD("sync_proxy_control","handle","script_mask"), &TDCombatWorld::sync_proxy_control);
-		ClassDB::bind_method(D_METHOD("sync_proxy_recovery","handle","maximum","flat","pct","mana"), &TDCombatWorld::sync_proxy_recovery);
-		ClassDB::bind_method(D_METHOD("record_script_hit","handle"), &TDCombatWorld::record_script_hit);
-		ClassDB::bind_method(D_METHOD("set_regen_affix","handle"), &TDCombatWorld::set_regen_affix);
-		ClassDB::bind_method(D_METHOD("sync_burn","handle","active","block","dispel"), &TDCombatWorld::sync_burn);
-		ClassDB::bind_method(D_METHOD("step_members","members","last","delta","erosion","burn_blocks","burn_reduction","crisis"), &TDCombatWorld::step_members);
-		ClassDB::bind_method(D_METHOD("finish_slow_step","handle","delta","active"), &TDCombatWorld::finish_slow_step);
-		ClassDB::bind_method(D_METHOD("loop_member","handle"), &TDCombatWorld::loop_member);
-		ClassDB::bind_method(D_METHOD("route_progress","handle"), &TDCombatWorld::route_progress);
-		ClassDB::bind_method(D_METHOD("route_length"), &TDCombatWorld::route_length);
-		ClassDB::bind_method(D_METHOD("route_lane","handle"), &TDCombatWorld::route_lane);
-		ClassDB::bind_method(D_METHOD("route_height","handle"), &TDCombatWorld::route_height);
-		ClassDB::bind_method(D_METHOD("route_yaw","handle"), &TDCombatWorld::route_yaw);
-		ClassDB::bind_method(D_METHOD("set_route_distance","handle","distance","lane","height"), &TDCombatWorld::set_route_distance);
-		ClassDB::bind_method(D_METHOD("spawn_resolved","id","team","fields","base_speed","evasion","start","lane","height"), &TDCombatWorld::spawn_resolved);
-		ClassDB::bind_method(D_METHOD("mark_exit","handle"), &TDCombatWorld::mark_exit);
-		ClassDB::bind_method(D_METHOD("heal","handle","amount"), &TDCombatWorld::heal);
-		ClassDB::bind_method(D_METHOD("step_member","handle","delta"), &TDCombatWorld::step_member);
-		ClassDB::bind_method(D_METHOD("spawn_batch","ids","team","progress","lanes"), &TDCombatWorld::spawn_batch);
-		ClassDB::bind_method(D_METHOD("advance_motion","delta"), &TDCombatWorld::advance_motion);
-		ClassDB::bind_method(D_METHOD("query_radius","center","radius","planar"), &TDCombatWorld::query_radius);
-		ClassDB::bind_method(D_METHOD("position_at","handle"), &TDCombatWorld::position_at);
-		ClassDB::bind_method(D_METHOD("spec_id","handle"), &TDCombatWorld::spec_id);
-		ClassDB::bind_method(D_METHOD("alive","handle"), &TDCombatWorld::alive);
-		ClassDB::bind_method(D_METHOD("row_state","handle"), &TDCombatWorld::row_state);
-		ClassDB::bind_method(D_METHOD("set_view","handle","attached"), &TDCombatWorld::set_view);
-		ClassDB::bind_method(D_METHOD("apply_damage_batch_packed","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out"), &TDCombatWorld::apply_damage_batch_packed);
-		ClassDB::bind_method(D_METHOD("apply_damage_batch_curses","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out","multipliers","offset"), &TDCombatWorld::apply_damage_batch_curses);
-		ClassDB::bind_method(D_METHOD("apply_damage_span","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out","multipliers","offset","visuals","mode"), &TDCombatWorld::apply_damage_span);
-		ClassDB::bind_method(D_METHOD("confirm_lethal","handle"), &TDCombatWorld::confirm_lethal);
-		ClassDB::bind_method(D_METHOD("submit_damage_batch","targets","command","rng","on_hit"), &TDCombatWorld::submit_damage_batch);
-		ClassDB::bind_method(D_METHOD("retire_batch","handles"), &TDCombatWorld::retire_batch);
-		ClassDB::bind_method(D_METHOD("metrics"), &TDCombatWorld::metrics);
-		ClassDB::bind_method(D_METHOD("end_session"), &TDCombatWorld::end_session);
-	}
+	static void _bind_methods();
 public:
+	CombatVitals &vital_store() { return vitals; }
+	void reserve_rows(int64_t count) { vitals.reserve_rows(count); }
+	int64_t capacity_growths() const { return vitals.capacity_growths(); }
+	bool valid(int64_t handle) const { return vitals.valid(handle); }
+	double health(int64_t handle) const { return vitals.health(handle); }
+	void sync_defense(td::Handle h, bool layered, int element, double mult, double resistance,
+			double crit, double reduction, double percent, double ratio, double mana) { vitals.sync_defense(h, layered, element, mult, resistance, crit, reduction, percent, ratio, mana); }
+	void set_defense_stat(td::Handle h, int key, double value) { vitals.set_defense_stat(h, key, value); }
+	int layers(td::Handle h) const { return vitals.layers(h); }
+	double shell_at(td::Handle h) const { return vitals.shell_at(h); }
+	double shield_at(td::Handle h) const { return vitals.shield_at(h); }
+	void set_shell(td::Handle h, double value) { vitals.set_shell(h, value); }
+	void set_shield(td::Handle h, double value) { vitals.set_shield(h, value); }
+	double armor_at(td::Handle h) const { return vitals.armor_at(h); }
+	void set_armor(td::Handle h, double value) { vitals.set_armor(h, value); }
+	void set_slow_group(td::Handle h, bool active) { vitals.set_slow_group(h, active); }
+	void sync_speed(td::Handle h, double speed, double base) { vitals.sync_speed(h, speed, base); }
+	bool set_health(int64_t handle, double value) { return vitals.set_health(handle, value); }
+	bool sync_recovery(int64_t handle, int64_t id, double maximum, double flat, double pct, double mana) { return vitals.sync_recovery(handle, id, maximum, flat, pct, mana); }
+	int64_t quiet_hit_handle(int64_t id) const { return vitals.quiet_hit_handle(id); }
+	int64_t recovery_step(int64_t id, double delta, double &after) const { return vitals.recovery_step(id, delta, after); }
+	bool set_magic(int64_t handle, double incoming, double resistance, double limit) { return vitals.set_magic(handle, incoming, resistance, limit); }
+	double magic(int64_t handle, double base, double element, double bonus, double curse, double pen) const { return vitals.magic(handle, base, element, bonus, curse, pen); }
+	double spell(int64_t handle, double damage, double outgoing, double element, double bonus, double curse,
+			double pen, double crit_chance, double crit_multiplier, double crit_resist, double crit_reduction,
+			const Ref<RandomNumberGenerator> &rng, Object *context, int critical_type) const { return vitals.spell(handle, damage, outgoing, element, bonus, curse, pen, crit_chance, crit_multiplier, crit_resist, crit_reduction, rng, context, critical_type); }
+	int spell_stop_reason() const { return vitals.spell_stop_reason(); }
+	Vector2i spell_counts() const { return vitals.spell_counts(); }
+	PackedFloat64Array spell_prefix(const Array &targets, int start, const Dictionary &config,
+			const Ref<RandomNumberGenerator> &rng) { return vitals.spell_prefix(targets, start, config, rng); }
+	int64_t commit_prefix(const PackedInt64Array &handles, const PackedFloat64Array &damage) { return vitals.commit_prefix(handles, damage); }
+	void bind_observers(Handle h, uint32_t mask, bool dual, bool burn) { registry.bind_observers(h, mask, dual, burn); }
+	int observer_mask(Handle h) const { return registry.observer_mask(h); }
+	void set_observer(Handle h, uint32_t bit, bool enabled) { registry.set_observer(h, bit, enabled); }
+	void set_observed_status(Handle h, bool traits, bool dual, bool burn) { registry.set_observed_status(h, traits, dual, burn); }
+	void observe_view(Handle h, uint32_t mask, bool dual, bool burn) { registry.observe_view(h, mask, dual, burn); }
+	void set_view(Handle h, bool attached) { registry.set_view(h, attached); }
+	PackedInt64Array drain_deaths() { return log.drain_deaths(); }
+	int apply_damage_batch_packed(const Array &order, int start, const PackedFloat64Array &args,
+			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
+			bool quiet, Handle approved, const Dictionary &channels, Array out) { return resolver.apply_damage_batch_packed(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out); }
+	int apply_damage_batch_curses(const Array &order, int start, const PackedFloat64Array &args,
+			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
+			bool quiet, Handle approved, const Dictionary &channels, Array out,
+			const PackedFloat64Array &multipliers, int offset) { return resolver.apply_damage_batch_curses(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out, multipliers, offset); }
+	int apply_damage_span(const Array &order, int start, const PackedFloat64Array &args,
+			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
+			bool quiet, Handle approved, const Dictionary &channels, Array out,
+			const PackedFloat64Array &multipliers, int offset, Array visuals, int mode) { return resolver.apply_damage_span(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out, multipliers, offset, visuals, mode); }
+	void confirm_lethal(Handle h) { resolver.confirm_lethal(h); }
+	bool set_path(PackedVector3Array p, PackedVector3Array r, PackedFloat32Array l) {
+		return open && motion.set_path(p, r, l);
+	}
 	const td::CombatTable &data() const { return table; }
 	Vector2i commit_motion(Object *driver, int last, int first, const Array &units, const Dictionary &states,
 			Dictionary dirty, const Variant &script, bool heal, double erode, bool crisis);
@@ -225,9 +124,9 @@ public:
 		if (open || table.units.spawned || capacity < 1 || capacity > 1000000) return false;
 		open = true; session_id = id;
 		reserve_rows(capacity);
-		targets.reserve(capacity); mixed.resize(capacity + 1); observations.assign(capacity + 1, Observation{});
-		lanes.reserve(capacity); heights.reserve(capacity); grid.reserve(capacity);
-		deaths.reserve(capacity);
+		targets.reserve(capacity); mixed.resize(capacity + 1); registry.observations.resize(capacity + 1);
+		motion.lanes.reserve(capacity); motion.heights.reserve(capacity); grid.reserve(capacity);
+		log.deaths.reserve(capacity);
 		zones.reserve(capacity, std::min<size_t>(size_t(capacity) * 16, 65536));
 		buffs.reserve(capacity, std::min<size_t>(size_t(capacity) * 12, 65536));
 		return true;
@@ -248,10 +147,13 @@ public:
 			std::copy_n(enemies.ptr()+n*i, n, table.specs[i].fields.begin());
 		return true;
 	}
-	Handle attach(double initial) override {
-		return open && std::isfinite(initial) ? TDCombatVitals::attach(initial) : 0;
+	Handle attach(double initial) {
+		if (!open || !std::isfinite(initial)) return 0;
+		const auto h = vitals.attach(initial);
+		if (h) registry.prepare(Row(h));
+		return h;
 	}
-	bool retire(Handle h) override {
+	bool retire(Handle h) {
 		if (!valid(h)) return false;
 		targets.remove(h);
 		release_mixed(h);
@@ -259,7 +161,7 @@ public:
 		zones.retire(table, buffs, h);
 		buffs.clear(table, h);
 		grid.dirty = true;
-		return TDCombatVitals::retire(h);
+		return vitals.retire(h);
 	}
 	bool is_node_free(Handle h) const { return open && owns(h) && table.definition[Row(h)]; }
 	bool reconcile_aura(Handle h, unsigned spec, double radius, double low, double high) {
@@ -512,15 +414,6 @@ public:
 	}
 	bool release_buff(Handle lease) { return open && buffs.release(table, lease); }
 	void advance_status(double delta) { if (open) buffs.advance(table, delta); }
-	PackedInt64Array drain_deaths() {
-		PackedInt64Array out;
-		if (!deaths.empty()) {
-			out.resize(deaths.size());
-			std::copy(deaths.begin(), deaths.end(), out.ptrw());
-			deaths.clear();
-		}
-		return out;
-	}
 	bool bind_actor(Handle h, unsigned id, int team, bool elite, bool boss) {
 		if (!open || !valid(h) || id > table.specs.size()) return false;
 		const Row i = Row(h);
@@ -533,18 +426,10 @@ public:
 		grid.dirty = true;
 		return true;
 	}
-	bool set_path(PackedVector3Array p, PackedVector3Array r, PackedFloat32Array l) {
-		if (!open || p.size() < 2 || p.size() != r.size() || p.size() != l.size() || l[0] != 0) return false;
-		for (int i = 0; i < p.size(); ++i) if (!p[i].is_finite() || !r[i].is_finite() || !std::isfinite(l[i]) ||
-				(i && l[i] < l[i-1])) return false;
-		if (l[l.size()-1] <= 0) return false;
-		points = p; rights = r; lengths = l;
-		return true;
-	}
 	// Apply campaign values without mutating the resource shared by other waves.
 	Handle spawn_resolved(int id, int team, const PackedFloat64Array &fields, double base_speed,
 			double evasion, double start, double lane, double height) {
-		if (!open || lengths.is_empty() || id < 1 || size_t(id) > table.specs.size() ||
+		if (!open || motion.lengths.is_empty() || id < 1 || size_t(id) > table.specs.size() ||
 				fields.size() != td::EnemySpec::stride || !finite(fields) ||
 				!std::isfinite(start) || !std::isfinite(lane) || !std::isfinite(height) ||
 				!std::isfinite(base_speed) || !std::isfinite(evasion) || start < 0. ||
@@ -558,13 +443,8 @@ public:
 		table.apply_definition(h, id, team, false, fields.ptr());
 		table.base_speed[i] = base_speed;
 		table.evasion[i] = evasion;
-		place(i, start, lane, height);
+		motion.place(i, start, lane, height);
 		return h;
-	}
-	void place(Row i, double start, double lane, double height) {
-		if (i >= lanes.size()) { lanes.resize(i+1); heights.resize(i+1); }
-		lanes[i] = lane; heights[i] = height; table.progress[i] = start;
-		write_position(i, sample(start, lane));
 	}
 	bool mark_exit(Handle h) {
 		if (!is_node_free(h)) return false;
@@ -585,7 +465,7 @@ public:
 	}
 	PackedInt64Array spawn_batch(const PackedInt32Array &ids, int team, const PackedFloat64Array &start, const PackedFloat64Array &offset) {
 		PackedInt64Array out;
-		if (!open || lengths.is_empty() || ids.size()!=start.size() || ids.size()!=offset.size() ||
+		if (!open || motion.lengths.is_empty() || ids.size()!=start.size() || ids.size()!=offset.size() ||
 				!finite(start) || !finite(offset)) return out;
 		for (int k = 0; k < ids.size(); ++k) {
 			if (ids[k] < 1 || size_t(ids[k]) > table.specs.size() || table.specs[ids[k]-1].fields[17]) return out;
@@ -598,7 +478,7 @@ public:
 				return {};
 			}
 			table.configure(h, ids[k], team, false);
-			place(Row(h), start[k], offset[k], 0.);
+			motion.place(Row(h), start[k], offset[k], 0.);
 			out.set(k, h);
 		}
 		return out;
@@ -627,26 +507,26 @@ public:
 	}
 	void record_script_hit(Handle h) {
 		if (!is_node_free(h)) return;
-		++script_hits;
+		++log.script_hits;
 		++table.hit_serial[Row(h)];
 		table.flags[Row(h)] |= td::WOUNDED;
 	}
 	void loop_member(Handle h) {
 		if (!is_node_free(h)) return;
 		const Row i = Row(h);
-		place(i, 0., lanes[i], heights[i]);
+		motion.place(i, 0., motion.lanes[i], motion.heights[i]);
 	}
 	double route_progress(Handle h) const { return valid(h) ? table.progress[Row(h)] : 0.; }
-	double route_length() const { return lengths.is_empty() ? 0. : lengths[lengths.size()-1]; }
-	double route_lane(Handle h) const { return is_node_free(h) ? lanes[Row(h)] : 0.; }
-	double route_height(Handle h) const { return is_node_free(h) ? heights[Row(h)] : 0.; }
+	double route_length() const { return motion.lengths.is_empty() ? 0. : motion.lengths[motion.lengths.size()-1]; }
+	double route_lane(Handle h) const { return is_node_free(h) ? motion.lanes[Row(h)] : 0.; }
+	double route_height(Handle h) const { return is_node_free(h) ? motion.heights[Row(h)] : 0.; }
 	double route_yaw(Handle h) const { return valid(h) ? table.yaw[Row(h)] : 0.; }
 	// A spell can move a member between two queries in the same tick.
-	// Reuse place() so targeting buckets and the radius grid see it at once.
+	// Reuse motion.place() so targeting buckets and the radius grid see it at once.
 	bool set_route_distance(Handle h, double distance, double lane, double height) {
-		if (!is_node_free(h) || lengths.is_empty() || !std::isfinite(distance) ||
+		if (!is_node_free(h) || motion.lengths.is_empty() || !std::isfinite(distance) ||
 				!std::isfinite(lane) || !std::isfinite(height)) return false;
-		place(Row(h), std::max(0., distance), lane, height);
+		motion.place(Row(h), std::max(0., distance), lane, height);
 		return true;
 	}
 	// Stop at the next observable boundary. If the member finished its
@@ -667,7 +547,7 @@ public:
 			if ((crisis && slowed) || (table.flags[i] & td::CRISIS_SLOW)) return {k, 1};
 			if (slowed && erosion > 0. && table.stat[td::ARMOR][i] > 0.)
 				table.stat[td::ARMOR][i] = std::max(0., table.stat[td::ARMOR][i] - erosion);
-			if (move_row(i, delta)) return {k, 0};
+			if (motion.move_row(i, delta)) return {k, 0};
 		}
 		return {-1, 0};
 	}
@@ -675,11 +555,11 @@ public:
 		if (!is_node_free(h)) return false;
 		if (active) table.flags[Row(h)] |= td::CRISIS_SLOW;
 		else table.flags[Row(h)] &= ~td::CRISIS_SLOW;
-		return move_row(Row(h), delta);
+		return motion.move_row(Row(h), delta);
 	}
 	bool step_row(Row i, double delta, bool burn_blocks = false, double reduction = 0.) {
 		recover(i, delta, burn_blocks, reduction);
-		return move_row(i, delta);
+		return motion.move_row(i, delta);
 	}
 	void recover(Row i, double delta, bool burn_blocks, double reduction) {
 		if (table.stat[td::MANA_REGEN][i] > 0. && table.mana[i] < table.stat[td::MAX_MANA][i])
@@ -698,18 +578,12 @@ public:
 			}
 		}
 	}
-	bool move_row(Row i, double delta) {
-		if (table.block_mask(i) & 32u) return false;
-		table.progress[i] += delta * std::max({0., table.stat[td::SPEED][i], table.base_speed[i] * .35});
-		write_position(i, sample(table.progress[i], lanes[i]), delta);
-		return table.progress[i] / lengths[lengths.size()-1] >= .98;
-	}
 	bool step_member(Handle h, double delta) {
 		return is_node_free(h) && delta > 0 && std::isfinite(delta) && step_row(Row(h),delta);
 	}
 	PackedInt64Array advance_motion(double delta) {
 		PackedInt64Array finished;
-		if (!open || !(delta > 0) || !std::isfinite(delta) || lengths.is_empty()) return finished;
+		if (!open || !(delta > 0) || !std::isfinite(delta) || motion.lengths.is_empty()) return finished;
 		const auto &rows = table.units.rows();
 		for (size_t k = rows.size(); k-- > 0;) {
 			const Row i = rows[k];
@@ -744,16 +618,16 @@ public:
 	}
 	bool unregister_spatial(Handle h) { return targets.remove(h); }
 	double remaining_path_distance(Handle h) const {
-		return valid(h) && !lengths.is_empty() ? std::max(0., lengths[lengths.size()-1] * .98 - table.progress[Row(h)]) : INFINITY;
+		return valid(h) && !motion.lengths.is_empty() ? std::max(0., motion.lengths[motion.lengths.size()-1] * .98 - table.progress[Row(h)]) : INFINITY;
 	}
 	PackedInt64Array query_spatial(Vector3 center, double radius, bool planar, double low, double high,
 			int64_t excluded_team, int category, int mode, int limit) {
 		PackedInt64Array out;
-		if (!open || !center.is_finite() || !(radius >= 0.) || !(low <= high) || lengths.is_empty()
+		if (!open || !center.is_finite() || !(radius >= 0.) || !(low <= high) || motion.lengths.is_empty()
 				|| category < 0 || category > 2 || mode < 0 || mode > 5 || limit < 0) return out;
 		const auto &hits = grid.query(table, center.x, center.y, center.z, radius, planar, false);
 		const size_t count = targets.collect(table, hits, center.x, center.y, center.z, radius, low, high,
-				excluded_team, category, mode, limit, lengths[lengths.size()-1] * .98);
+				excluded_team, category, mode, limit, motion.lengths[motion.lengths.size()-1] * .98);
 		if (count) {
 			out.resize(count);
 			auto *p = out.ptrw();
@@ -786,12 +660,9 @@ public:
 		out.resize(14); std::copy_n(values, 14, out.ptrw());
 		return out;
 	}
-	// Category is DamageCtx.DamageCategory (AUTO must be resolved at source).
-	// Keep handles, amounts and ordering separate. Callable is optional; when
-	// present it runs at the original hit, before even looking up the next row.
 	int submit_damage_batch(PackedInt64Array targets, PackedFloat64Array args,
 			const Ref<RandomNumberGenerator> &rng, const Callable &on_hit) {
-		return run_damage(targets, args, rng, on_hit);
+		return resolver.run_damage(targets, args, rng, on_hit);
 	}
 	double missing_health_damage(Handle h, double base, double ratio) const {
 		if (!is_node_free(h)) return -1.;
@@ -799,168 +670,6 @@ public:
 		if (table.flags[i] & (td::BOSS | td::BORROWED_VIEW)) return -1.;
 		const double missing = std::max(0., table.stat[td::MAX_HP][i] - table.hp[i]);
 		return base + missing * ratio * (1. - std::clamp(table.stat[td::PERCENT_RESIST][i], 0., .95));
-	}
-	void set_view(Handle h, bool attached) {
-		if (!valid(h)) return;
-		auto &f = table.flags[Row(h)];
-		// Conservatively treat the entire lifetime of a view as script-owned:
-		// timed overlays and aliases can change without a native lease write.
-		observations[Row(h)] = {};
-		constexpr uint32_t view_bits = td::BORROWED_VIEW | td::HAS_SCRIPT_CURSE;
-		if (attached) f |= view_bits;
-		else f &= ~view_bits;
-	}
-	// No callback can observe a later target or advance RNG beyond a
-	// boundary. Return [quiet_count, blocked_handle] plus at most one
-	// [handle, hp, shell, shield, critical, broken, outcome, rolled, lethal].
-	int apply_damage_batch_packed(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out) {
-		return apply_damage_batch_curses(order, start, args, rng, origin, radius, exclude, quiet,
-				approved, channels, out, PackedFloat64Array(), 0);
-	}
-	// A script dispatch ends the captured prefix. Multipliers describe only
-	// this prefix, indexed by membership position, never by recycled slot.
-	int apply_damage_batch_curses(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out,
-			const PackedFloat64Array &multipliers, int offset) {
-		return apply_damage_span(order,start,args,rng,origin,radius,exclude,quiet,approved,channels,
-				out,multipliers,offset,Array(),0);
-	}
-	int apply_damage_span(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out,
-			const PackedFloat64Array &multipliers, int offset, Array visuals, int mode) {
-		++span_stamp;
-		if (visuals.is_typed() || visuals.is_read_only() || UtilityFunctions::is_same(visuals, order)
-				|| UtilityFunctions::is_same(visuals, out)) return -1;
-		visuals.clear();
-		bool audio = mode & SPAN_AUDIO;
-		const bool native_curses = mode & SPAN_CURSE;
-		if (native_curses && multipliers.size() != 2) return -1;
-		if (offset < 0 || offset > start || (!native_curses && multipliers.size() > order.size() - offset)) return -1;
-		const int end = native_curses || multipliers.is_empty() ? order.size() : offset + multipliers.size();
-		if (start >= end) return -1;
-		for (double m : multipliers) if (!std::isfinite(m) || m < 1.) return -1;
-		if (start < 0 || start >= order.size() || (args.size() != 21 && args.size() != 24 && args.size() != 25) || !std::isfinite(radius)
-				|| !origin.is_finite() || out.is_read_only() || out.is_typed() || UtilityFunctions::is_same(out, order)) return -1;
-		const bool extended = args.size() == 21 || args.size() >= 24;
-		if (!open || (!extended && args.size()!=12) || !finite(args) || args[0]<1 || args[0]>3 ||
-				args[0]!=std::floor(args[0]) || args[3]<0 || ((args[7]>0 || (extended && args[19]>=0)) && rng.is_null())) return -1;
-		td::Hit command{td::Category(int(args[0])-1), args[1], args[2], args[3], args[4], args[5],
-				args[6], args[7], args[8], args[9], args[10], args[11]!=0};
-		if (extended) {
-			for (int j=12; j<=18; ++j) if (args[j] < 0.) return -1;
-			command.factors = args.ptr()+12;
-			command.hit_chance = args[19];
-			command.pierce_magic = args[20] != 0.;
-		}
-		out.clear();
-		out.push_back(0);
-		out.push_back(int64_t(0));
-		if (args.size() >= 24) {
-			if (args.size() == 25) {
-				if (args[24] < 0. || args[9] < 0.) return -1;
-				command.pre_percent_spirit = args[24];
-			}
-			command.tide = args[21];
-			command.melt = args[22];
-		}
-		int count = 0, silent = 0;
-		for (int k=start; k<end; ++k) {
-			if (order[k].get_type() != Variant::INT) break;
-			const Handle h = int64_t(order[k]);
-			if (h == exclude || !is_node_free(h)) { ++count; continue; }
-			const Row i = Row(h);
-			if (radius >= 0. && ((table.flags[i] & td::IMMUNE) || (table.block_mask(i) & (1u | 8u))
-					|| position_at(h).distance_to(origin) > radius)) { ++count; continue; }
-			const auto &obs = observations[i];
-			const bool checked = (mode & SPAN_VIEWS) && obs.handle == h && (!obs.stamp || obs.stamp == span_stamp) && !obs.mask;
-			if ((table.flags[i] & td::BORROWED_VIEW) && !checked && (k != start || h != approved)) {
-				out[1] = int64_t(h);
-				break;
-			}
-			if (native_curses) {
-				command.curse_multiplier = (table.flags[i] & td::HAS_SCRIPT_CURSE)
-						? (checked ? (obs.dual ? multipliers[0] : 1.) : multipliers[1]) : (buffs.dual_curse(i) ? multipliers[0] : 1.);
-			} else command.curse_multiplier = multipliers.is_empty() ? 1. : multipliers[k-offset];
-			command.script_deity_burn = checked ? obs.burn : args.size() >= 24 && k == start && approved == h && args[23] != 0.;
-			const auto r = table.resolve(h, command, [&]() { return rng->randf(); }, true);
-			++count; ++events; ++sequence;
-			if (r.delivered() > 0.) ++hits;
-			const bool crit = r.critical || (mode & SPAN_INHERITED);
-			const bool silent_hit = quiet && !crit && !r.broken && !channels.has(-int64_t(h));
-			const bool present = (mode & SPAN_PRESENT) && (!crit || (mode & SPAN_CRIT))
-					&& (!r.broken || (!crit && (mode & SPAN_SHELL) && !(table.flags[i] & td::BORROWED_VIEW)));
-			if (!r.outcome && !r.killed && (silent_hit || present)) {
-				// Ordinal includes silent rows, so event serials stay in order.
-				if (!silent_hit || audio) {
-					visuals.push_back(silent);
-					visuals.push_back(int64_t(h));
-					visuals.push_back(r.delivered());
-					visuals.push_back(int(audio) | (int(crit)<<1) | (int(r.broken)<<2));
-					audio = false;
-				}
-				table.hp[i] = std::clamp(table.hp[i] - r.hp, 0., table.stat[td::MAX_HP][i]);
-				++silent;
-				continue;
-			}
-			out.push_back(int64_t(h));
-			out.push_back(r.hp); out.push_back(r.shell); out.push_back(r.shield);
-			out.push_back(r.critical); out.push_back(r.broken); out.push_back(r.outcome);
-			out.push_back(r.rolled); out.push_back(r.killed);
-			break;
-		}
-		out[0] = silent;
-		return count;
-	}
-	void confirm_lethal(Handle h) {
-		if (!table.living(h)) ++kills;
-	}
-	int run_damage(const PackedInt64Array &targets, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, const Callable &on_hit) {
-		const bool extended = args.size() == 21;
-		if (!open || (!extended && args.size()!=12) || !finite(args) || args[0]<1 || args[0]>3 ||
-				args[0]!=std::floor(args[0]) || args[3]<0 || ((args[7]>0 || (extended && args[19]>=0)) && rng.is_null()) ||
-				(!on_hit.is_null() && !on_hit.is_valid())) return -1;
-		td::Hit command{td::Category(int(args[0])-1), args[1], args[2], args[3], args[4], args[5],
-				args[6], args[7], args[8], args[9], args[10], args[11]!=0};
-		if (extended) {
-			for (int j=12; j<=18; ++j) if (args[j] < 0.) return -1;
-			command.factors = args.ptr()+12;
-			command.hit_chance = args[19];
-			command.pierce_magic = args[20] != 0.;
-		}
-		int count = 0;
-		++call_depth;
-		for (int k = 0; open && k < targets.size(); ++k) {
-			const Handle h = targets[k];
-			if (!is_node_free(h)) {
-				++rejected;
-				continue;
-			}
-			const auto r = table.resolve(h, command, [&]() { return rng->randf(); }, false);
-			if (r.delivered() > 0.) { ++count; ++hits; }
-			else if (!extended) continue;
-			++sequence;
-			if (r.killed) {
-				++kills; grid.dirty = true;
-				// Expire source auras now. Physical slot reuse waits for the
-				// consumer, so death callbacks may still inspect the snapshot.
-				zones.retire(table, buffs, h);
-				buffs.clear(table, h);
-				if (deaths.size() == deaths.capacity()) ++event_growths;
-				deaths.push_back(h);
-			}
-			if (on_hit.is_valid()) {
-				++events;
-				if (extended) on_hit.call(h, int64_t(sequence), r.hp, r.shell, r.shield, r.critical, r.broken, r.killed, r.outcome);
-				else on_hit.call(h, int64_t(sequence), r.hp, r.shell, r.shield, r.critical, r.broken, r.killed);
-			}
-		}
-		--call_depth;
-		return count;
 	}
 	int retire_batch(const PackedInt64Array &dead) {
 		int count = 0;
@@ -980,7 +689,7 @@ public:
 		d["free_rows"] = int64_t(u.slot_count() - u.rows().size());
 		d["spawned"] = int64_t(u.spawned); d["live"] = int64_t(u.rows().size());
 		d["reused"] = int64_t(u.reused); d["retired"] = int64_t(u.retired);
-		d["growths"] = capacity_growths() + int64_t(event_growths + buffs.growths + zones.growths);
+		d["growths"] = capacity_growths() + int64_t(log.event_growths + buffs.growths + zones.growths);
 		d["projected_batch_entries"] = int64_t(projected_batch_entries);
 		d["zones"] = int64_t(zones.active() + mixed_count); d["zone_scans"] = int64_t(zones.scans + mixed_scans);
 		d["zone_enter"] = int64_t(zones.entries); d["zone_exit"] = int64_t(zones.exits);
@@ -991,8 +700,8 @@ public:
 		d["active_leases"] = int64_t(buffs.active());
 		d["expirations"] = int64_t(buffs.expirations);
 		d["spec_count"] = int64_t(table.specs.size());
-		d["script_hits"] = int64_t(script_hits); d["hits"] = int64_t(hits); d["kills"] = int64_t(kills); d["events"] = int64_t(events);
-		d["rejected"] = int64_t(rejected);
+		d["script_hits"] = int64_t(log.script_hits); d["hits"] = int64_t(log.hits); d["kills"] = int64_t(log.kills); d["events"] = int64_t(log.events);
+		d["rejected"] = int64_t(log.rejected);
 		int ordinary = 0, detached = 0;
 		for (const auto i : u.rows()) {
 			if (!(table.flags[i] & td::ALIVE) || (table.flags[i] & (td::BOSS | td::ELITE))) continue;
@@ -1008,7 +717,7 @@ public:
 	}
 	void end_session() {
 		open = false;
-		deaths.clear();
+		log.deaths.clear();
 		while (!table.units.rows().empty()) retire(table.units.at(table.units.rows().back()));
 		grid.dirty = true;
 	}
@@ -1018,3 +727,5 @@ public:
 VARIANT_BITFIELD_CAST(godot::TDCombatWorld::Observer);
 
 VARIANT_BITFIELD_CAST(godot::TDCombatWorld::Span);
+
+#include "combat_bindings.hpp"

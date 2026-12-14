@@ -3,7 +3,7 @@
 namespace godot {
 // One contiguous segment between two observable damage calls. No actor
 // references survive a call. Never consume a roll for the fallback row.
-inline PackedFloat64Array TDCombatVitals::spell_prefix(const Array &targets, int start,
+inline PackedFloat64Array CombatVitals::spell_prefix(const Array &targets, int start,
 		const Dictionary &cfg, const Ref<RandomNumberGenerator> &rng) {
 	PackedFloat64Array amounts;
 	span_counts = Vector2i();
@@ -98,7 +98,7 @@ inline PackedFloat64Array TDCombatVitals::spell_prefix(const Array &targets, int
 		Object *definition = actor->get(clazz);
 		Object *state = actor->get(runtime);
 		if (!definition || definition->get_script() != resource || bool(definition->get(boss)) || !state
-				|| state->get_script() != runtime_script || state->get(store).get_validated_object() != this
+				|| state->get_script() != runtime_script || state->get(store).get_validated_object() != identity
 				|| !Dictionary(state->get(shields)).is_empty()) break;
 		if (physical && !Dictionary(state->get(rolls)).is_empty()) break;
 		spell_stop = 8;

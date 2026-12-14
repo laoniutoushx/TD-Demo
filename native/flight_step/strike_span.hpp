@@ -14,8 +14,11 @@ inline Vector4i TDCrowdBuffer::strike_span(const Array &targets, int start, Obje
 	Object *svc = ctx["service"], *store = ctx["store"], *crowd = ctx["crowd"];
 	Object *control = ctx["controls"];
 	const Ref<TDBuffTimeline> timeline = ctx["timeline"];
-	const Ref<TDCombatVitals> vitals = ctx["vitals"];
-	if (!svc || !store || !crowd || !control || !timeline.is_valid() || !vitals.is_valid()) return result;
+	const Ref<RefCounted> owner = ctx["vitals"];
+	CombatVitals *vitals = nullptr;
+	if (auto *world = Object::cast_to<TDCombatWorld>(owner.ptr())) vitals = &world->vital_store();
+	else if (auto *adapter = Object::cast_to<TDCombatVitals>(owner.ptr())) vitals = &adapter->vital_store();
+	if (!svc || !store || !crowd || !control || !timeline.is_valid() || !vitals) return result;
 	Array params = ctx["params"];
 	if (params.size() != 11) return result;
 	const double duration = ctx["duration"], now = params[8], cutoff = params[7];

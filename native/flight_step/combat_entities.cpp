@@ -6,7 +6,7 @@
 
 namespace td {
 enum class Entity : uint64_t {};
-struct Entities::Impl {
+struct EntityStore::Impl {
 	entt::basic_registry<Entity> registry;
 	std::vector<Entity> tokens;
 };
@@ -25,10 +25,10 @@ static uint64_t allocate_stamp(Row slot) {
 	auto &stamp = generations[slot];
 	return stamp > INT32_MAX ? 0 : stamp++;
 }
-Entities::Entities() : impl(new Impl) {}
-Entities::~Entities() = default;
+EntityStore::EntityStore() : impl(new Impl) {}
+EntityStore::~EntityStore() = default;
 
-void Entities::reserve(size_t n) {
+void EntityStore::reserve(size_t n) {
 	if (n <= handles.capacity()) return;
 	handles.reserve(n);
 	active.reserve(n);
@@ -44,7 +44,7 @@ void Entities::reserve(size_t n) {
 	impl->tokens.clear();
 }
 
-Handle Entities::create() {
+Handle EntityStore::create() {
 	// Never recycle an exhausted slot: an old callback may still hold it.
 	auto token = impl->registry.create();
 	Row slot = Row(entt::to_entity(token));
@@ -67,7 +67,7 @@ Handle Entities::create() {
 	return handles[slot] = Handle((birth << 32) | slot);
 }
 
-bool Entities::destroy(Handle h) {
+bool EntityStore::destroy(Handle h) {
 	if (!valid(h)) return false;
 	const Row slot = Row(h), last = active.back();
 	// Same swap-removal order as EnemySimulationManager, independent of
