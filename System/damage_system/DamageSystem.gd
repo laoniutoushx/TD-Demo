@@ -1,5 +1,8 @@
 extends Node3D
+
 class_name DamageSystem
+
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
@@ -79,10 +82,11 @@ func action(source: BaseUnit, target: BaseUnit, additional_targets: Array = []):
 		Pressure.trace_attack(attack_uid, source, target, "queued", delay)
 	var extra_refs: Array[WeakRef] = []
 	for unit in additional_targets:
-		extra_refs.append(weakref(unit))
+		extra_refs.append(preload("res://System/combat/unit_reference.gd").retain(unit))
 	_scheduled_attacks.append({
 		"at": _attack_clock + delay, "session": generation,
-		"uid": attack_uid, "source": weakref(source), "target": weakref(target),
+		"uid": attack_uid, "source": preload("res://System/combat/unit_reference.gd").of(source),
+		"target": preload("res://System/combat/unit_reference.gd").retain(target),
 		"extra": extra_refs, "range_grace": range_grace,
 	})
 
@@ -209,8 +213,11 @@ func _launch_attack(source: BaseUnit, original_target: BaseUnit, fire_pos_mark: 
 	var proj_tint := Color.WHITE
 	if snapshot.attack_orb != null and snapshot.attack_orb.get(&"projectile_tint") != null:
 		proj_tint = snapshot.attack_orb.get(&"projectile_tint") as Color
-	var callback := _on_attack_arrived.bind(snapshot, on_hit, weakref(fire_pos_mark), session, rolled_atk, finished)
-	return SystemUtil.barrage_system.launch_flight(source, fire_pos, current_target, fire_pos_mark, callback, true, proj_tint)
+	if not CombatRuntime.native_emission_trial:
+		var callback := _on_attack_arrived.bind(snapshot, on_hit, weakref(fire_pos_mark), session, rolled_atk, finished)
+		return SystemUtil.barrage_system.launch_flight(source, fire_pos, current_target, fire_pos_mark, callback, true, proj_tint)
+	return SystemUtil.barrage_system.launch_attack(self, source, current_target, fire_pos, fire_pos_mark, proj_tint, snapshot,
+		on_hit, session, rolled_atk, finished)
 
 
 func _on_attack_arrived(position: Vector3, target: BaseUnit, snapshot: DamageCtx, on_hit: BuffDefinition, mark_ref: WeakRef, session: int, rolled_atk: float, finished: Callable) -> void:
@@ -322,10 +329,11 @@ func process_bounce_chain(source: BaseUnit, initial_target: BaseUnit, dest_pos: 
 			extra_retention = maxf(0.0, level.combat_context.draft.ranked_value(&"leizhenzi_chain", [0.0, 0.05, 0.10]))
 		retention *= clampf(float(level.combat_context.global_stats.get(&"bounce_damage_retention", 1.0)) + extra_retention, 0.0, 1.0)
 	var state := {
-		"source": weakref(source), "mark": weakref(fire_pos_mark),
+		"source": preload("res://System/combat/unit_reference.gd").of(source), "mark": weakref(fire_pos_mark),
 		"session": SOS.main.level_controller.session_id, "uid": attack_uid,
 		"retention": retention, "damage": base_damage_override,
-		"remaining": source.bounce_times, "landed": 0, "visited": {target_unit_id: true},
+		"remaining": source.bounce_times, "landed": 0,
+		"visited": {preload("res://System/combat/unit_reference.gd").hit_key(initial_target): true},
 		"finished": finished,
 	}
 	_launch_next_bounce(dest_pos, target_unit_id, state)
@@ -351,7 +359,7 @@ func _launch_next_bounce(position: Vector3, target_id: int, state: Dictionary) -
 			level.combat_context.emit_combat_event(&"on_bounce_chain_end", payload)
 		_complete_attack(state["finished"])
 		return
-	state["visited"][target.get_instance_id()] = true
+	state["visited"][preload("res://System/combat/unit_reference.gd").hit_key(target)] = true
 	state["remaining"] -= 1
 	var snapshot := _create_attack_snapshot(source, target, state["uid"], &"bounce", state["damage"])
 	if snapshot == null:
@@ -372,12 +380,28 @@ func _on_bounce_arrived(position: Vector3, target: BaseUnit, snapshot: DamageCtx
 	_launch_next_bounce(position, target_id, state)
 
 
+var _landing_compiler: Variant
+
+
 func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void:
 	var source := context.source
 	var target := context.target
 	if not is_instance_valid(target) or not target.is_alive() or target.is_queued_for_deletion():
 		return
-	var result := DamageResolverScript.resolve(context, false)
+	var result: DamageResolverScript.DamageResult
+	if CombatRuntime.native_emission_trial and target.runtime.vitals_borrowed and target.runtime.vitals.has_method(&"bind_observers"):
+		if _landing_compiler == null:
+			_landing_compiler = load("res://System/combat/native_damage_command.gd").new()
+		var compiler: Variant = _landing_compiler
+		_landing_compiler = null # a synchronous death may launch another attack
+		var impact_started := Pressure.begin() if Pressure.enabled and Pressure.damage_depth == 0 else -1
+		Pressure.damage_depth += 1
+		result = compiler.land_projectile(context, target)
+		Pressure.damage_depth -= 1
+		Pressure.end("damage_resolution", impact_started)
+		_landing_compiler = compiler
+	if result == null:
+		result = DamageResolverScript.resolve(context, false)
 	source = context.source
 	target = context.target
 	var source_active := is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
@@ -392,15 +416,34 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 		source_active = is_instance_valid(source) and source.is_alive() and not source.is_queued_for_deletion()
 	if context.hit_role == &"primary" and not context.is_secondary and source_active and not result.missed and source.splash_radius > 0.0 and is_instance_valid(target) and target.is_inside_tree():
 		var origin: Vector3 = target.get_world_position()
+		var observed: Variant
 		var splash_ctx: DamageCtx
 		var scratch: DamageResolverScript.DamageResult
-		for enemy in SystemUtil.skill_system.query_combat_units(&"enemy", origin, source.splash_radius):
-			if enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.get_world_position().distance_to(origin) <= source.splash_radius:
+		var index := SystemUtil.skill_system.spatial_index
+		var candidates := index.query_radius_members(&"enemy", origin, source.splash_radius)
+		var primary_handle := int(target.get_meta(&"_world_proxy", 0))
+		if Pressure.profile_scale_work:
+			Pressure.count_work(&"splash_queries", 1)
+			Pressure.count_work(&"splash_candidates", candidates.size())
+		var cursor := 0
+		var retry := 0
+		while cursor < candidates.size():
+			var enemy: Variant = candidates[cursor]
+			cursor += 1
+			var handle := enemy is int
+			if handle and (enemy == primary_handle or not is_instance_valid(source)):
+				continue
+			if handle or (is_instance_valid(enemy) and enemy != target and enemy is BaseUnit and enemy.is_targetable() and enemy.is_inside_tree() and enemy.get_world_position().distance_to(origin) <= source.splash_radius):
 				var amount := context.damage * _derived_ratio(source, 0.35, 0.05)
 				if splash_ctx == null:
-					splash_ctx = DamageCtx.new(source, enemy, amount, context.damage_type, context.damage_source_type)
+					if CombatRuntime.native_emission_trial and handle and context.damage_source_type == DamageCtx.DamageSourceType.UNIT:
+						if observed == null:
+							observed = _take_splash()
+						splash_ctx = observed.checkout_splash(source, amount, context.damage_type)
+					else:
+						splash_ctx = DamageCtx.new(source, null if handle else enemy, amount, context.damage_type, context.damage_source_type)
 				else:
-					splash_ctx.target = enemy
+					splash_ctx.target = null if handle else enemy
 					splash_ctx.damage = amount
 					splash_ctx.damage_type = context.damage_type
 					splash_ctx.damage_source_type = context.damage_source_type
@@ -414,6 +457,44 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 				splash_ctx.shell_multiplier = context.shell_multiplier
 				splash_ctx.armor_min_damage_ratio = context.armor_min_damage_ratio
 				splash_ctx.can_crit = false
+				if handle:
+					if observed == null:
+						observed = _take_splash()
+					var advanced: int = observed.captured(splash_ctx, candidates, cursor - 1,
+						null, null, amount, origin, source.splash_radius, primary_handle)
+					if advanced > 0:
+						cursor += advanced - 1
+						splash_ctx = null
+						continue
+					if Pressure.enabled:
+						Pressure.count("splash_fallback_category_" + str(splash_ctx.resolve_damage_category()))
+					enemy = index.resolve_member(enemy, &"projectile_splash")
+					if not is_instance_valid(enemy) or not enemy.is_targetable() or enemy.get_world_position().distance_to(origin) > source.splash_radius:
+						continue
+					splash_ctx.target = enemy
+				if enemy.runtime.vitals_borrowed:
+					if observed == null:
+						observed = _take_splash()
+					var consumed: int = observed.splash(splash_ctx, target, origin, source.splash_radius, candidates, cursor - 1)
+					if consumed > 0:
+						cursor += consumed - 1
+						splash_ctx = null
+						continue
+					DamageResolverScript.resolve(splash_ctx, false)
+					splash_ctx = null
+					continue
+				# Physical splash has no new hit/crit roll. A callback may change the
+				# source, position, tier or defenses of the very next target.
+				if (_spell_prefix and _native_pulses and _splash_scratch and cursor >= retry
+						and candidates.size() - cursor >= 2 and enemy.runtime.vitals != null):
+					var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+					var count := _commit_spell_prefix(null, null, source, candidates, cursor - 1,
+						false, origin, source.splash_radius, {}, amount, -1, -1.0, splash_ctx, target)
+					Pressure.end("damage_resolution", started)
+					retry = cursor + count + (1 if count > 0 else 4)
+					if count > 0:
+						cursor += count - 1
+						continue
 				if _splash_scratch:
 					if scratch == null:
 						scratch = DamageResolverScript.DamageResult.new()
@@ -424,12 +505,15 @@ func _resolve_projectile_hit(context: DamageCtx, on_hit: BuffDefinition) -> void
 						continue
 				DamageResolverScript.resolve(splash_ctx, false)
 				splash_ctx = null
+		if observed != null:
+			observed.clear_references()
+			_idle_splash = observed
 	if context.hit_role == &"primary" and context.attack_orb != null and source_active and is_instance_valid(target) and target.is_alive() and not result.missed:
 		_apply_attack_orb_hit_effects(context, primary_event_id)
 	if result.target_alive and not result.missed and not result.immune and source_active and on_hit != null:
 		if is_instance_valid(level) and level.combat_context != null:
-			var source_ref: WeakRef = weakref(source)
-			var target_ref: WeakRef = weakref(target)
+			var source_ref: WeakRef = preload("res://System/combat/unit_reference.gd").of(source)
+			var target_ref: WeakRef = preload("res://System/combat/unit_reference.gd").retain(target)
 			level.combat_context.triggers.enqueue(context.attack_uid, on_hit.buff_id, 1, func() -> void:
 				var owner = source_ref.get_ref()
 				var victim = target_ref.get_ref()
@@ -526,6 +610,9 @@ func _vfx_projectile_destory(target: BaseUnit):
 
 # 范围内单位查找
 func get_units_in_range_physics_3d(center_position: Vector3, range_distance: float, target_unit_id: int, excluded_team: int = -1, visited: Dictionary = {}) -> BaseUnit:
+	var index: SpatialUnitIndex = SystemUtil.skill_system.spatial_index
+	if index.has_handles():
+		return index.first_bounce_enemy(center_position, range_distance, excluded_team, target_unit_id, visited)
 	for unit in SystemUtil.skill_system.query_combat_units(&"enemy", center_position, range_distance):
 		if unit is BaseUnit and unit.is_targetable() and unit.get_instance_id() != target_unit_id and not visited.has(unit.get_instance_id()) and unit.player_group != excluded_team:
 			if BaseUnit.world_position_of(unit).distance_to(center_position) <= range_distance:
@@ -534,24 +621,41 @@ func get_units_in_range_physics_3d(center_position: Vector3, range_distance: flo
 
 
 # 技能伤害
-var _splash_scratch := "--splash-scratch" in OS.get_cmdline_user_args()
-var _span_traits := "--span-traits" in OS.get_cmdline_user_args()
-var _shield_span := "--shield-span" in OS.get_cmdline_user_args()
-var _spell_prefix := "--spell-prefix" in OS.get_cmdline_user_args()
-var _native_pulses := "--native-vitals" in OS.get_cmdline_user_args()
-var _pulse_scratch := "--pulse-scratch" in OS.get_cmdline_user_args()
-var _range_pulse := "--range-pulse" in OS.get_cmdline_user_args()
+var _idle_splash: RefCounted
+
+
+func _take_splash() -> RefCounted:
+	var batch := _idle_splash
+	_idle_splash = null
+	return batch if batch != null else load("res://System/combat/observed_skill_batch.gd").new()
+
+
+var _splash_scratch := CombatRuntime.has(&"splash-scratch")
+var _span_traits := CombatRuntime.has(&"span-traits")
+var _shield_span := CombatRuntime.has(&"shield-span")
+var _area_span := CombatRuntime.has(&"area-span")
+var _spell_prefix := CombatRuntime.has(&"spell-prefix")
+var _native_pulses := CombatRuntime.has(&"native-vitals")
+var _pulse_scratch := CombatRuntime.has(&"pulse-scratch")
+var _range_pulse := CombatRuntime.has(&"range-pulse")
 
 
 class SkillPulse:
-	static var _typed_pulse := "--typed-pulse" in OS.get_cmdline_user_args()
+	static var _typed_pulse := CombatRuntime.has(&"typed-pulse")
 	var source_ref: WeakRef
 	var ctx: DamageCtx
 	var result: DamageResolverScript.DamageResult
 	var fast: bool
+	var _observed: Variant
+
+	func submit_world(skill: Skill, source: BaseUnit, targets: Array, first: int, value: float,
+			element := -1, radius := -1.0, center := Vector3.ZERO, visited := {}, affected: Array = []) -> int:
+		if _observed == null:
+			_observed = load("res://System/combat/observed_skill_batch.gd").new()
+		return _observed.submit(self, skill, source, targets, first, value, element, radius, center, visited, affected)
 
 	func _init(source: BaseUnit, enabled: bool) -> void:
-		source_ref = weakref(source)
+		source_ref = preload("res://System/combat/unit_reference.gd").of(source)
 		fast = enabled
 
 	func prepare(skill: Skill, source: BaseUnit, target: BaseUnit, value: float, element_override := -1) -> void:
@@ -560,7 +664,9 @@ class SkillPulse:
 			ctx._source_ref = source_ref
 			ctx.skill = skill
 		else:
-			if _typed_pulse:
+			if target == null:
+				ctx._target_ref = null
+			elif _typed_pulse:
 				if target._combat_weak == null or target._combat_weak.get_ref() != target:
 					target._combat_weak = weakref(target)
 				ctx._target_ref = target._combat_weak
@@ -653,6 +759,19 @@ func skill_damage_batch(skill: Skill, source: BaseUnit, targets: Array) -> void:
 	while cursor < targets.size():
 		var raw: Variant = targets[cursor]
 		cursor += 1
+		if raw is int:
+			if not is_instance_valid(source) or not is_instance_valid(skill):
+				break
+			var index := SystemUtil.skill_system.spatial_index
+			if skill.get_script() == Skill:
+				if pulse._observed == null:
+					pulse._observed = load("res://System/combat/observed_skill_batch.gd").new()
+				pulse.prepare(skill, source, null, skill.value)
+				var advanced: int = pulse._observed.captured(pulse.ctx, targets, cursor - 1, pulse, skill, skill.value)
+				if advanced > 0:
+					cursor += advanced - 1
+					continue
+			raw = index.resolve_member(raw, &"skill_fallback")
 		if not is_instance_valid(raw) or not raw is BaseUnit:
 			continue
 		var target := raw as BaseUnit
@@ -660,6 +779,13 @@ func skill_damage_batch(skill: Skill, source: BaseUnit, targets: Array) -> void:
 			continue
 		if not is_instance_valid(source) or not is_instance_valid(skill):
 			break
+		if target.runtime.vitals_borrowed:
+			var consumed := pulse.submit_world(skill, source, targets, cursor - 1, skill.value)
+			if consumed > 0:
+				cursor += consumed - 1
+				continue
+			pulse.hit(skill, source, target, skill.value)
+			continue
 		if (_native_pulses and pulse.fast and cursor >= next_attempt and target.runtime.vitals != null and targets.size() - cursor >= 2
 				and skill.get_script() == Skill):
 			var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
@@ -674,16 +800,23 @@ func skill_damage_batch(skill: Skill, source: BaseUnit, targets: Array) -> void:
 		pulse.hit(skill, source, target, skill.value)
 
 
-func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, targets: Array, start: int) -> int:
+func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, targets: Array, start: int,
+		area := false, center := Vector3.ZERO, radius := 0.0, visited := {}, value := 0.0, element := -1,
+		pure_ratio := -1.0, splash: DamageCtx = null, primary: BaseUnit = null) -> int:
 	const Bars = preload("res://Components/health_bar/screen_health_bars.gd")
 	const Runtime = preload("res://System/combat/unit_runtime.gd")
 	var first := targets[start] as Enemy
+	var physical := splash != null
+	if (physical and (splash.damage_source_type != DamageCtx.DamageSourceType.UNIT
+			or splash.damage_type not in [DamageCtx.DamageType.NORMAL, DamageCtx.DamageType.CRITICAL]
+			or source.hit_chance < 1.0 or first == null or first.player_group == 0 or not is_instance_valid(primary))):
+		return 0
 	if (not BaseUnit._split_vitals or first == null or first.get_script() != Enemy
 			or not DamageResolverScript._pulse_affixes or not first.damage_contact_silent()
-			or DamageResolverScript.damage_trace.is_valid() or not source.action_damage_callback_list.is_empty()):
+			or DamageResolverScript.damage_trace.is_valid() or (not physical and not source.action_damage_callback_list.is_empty())):
 		return 0
 	var text_system := SystemUtil.floating_text_system
-	if text_system != null and (text_system.get_script() != FloatingTextSystem or not text_system.normal_damage_saturated(first.get_instance_id())):
+	if text_system != null and (text_system.get_script() != FloatingTextSystem or not text_system.normal_budget_full()):
 		return 0
 	var battle := DamageResolverScript._get_active_battle()
 	if (battle == null or not battle.accepting_events or battle.damage_monitor.is_valid()
@@ -700,13 +833,25 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 				or not receiver._coalesce_hud or link.callable != Callable(receiver, &"_on_unit_take_damage")):
 			return 0
 		bar = receiver
-	pulse.prepare(skill, source, first, skill.value)
-	var ctx := pulse.ctx
-	if ctx.can_miss or ctx.resolve_damage_category() != DamageCtx.DamageCategory.MAGICAL:
-		return 0
+	var ctx: DamageCtx
+	if physical:
+		ctx = splash
+	elif pure_ratio >= 0.0:
+		if not _spell_prefix or not _native_pulses or first.runtime.vitals == null or source.get_script() == null or source.get_script().resource_path != "res://Unit/turret/scenes/turret.gd":
+			return 0
+		ctx = DamageCtx.new(source, first, value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+		ctx.attack_element_type = source.attack_element_type if element <= 0 else element
+		ctx.ignore_defense = true
+		ctx.is_secondary = true
+		ctx.can_spell_crit = false
+	else:
+		pulse.prepare(skill, source, first, value if area else skill.value, element)
+		ctx = pulse.ctx
+		if ctx.can_miss or ctx.resolve_damage_category() != DamageCtx.DamageCategory.MAGICAL:
+			return 0
 	# Elemental modifiers must be constant across the span. Per-target
 	# burning and slowed predicates remain on the scalar path.
-	if (ctx.attack_element_type == 3 and battle.draft.get_card_level(&"gonggong_tide") > 0
+	if not physical and (ctx.attack_element_type == 3 and battle.draft.get_card_level(&"gonggong_tide") > 0
 			or ctx.attack_element_type == 4 and battle.draft.get_card_level(&"zhurong_melt") > 0):
 		return 0
 	var audio := -1
@@ -714,43 +859,70 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 		audio = int(CommonUtil._sfx_throttle.get(BaseUnit.DAMAGE_CONTACT_AUDIO, 0)) + 35
 	var crit_ok: bool = (text_system == null or (text_system.available_texts.is_empty()
 		and text_system.get_child_count() >= text_system.max_pool_size))
-	crit_ok = crit_ok and (not battle.rules.has_listeners(&"on_damage_dealt", source, null)
-		or (battle._cooling_rules and battle.rules.all_damage_rules_cooling(source, null)))
+	crit_ok = crit_ok and not battle.rules.has_listeners(&"on_damage_dealt", source, null)
 	var scoped: Dictionary = battle.rules._by_unit_event.get(&"on_damage_dealt", {})
 	var store := first.runtime.vitals
-	var amounts: PackedFloat64Array = store.spell_prefix(targets, start, {
+	var config := {
 		"enemy": Enemy, "definition": EnemyResource, "runtime": Runtime,
 		"trait_cache": buffs if _span_traits else null,
 		"shield_span": _shield_span, "mana_shield": BuffService.HIT_MANA_SHIELD,
 		"groups": buffs._groups, "traits": buffs._hit_traits, "scoped": scoped,
 		"hud": bar.states if bar != null else {}, "require_hud": bar != null,
-		"text": text_system._target_fan_slots if text_system != null else {},
+		"hud_dirty": bar._dirty_ids if bar != null else {},
+		"audit": Pressure.proof != null or Pressure.sample_damage_sources,
+		"text": text_system._bucket_channels if text_system != null else {},
+		"normal_channel": FloatingTextSystem.CHANNEL_BITS[&"pure" if pure_ratio >= 0.0 else &"magic_normal"],
+		"critical_channel": FloatingTextSystem.CHANNEL_BITS[&"spell_crit"],
 		"blocked": BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_MAGIC_DAMAGE, "audio": audio,
 		"trauma": BaseUnit._last_crit_trauma_ms + 150, "element": first.defense_element_type, "team": first.player_group,
-		"factor": DamageResolverScript._element_multiplier(ctx, first, source, battle, buffs, true, true),
+		"factor": (DamageTypeMatrix.get_multiplier(ctx.attack_element_type, first.defense_element_type)
+			if physical else DamageResolverScript._element_multiplier(ctx, first, source, battle, buffs, true, true)),
 		"damage": ctx.damage, "outgoing": maxf(0.0, source.damage_dealt_mult), "pen": source.magic_pen,
 		"chance": source.spell_crit_chance if ctx.can_spell_crit else 0.0,
 		"multiplier": source.spell_crit_multiplier, "elite": 1.0 + maxf(source.boss_dmg, 0.0),
-		"allow_critical": crit_ok}, DamageResolverScript.CombatRng.current)
+		"allow_critical": crit_ok}
+	if area or physical:
+		config.spatial = SystemUtil.skill_system.spatial_index._native_query
+	if physical:
+		config.primary = primary.get_instance_id()
+		config.physical_crit = ctx.damage_type == DamageCtx.DamageType.CRITICAL
+		if config.physical_crit and not crit_ok:
+			return 0
+		config.splash_center = center
+		config.radius = radius
+		config.blocked = BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_PHYS_DAMAGE | BaseUnit.CTRL_NO_TARGET
+		config.normal_channel = FloatingTextSystem.CHANNEL_BITS[&"phys_normal"]
+		config.critical_channel = FloatingTextSystem.CHANNEL_BITS[&"phys_crit"]
+		config.chance = 0.0
+		config.pen = source.armor_pen
+		config.armor_min = ctx.armor_min_damage_ratio
+		config.shell_multiplier = maxf(ctx.shell_multiplier, 0.001)
+		config.outgoing = maxf(0.0, ctx.damage_dealt_mult)
+	if pure_ratio >= 0.0:
+		config.pure_ratio = pure_ratio
+		config.spirit = source.runtime.get_spirit_skill_mult()
+	if area:
+		config.center = center
+		config.radius = radius
+		config.visited = visited
+	var amounts: PackedFloat64Array = store.spell_prefix(targets, start, config, DamageResolverScript.CombatRng.current)
 	if Pressure.profile_pulse:
 		Pressure.count("span_stop_%d" % store.spell_stop_reason())
-	var committed := amounts.size()
+	var counts: Vector2i = store.spell_counts()
+	var committed := counts.x
 	if committed == 0:
 		return 0
-	var crits := 0
-	for i in committed:
-		var actor := targets[start + i] as Enemy
-		actor._system_vitals_changed.emit(actor)
-		if bar != null:
-			bar._on_unit_take_damage(actor.get_instance_id(), actor, absf(amounts[i]))
-		if amounts[i] < 0.0:
-			crits += 1
+	if Pressure.proof != null:
+		for i in committed:
+			Pressure.proof.hit(source, targets[start + i], absf(amounts[i]), amounts[i] < 0.0)
 	battle._event_serial += committed
 	if Pressure.enabled:
-		Pressure.count_work(&"native_spell_span_hits", committed)
+		Pressure.count_work(&"native_splash_hits" if physical else &"native_spell_span_hits", committed)
+		if pure_ratio >= 0.0:
+			Pressure.count_work(&"native_pure_span_hits", committed)
+		if area:
+			Pressure.count_work(&"native_area_span_hits", committed)
 		Pressure.peak("native_spell_span", committed)
-		if Pressure.profile_scale_work and crits > 0 and battle.rules._by_event.has(&"on_damage_dealt"):
-			Pressure.count_work(&"cooldown_payloads_elided", crits)
 		if Pressure.sample_damage_sources:
 			var sample := DamageResolverScript.DamageResult.new()
 			for amount in amounts:
@@ -903,21 +1075,52 @@ func skill_damage(skill: Variant, source: BaseUnit, target: BaseUnit) -> bool:
 
 
 # 技能范围伤害（仅返回实际命中且存活的目标，支持不可变伤害快照覆盖）
-func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5, damage_override: float = -1.0, element_override: int = -1) -> Array:
+func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3, affect_range: float = 5, damage_override: float = -1.0, element_override: int = -1, handle_impacts := false) -> Array:
 	var affected: Array = []
 	if not is_instance_valid(skill) or not is_instance_valid(source):
 		return affected
 	var dmg_val: float = damage_override if damage_override >= 0.0 else skill.value
 	var pulse := SkillPulse.new(source, true) if _range_pulse else null
 	var visited: Dictionary = {}
-	var candidates := SystemUtil.skill_system.query_combat_units(&"enemy", target_position, affect_range + 3.0, true) if is_instance_valid(SystemUtil.skill_system) else get_tree().get_nodes_in_group("enemy")
+	var index: SpatialUnitIndex = SystemUtil.skill_system.spatial_index if is_instance_valid(SystemUtil.skill_system) else null
+	var candidates: Array
+	if index != null and index.has_mixed_world():
+		candidates = index.query_radius_members(&"enemy", target_position, affect_range + 3.0, true)
+	else:
+		candidates = SystemUtil.skill_system.query_combat_units(&"enemy", target_position, affect_range + 3.0, true) if is_instance_valid(SystemUtil.skill_system) else get_tree().get_nodes_in_group("enemy")
 	if Pressure.enabled:
 		Pressure.count("skill_area_queries")
 		Pressure.count_work(&"skill_area_candidates", candidates.size())
 		Pressure.peak("skill_area_candidates_per_query", candidates.size())
-	for candidate in candidates:
+	var cursor := 0
+	var next_attempt := 0
+	while cursor < candidates.size():
+		var candidate: Variant = candidates[cursor]
+		cursor += 1
 		if not is_instance_valid(source) or not is_instance_valid(skill):
 			break
+		# The internal meteor consumer accepts generation handles. Other
+		# callers keep the public Array[BaseUnit] survivor contract.
+		if (handle_impacts and candidate is int and pulse != null and skill.get_script() == Skill
+				and source.player_group == 0 and CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.ENEMY, skill.target_type)
+				and index.existing_proxy(candidate) == null):
+			var span: Array = []
+			var start := cursor - 1
+			for i in range(start, mini(start + 64, candidates.size())):
+				var h: Variant = candidates[i]
+				if not h is int or index.existing_proxy(h) != null or not index._proxy_pool.overlaps_spell(h, target_position, affect_range):
+					break
+				span.append(h)
+			if not span.is_empty():
+				if pulse._observed == null:
+					pulse._observed = load("res://System/combat/observed_skill_batch.gd").new()
+				var consumed: int = pulse._observed.impact(pulse, skill, source, span, dmg_val, element_override, affected)
+				if consumed > 0:
+					cursor = start + consumed
+					continue
+		if candidate is int:
+			candidate = index.spell_candidate(candidate, target_position, affect_range)
+			candidates[cursor - 1] = candidate
 		if not is_instance_valid(candidate):
 			continue
 		var unit = candidate if candidate is BaseUnit else candidate.owner
@@ -940,6 +1143,27 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		var edge_distance = Vector2(maxf(offset.x - half_size.x, 0.0), maxf(offset.z - half_size.z, 0.0))
 		if edge_distance.length_squared() <= affect_range * affect_range:
 			if pulse != null:
+				if unit.runtime.vitals_borrowed:
+					var consumed := pulse.submit_world(skill, source, candidates, cursor - 1, dmg_val, element_override,
+						affect_range, target_position, visited, affected)
+					if consumed > 0:
+						cursor += consumed - 1
+						continue
+					if pulse.hit(skill, source, unit, dmg_val, element_override):
+						affected.append(unit)
+					continue
+				if (_area_span and _spell_prefix and cursor >= next_attempt and candidates.size() - cursor >= 2
+						and unit == candidate and unit is Enemy and unit.runtime.vitals != null and skill.get_script() == Skill):
+					var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+					var span := _commit_spell_prefix(pulse, skill, source, candidates, cursor - 1,
+						true, target_position, affect_range, visited, dmg_val, element_override)
+					Pressure.end("damage_resolution", started)
+					next_attempt = cursor + span + (1 if span > 0 else 6)
+					if span > 0:
+						for i in range(cursor - 1, cursor - 1 + span):
+							affected.append(candidates[i])
+						cursor += span - 1
+						continue
 				if pulse.hit(skill, source, unit, dmg_val, element_override):
 					affected.append(unit)
 				continue
@@ -966,6 +1190,7 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 
 
 func reset_session() -> void:
+	_idle_splash = null
 	for entry in _active_hit_flashes.values():
 		var unit: BaseUnit = (entry["ref"] as WeakRef).get_ref() as BaseUnit
 		if is_instance_valid(unit):

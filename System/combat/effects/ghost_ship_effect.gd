@@ -105,7 +105,15 @@ class _GhostShipRuntime extends EffectRuntime:
 		var src_atk: float = float(_source.get(&"attack_value")) if _source.get(&"attack_value") != null else 0.0
 		var total_dmg := _def.flat_damage + src_atk * _def.attack_multiplier
 
-		for node in SkillSystem.query_enemies_or_all(_impact_pos, _def.impact_radius, true):
+		var index := SkillSystem.mixed_enemy_index(_def.impact_radius)
+		for member in SkillSystem.sweep_members(index, _impact_pos, _def.impact_radius):
+			if member is int:
+				if not index._world.is_node_free(member):
+					continue
+				var pos_h := index.handle_position(member)
+				if Vector2(pos_h.x - _impact_pos.x, pos_h.z - _impact_pos.z).length_squared() > r_sq:
+					continue
+			var node: Variant = index.resolve_member(member, &"ship_impact") if member is int else member
 			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
 				continue
 			if not bool(node.call(&"is_alive")):

@@ -93,9 +93,3 @@ fixed_fps = 60
 visibility_aabb = AABB(-3, -3, -3, 6, 6, 6)
 process_material = SubResource("ParticleProcessMaterial_ozone")
 draw_pass_1 = SubResource("QuadMesh_ozone")
-
-[node name="ShockLight" type="OmniLight3D" parent="."]
-light_color = Color(0.45, 0.82, 1, 1)
-light_energy = 7.5
-omni_range = 6.5
-omni_attenuation = 1.5

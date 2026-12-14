@@ -9,6 +9,7 @@ class Slot:
 	var index: int
 	var pose: Transform3D
 	var data: Color
+	var until := INF
 
 	func update(value: Color) -> void:
 		data = value
@@ -21,6 +22,30 @@ class Slot:
 
 
 var slots: Array[Slot] = []
+var timed := false
+var _next_release := INF
+var _clock := 0.0
+
+
+func advance(clock: float) -> void:
+	_clock = clock
+	if not timed or slots.is_empty():
+		return
+	if clock >= _next_release:
+		_next_release = INF
+		for i in range(slots.size() - 1, -1, -1):
+			var item := slots[i]
+			if item.until <= clock:
+				item.release()
+			else:
+				_next_release = minf(_next_release, item.until)
+	material_override.set_shader_parameter(&"scorch_clock", clock)
+
+
+func start_scorch(item: Slot, age: float) -> void:
+	item.until = _clock + 1.15 - age
+	_next_release = minf(_next_release, item.until)
+	item.update(Color(_clock - age, 0.0, 0.0))
 
 
 func configure(source: MeshInstance3D, channel: bool) -> void:
@@ -35,6 +60,9 @@ func configure(source: MeshInstance3D, channel: bool) -> void:
 	multimesh.visible_instance_count = 0
 	material_override = source.get_active_material(0).duplicate()
 	material_override.set_shader_parameter(&"strike_instances", true)
+	if timed:
+		material_override.set_shader_parameter(&"timed_scorch", true)
+		material_override.set_shader_parameter(&"scorch_clock", _clock)
 	if channel:
 		for key in [&"core_color", &"glow_color"]:
 			set_instance_shader_parameter(key, source.get_instance_shader_parameter(key))

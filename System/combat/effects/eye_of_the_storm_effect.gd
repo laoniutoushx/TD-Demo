@@ -175,28 +175,10 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 		if not is_instance_valid(_source) or not _source.is_alive():
 			return
 		var center: Vector3 = _source.global_position
-		var radius_sq := _def.radius * _def.radius
-		var candidates: Array[BaseUnit] = []
-		var nearest: BaseUnit = null
-		var nearest_d2 := INF
-		for node in SkillSystem.query_enemies_or_all(center, _def.radius, true):
-			if not is_instance_valid(node) or not (node is BaseUnit):
-				continue
-			var enemy := node as BaseUnit
-			if not enemy.is_alive() or enemy.player_group == _source.player_group:
-				continue
-			var pos: Vector3 = WorldPose.position_of(enemy)
-			var d2 := Vector2(pos.x - center.x, pos.z - center.z).length_squared()
-			if d2 <= radius_sq:
-				candidates.append(enemy)
-				if d2 < nearest_d2:
-					nearest_d2 = d2
-					nearest = enemy
-		if candidates.is_empty():
-			return
-
 		var combat_rng := preload("res://System/combat/combat_rng.gd")
-		var target: BaseUnit = nearest if (prefer_nearest and nearest != null) else candidates[combat_rng.range_int(0, candidates.size() - 1)]
+		var target := SkillSystem.pick_planar_enemy(center, _def.radius, _source.player_group, prefer_nearest, combat_rng.current)
+		if target == null:
+			return
 		var target_pos: Vector3 = WorldPose.position_of(target) + Vector3(0.0, maxf(0.45, target._height * 0.45), 0.0)
 		# Exit point biased slightly toward target inside the dark cloud belly for natural angle
 		var horiz_dir := Vector3(target_pos.x - center.x, 0.0, target_pos.z - center.z)
@@ -237,7 +219,7 @@ class _EyeOfTheStormRuntime extends EffectRuntime:
 			if vfx_sys.has_method(&"play_electro_shock"):
 				vfx_sys.call(&"play_electro_shock", target, 0.4)
 
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 		var dctx: Variant = dmg_ctx_cls.new(_source, target, _def.strike_damage, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 		if _ctx != null:
 			_ctx.apply_lineage_to_damage(dctx)

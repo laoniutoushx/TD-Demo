@@ -83,39 +83,47 @@ class _MagnusShockwaveRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
-	static var _dmg_ctx_cls: Script = null
-
 	func _check_line_hits(z_prev: float, z_cur: float) -> void:
 		if not is_instance_valid(_source):
 			return
 		var sys_util := _get_autoload(^"SystemUtil")
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		if _dmg_ctx_cls == null:
-			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
-		var dmg_ctx_cls := _dmg_ctx_cls
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 		var right := Vector3(-_dir.z, 0.0, _dir.x)
 		var half_w := _def.wave_width * 0.65
 		var seg_center := _origin + _dir * ((z_prev + z_cur) * 0.5)
 		var seg_radius := absf(z_cur - z_prev) * 0.5 + half_w + 2.0
 
-		for node in SkillSystem.query_enemies_or_all(seg_center, seg_radius, true):
-			if not is_instance_valid(node) or not (node is BaseUnit):
+		var index := SkillSystem.mixed_enemy_index(seg_radius)
+		var batch: Variant
+		for member in SkillSystem.sweep_members(index, seg_center, seg_radius):
+			if not member is int and (not is_instance_valid(member) or not member is BaseUnit or not member.is_alive()):
 				continue
-			var enemy := node as BaseUnit
-			if not enemy.is_alive() or enemy.player_group == _source.player_group:
-				continue
-			var uid := enemy.get_instance_id()
+			var uid: int = -member if member is int else preload("res://System/combat/unit_reference.gd").hit_key(member)
 			if _hit_ids.has(uid):
 				continue
-			var rel: Vector3 = WorldPose.position_of(enemy) - _origin
+			var pos: Vector3 = index.handle_position(member) if member is int else WorldPose.position_of(member)
+			var rel := pos - _origin
 			var proj_z := rel.x * _dir.x + rel.z * _dir.z
 			var proj_x := absf(rel.x * right.x + rel.z * right.z)
 			if proj_z >= (z_prev - 1.5) and proj_z <= (z_cur + 1.2) and proj_x <= half_w:
-				_hit_ids[uid] = true
-				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, _def.damage_amount, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
+				var dctx: Variant = dmg_ctx_cls.new(_source, null, _def.damage_amount, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
+				if member is int and _source.player_group == 0:
+					if batch == null:
+						batch = load("res://System/combat/observed_skill_batch.gd").new()
+					_hit_ids[uid] = true
+					if batch.wave_hit(index, member, dctx, buff_svc, _def.impact_buff):
+						RTS_CTRL.add_trauma(0.10, pos)
+						continue
+					_hit_ids.erase(uid)
+				var enemy: BaseUnit = index.resolve_member(member, &"magnus_shockwave") if member is int else member
+				if enemy == null or (member is int and not enemy.is_alive()) or enemy.player_group == _source.player_group:
+					continue
+				_hit_ids[uid] = true
+				dctx.target = enemy
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and _def.impact_buff != null and buff_svc != null and enemy.is_alive():
 					buff_svc.acquire(_def.impact_buff, _source, enemy)

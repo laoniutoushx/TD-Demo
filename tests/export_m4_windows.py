@@ -7,9 +7,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 from check_m4_content import check
-from m4_pack import verify_pack
+from m4_pack import complete_uid_cache, verify_pack
 from run_pressure import GODOT, ROOT
 
 
@@ -19,6 +20,24 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def restore_terrain_cache(path, expected):
+    """Recovery export skips the terrain importer. Retain unrelated editor edits."""
+    observed = path.read_bytes()
+    repaired, added = complete_uid_cache(observed, expected)
+    if not added:
+        return []
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(repaired)
+    try:
+        if path.read_bytes() != observed:
+            raise RuntimeError("editor updated the UID cache during recovery")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return added
 
 
 def main():
@@ -44,10 +63,16 @@ def main():
     build.mkdir()
     exe = build / "TD-Demo.exe"
     console = build / "TD-Demo.console.exe"
-    with (out / "export.log").open("wb") as stream:
-        subprocess.run([args.godot, "--headless", *(["--recovery-mode"] if args.recovery_mode else []), *(["--verbose"] if args.verbose else []), "--lsp-port", "16475", "--dap-port", "16476", "--path", ROOT, "--log-file", out / "engine.log",
+    expected = json.loads((audit / "inventory.json").read_text("utf8"))["terrain_uids"]
+    restored = []
+    try:
+        with (out / "export.log").open("wb") as stream:
+            subprocess.run([args.godot, "--headless", *(["--recovery-mode"] if args.recovery_mode else []), *(["--verbose"] if args.verbose else []), "--lsp-port", "16475", "--dap-port", "16476", "--path", ROOT, "--log-file", out / "engine.log",
                         "--export-release", "Windows Desktop", exe], cwd=ROOT,
                        stdout=stream, stderr=subprocess.STDOUT, timeout=1800, check=True)
+    finally:
+        if args.recovery_mode:
+            restored = restore_terrain_cache(ROOT / ".godot/uid_cache.bin", expected)
     if not console.exists():
         shutil.copyfile(templates / "windows_release_x86_64_console.exe", console)
     native = build / "native-flight"
@@ -69,7 +94,7 @@ def main():
             errors.extend(line.strip() for line in stream if line.startswith(("ERROR:", "SHADER ERROR:", "SCRIPT ERROR:")))
     if coverage["missing"]:
         errors.append("missing Windows pack dependencies")
-    manifest = dict(engine=version, recovery_mode=args.recovery_mode, coverage=coverage, inventory_sha256=sha256(inventory), sha256=files, export_errors=list(dict.fromkeys(errors)), clean_export=not errors)
+    manifest = dict(restored_editor_uids=restored, engine=version, recovery_mode=args.recovery_mode, coverage=coverage, inventory_sha256=sha256(inventory), sha256=files, export_errors=list(dict.fromkeys(errors)), clean_export=not errors)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     print(console)
     if errors:

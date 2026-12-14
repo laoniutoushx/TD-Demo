@@ -1,3 +1,3 @@
 {
-  "enabled_classes": ["FileAccess", "OS", "RefCounted", "SceneTree", "Node3D", "RandomNumberGenerator", "Time"]
+  "enabled_classes": ["FileAccess", "OS", "RefCounted", "SceneTree", "Node3D", "Camera3D", "Viewport", "Font", "TextServer", "TextServerManager", "RandomNumberGenerator", "Time", "GPUParticles3D"]
 }

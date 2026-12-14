@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const DamageTypeMatrixScript = preload("res://System/damage_system/damage_type_matrix.gd")
 const CombatRng = preload("res://System/combat/combat_rng.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
@@ -12,10 +14,10 @@ static var damage_trace: Callable
 static var _pure_pulse := "--pure-pulse" in OS.get_cmdline_user_args()
 static var _shield_pulse := "--shield-pulse" in OS.get_cmdline_user_args()
 static var _native_spell := "--native-spell" in OS.get_cmdline_user_args()
-static var _pulse_affixes := "--pulse-affixes" in OS.get_cmdline_user_args()
+static var _pulse_affixes := CombatRuntime.has(&"pulse-affixes")
 static var _pulse_defense := "--pulse-defense" in OS.get_cmdline_user_args()
-static var _batch_simple_hits := "--batch-simple-hits" in OS.get_cmdline_user_args()
-static var _reuse_hit_traits := "--reuse-hit-traits" in OS.get_cmdline_user_args()
+static var _batch_simple_hits := CombatRuntime.has(&"batch-simple-hits")
+static var _reuse_hit_traits := CombatRuntime.has(&"reuse-hit-traits")
 static var _skip_guaranteed_skill_evasion := "--skip-guaranteed-skill-evasion" in OS.get_cmdline_user_args()
 
 static func _next_randf() -> float:
@@ -517,14 +519,23 @@ static func _absorb_shields(result: DamageResult, target: BaseUnit, remaining: f
 	return remaining
 
 
-static var _compact_tags := "--compact-damage-tags" in OS.get_cmdline_user_args()
+static var _compact_tags := CombatRuntime.has(&"compact-damage-tags")
 
 
 static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, battle: Object,
 		buff_service: BuffService, impact_position: Vector3, remaining: float, target_modifiers: bool,
-		hit_traits: int, hit_traits_revision: int) -> DamageResult:
+		hit_traits: int, hit_traits_revision: int, world_resolved := false) -> DamageResult:
 	var pulse_time := Time.get_ticks_usec() if Pressure.profile_pulse else -1
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
+	if not world_resolved and target.runtime.vitals_borrowed and (result.health_damage > 0 or result.shell_damage > 0
+			or result.shield_damage > 0 or result.mana_shield_damage > 0):
+		# The script resolver already owns this hit. Mark its serial without
+		# submitting the same damage command to the native resolver again.
+		target.runtime.vitals.record_script_hit(target.runtime.vitals_handle)
+		if Pressure.enabled and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
+			Pressure.count("handle_script_skill_hits")
+	if Pressure.proof != null:
+		Pressure.proof.hit(ctx.source, target, result.shell_damage + result.shield_damage + result.health_damage + result.mana_shield_damage, result.critical)
 	if battle != null and battle.damage_monitor.is_valid() and target.player_group != 0 and not target.has_meta(&"resource_enemy") and is_instance_valid(ctx.source) and ctx.source.player_group == 0:
 		battle.damage_monitor.call(result.health_damage, result.shell_damage, target.clazz != null and target.clazz.get(&"is_boss") == true, int(target.get_meta(&"origin_wave", 0)))
 	# Allocate event metadata only for a live observer or a pre-death snapshot.

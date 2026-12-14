@@ -75,11 +75,18 @@ static func play_attack_synced(
 	return speed_scale
 
 
+## A renderer-owned cue shares the same serial stream. It is released
+## by the batch owner's generational handle, never via stop().
+func allocate_cue_id() -> int:
+	var id := _next_id
+	_next_id += 1
+	return id
+
+
 func emit(cue: PresentationDefinition, ctx: ExecutionContext, runner: AbilityRunner = null) -> Dictionary:
 	if cue == null:
 		return {}
-	var hid := _next_id
-	_next_id += 1
+	var hid := allocate_cue_id()
 	var gen := hid
 	var vfx_node: Node3D = null
 

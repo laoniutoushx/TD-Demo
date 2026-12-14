@@ -124,9 +124,10 @@ func run() -> void:
 	check(level_vfx.get_node_or_null("AscensionPillar") is MeshInstance3D, "LevelUp VFX has AscensionPillar")
 	check(level_vfx.get_node_or_null("HelixRibbons") is GPUParticles3D, "LevelUp VFX has HelixRibbons")
 	check(level_vfx.get_node_or_null("RisingSparks") is GPUParticles3D, "LevelUp VFX has RisingSparks")
-	check(level_vfx.get_node_or_null("FlashLight") is OmniLight3D, "LevelUp VFX has dynamic FlashLight")
+	check(level_vfx.get_node_or_null("FlashLight") == null, "LevelUp borrows a shared light")
 	level_vfx.seek_preview(0.25)
-	check(level_vfx.get_node("FlashLight").light_energy > 0.5, "LevelUp FlashLight pulses dynamically")
+	var lamp: OmniLight3D = vfx_sys._effect_lights.get(level_vfx)
+	check(is_instance_valid(lamp) and lamp.light_energy > 0.5, "LevelUp FlashLight pulses dynamically")
 	level_vfx.reset_effect()
 	check(is_equal_approx(level_vfx.age, 0.0), "LevelUp reset_effect resets timeline for pooling")
 

@@ -27,6 +27,13 @@ var is_burning: bool = false
 var _enemy_flags: int = 0
 var _cached_bctx_ref: WeakRef = null
 var _crowd_director_ref: WeakRef = null
+# Dense live-prefix offsets. Managers check identity before accepting an offset.
+var _pending_stun_owner := 0
+var _sim_row := -1
+var _visual_row := -1
+var _regular_visual := false
+var _shadow_row := -1
+var _contact_radius := 0.85
 var _sim_manager_ref: WeakRef = null
 var _sim_managed: bool = false
 var _sim_active: bool = true:
@@ -109,7 +116,7 @@ func _ready() -> void:
 	_health_bar_create()
 	var attacked_scope := get_node_or_null("AttackedScope") as Area3D
 	if attacked_scope == null:
-		attacked_scope = CommonUtil.get_first_node_by_node_name(self, "AttackedScope") as Area3D
+		attacked_scope = _find_unit_node(&"AttackedScope") as Area3D
 	if is_instance_valid(attacked_scope):
 		attacked_scope.monitoring = false
 		attacked_scope.monitorable = false
@@ -582,6 +589,8 @@ func set_hit_flash(active: bool, flash_mat: Material) -> void:
 
 
 func do_logical_death(reason := "killed") -> void:
+	if not _is_logic_alive:
+		return
 	const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
 	var started := Metrics.begin() if Metrics.profile_scale_work and Metrics.death_depth == 0 else -1
 	var sample := Metrics.sample_damage_sources
@@ -591,10 +600,17 @@ func do_logical_death(reason := "killed") -> void:
 		Metrics.death_children.append(0)
 		Metrics.peak("death_depth", Metrics.death_depth)
 	if restore_crowd_visual.is_valid():
-		restore_crowd_visual.call(self)
+		var batch := restore_crowd_visual.get_object()
+		if (reason != "killed" or not is_alive() or not is_instance_valid(batch)
+				or not batch.has_method(&"_begin_death") or not batch._begin_death(self)):
+			restore_crowd_visual.call(self)
 	if sample:
 		Metrics.death_mark(&"restore", entered)
 	super.do_logical_death(reason)
+	if _pool_death and is_instance_valid(SystemUtil.buff_system):
+		var service: BuffService = SystemUtil.buff_system.buff_service
+		if service != null:
+			service.control_service.retire_idle_target(get_instance_id())
 	if sample:
 		Metrics.death_mark(&"actor_total", entered)
 		Metrics.death_children.pop_back()

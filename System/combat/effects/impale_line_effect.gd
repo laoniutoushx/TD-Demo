@@ -103,19 +103,12 @@ class _ImpaleLineRuntime extends EffectRuntime:
 				spike.global_position = _origin + _dir * _last_spike_z
 				_vfx_nodes.append(spike)
 
-	static var _dmg_ctx_cls: Script = null
-	static var _dmg_res_cls: Script = null
-
 	func _sweep_corridor(z_prev: float, z_cur: float) -> void:
 		if not is_instance_valid(_source):
 			return
 		var buff_svc := _get_buff_service()
-		if _dmg_ctx_cls == null:
-			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
-		if _dmg_res_cls == null:
-			_dmg_res_cls = load("res://System/damage_system/damage_resolver.gd")
-		var dmg_ctx_cls := _dmg_ctx_cls
-		var dmg_res_cls := _dmg_res_cls
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
+		var dmg_res_cls := preload("res://System/damage_system/damage_resolver.gd")
 		var right := Vector3(-_dir.z, 0.0, _dir.x)
 		var half_w := _def.line_width * 0.5
 		var src_group: int = int(_source.get(&"player_group")) if _source.get(&"player_group") != null else 0
@@ -124,22 +117,26 @@ class _ImpaleLineRuntime extends EffectRuntime:
 		var seg_center := _origin + _dir * ((z_prev + z_cur) * 0.5)
 		var seg_radius := absf(z_cur - z_prev) * 0.5 + half_w + 2.0
 
-		for node in SkillSystem.query_enemies_or_all(seg_center, seg_radius, true):
-			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
+		var index := SkillSystem.mixed_enemy_index(seg_radius)
+		for member in SkillSystem.sweep_members(index, seg_center, seg_radius):
+			if not member is int and (not is_instance_valid(member) or not member is Node3D \
+					or not member.has_method(&"is_alive") or not member.is_alive()):
 				continue
-			if not bool(node.call(&"is_alive")):
-				continue
-			if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
-				continue
-			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
-				continue
-			var uid: int = node.get_instance_id()
+			var uid: int = -member if member is int else preload("res://System/combat/unit_reference.gd").hit_key(member)
 			if _hit_ids.has(uid):
 				continue
-			var rel: Vector3 = WorldPose.position_of(node) - _origin
+			var pos: Vector3 = index.handle_position(member) if member is int else WorldPose.position_of(member)
+			var rel := pos - _origin
 			var proj_z := rel.x * _dir.x + rel.z * _dir.z
 			var proj_x := absf(rel.x * right.x + rel.z * right.z)
 			if proj_z >= (z_prev - 1.2) and proj_z <= (z_cur + 1.0) and proj_x <= half_w:
+				var node: Object = index.resolve_member(member, &"impale_line") if member is int else member
+				if node == null or (member is int and not bool(node.call(&"is_alive"))):
+					continue
+				if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
+					continue
+				if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
+					continue
 				_hit_ids[uid] = true
 				var dctx: Variant = dmg_ctx_cls.new(_source, node, total_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				dctx.damage_category = int(_def.damage_category)
@@ -157,7 +154,7 @@ class _ImpaleLineRuntime extends EffectRuntime:
 					if _def.stun_buff != null and buff_svc != null:
 						buff_svc.acquire(_def.stun_buff, _source, node)
 					if _def.knockup_height > 0.0 and node.get(&"v_offset") != null:
-						_knockups.append({"unit": weakref(node), "elapsed": 0.0})
+						_knockups.append({"unit": preload("res://System/combat/unit_reference.gd").retain(node), "elapsed": 0.0})
 					RTS_CTRL.add_trauma(0.10, WorldPose.position_of(node))
 
 	func _update_knockups(delta: float) -> void:

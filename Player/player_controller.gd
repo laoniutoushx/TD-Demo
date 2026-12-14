@@ -7,7 +7,14 @@ var _current_hovered_target: Node = null:
 	set(value):
 		if _current_hovered_target == value:
 			return
+		if is_instance_valid(_current_hovered_target):
+			var callback := _hover_proxy_exiting.bind(_current_hovered_target.get_instance_id())
+			if _current_hovered_target.tree_exiting.is_connected(callback):
+				_current_hovered_target.tree_exiting.disconnect(callback)
 		_current_hovered_target = value
+		if is_instance_valid(value) and is_instance_valid(value.get_parent()) and value.get_parent().is_in_group(RTSPicker.ProxyPool.GROUP):
+			value.tree_exiting.connect(_hover_proxy_exiting.bind(value.get_instance_id()))
+		_sync_proxy_focus()
 		hovered_target_changed.emit(_current_hovered_target)
 
 @onready var item_hud: PackedScene = load("res://Components/item_indicator/item_hud.tscn")
@@ -156,6 +163,23 @@ var _selection_ids: Dictionary = {}
 var _selection_refresh_pending := false
 
 
+func _sync_proxy_focus() -> void:
+	if not is_inside_tree() or not get_tree().has_group(RTSPicker.ProxyPool.GROUP):
+		return
+	for pool in get_tree().get_nodes_in_group(RTSPicker.ProxyPool.GROUP):
+		if pool.get_viewport() == get_viewport():
+			pool.set_focus(_current_hovered_target, _selection_ids)
+
+
+func _hover_proxy_exiting(id: int) -> void:
+	# A selected unit may already have been removed by the preceding listener.
+	if not is_instance_valid(_current_hovered_target) or _current_hovered_target.get_instance_id() != id:
+		return
+	cur_unit_map.erase(id)
+	_last_hover_mouse_pos = Vector2.INF
+	_current_hovered_target = null
+
+
 static func is_live_selection_unit(unit: Variant) -> bool:
 	return is_instance_valid(unit) and unit is BaseUnit and unit.is_inside_tree() and not unit.is_queued_for_deletion() and unit.is_alive()
 
@@ -194,6 +218,8 @@ func _forget_selected_unit(id: int) -> void:
 		_current_hovered_target = null
 		cur_unit_map.erase(id)
 		_last_hover_mouse_pos = Vector2.INF
+	else:
+		_sync_proxy_focus()
 	if not _selection_refresh_pending:
 		_selection_refresh_pending = true
 		_publish_selection_invalidation.call_deferred()
@@ -213,6 +239,8 @@ func _exit_tree() -> void:
 	for id in _selection_ids:
 		_disconnect_selected_unit(id)
 	_selection_ids.clear()
+	_current_hovered_target = null
+	_sync_proxy_focus()
 	_selection_refresh_pending = false
 
 
@@ -335,6 +363,7 @@ func refresh_selection_units(unit_map: Dictionary, mouse_pos: Vector3, on_select
 		next_ids[id] = true
 		unit.show_selected_circle()
 	_selection_ids = next_ids
+	_sync_proxy_focus()
 	if on_selected_player_status == PLAYER_STATUS.DEFAULT:
 		_selection_refresh_pending = false
 	SignalBus.player_selected_units.emit(selection, mouse_pos, on_selected_player_status)
@@ -417,24 +446,11 @@ func _unhandled_input(event):
 
 var _last_hover_mouse_pos: Vector2 = Vector2(-9999.0, -9999.0)
 
-func _resolve_hover_target(hits: Array) -> Node:
-	if hits.is_empty():
-		return null
-	var selected_units := PlayerSelect.units()
-	var has_selected_turret := false
-	for u in selected_units:
+func _resolve_hover_target(camera: Camera3D, screen_pos: Vector2) -> Node:
+	for u in PlayerSelect.units():
 		if is_instance_valid(u) and u is Turret:
-			has_selected_turret = true
-			break
-	if has_selected_turret:
-		var top: Variant = hits[0]
-		if top is BaseUnit and (top as BaseUnit).player_group == player_group_idx:
-			for candidate in hits:
-				if candidate is TreasureChest:
-					return candidate
-				if candidate is BaseUnit and (candidate as BaseUnit).player_group != player_group_idx:
-					return candidate
-	return hits[0]
+			return RTSPicker.pick_turret_hover(camera, screen_pos, player_group_idx)
+	return RTSPicker.pick_unit(camera, screen_pos)
 
 func update_hover_state(screen_pos: Vector2) -> void:
 	if PlayerSelect.is_selecting() or not BattleInput.pointer_available(get_viewport(), screen_pos):
@@ -453,8 +469,7 @@ func update_hover_state(screen_pos: Vector2) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null: return
 	
-	var hits := RTSPicker.pick_all_units(camera, screen_pos)
-	var picked := _resolve_hover_target(hits)
+	var picked := _resolve_hover_target(camera, screen_pos)
 	if picked == _current_hovered_target:
 		return
 		
@@ -475,6 +490,17 @@ func update_hover_state(screen_pos: Vector2) -> void:
 
 
 # listening unit death
+func award_handle_kill(source: Object, wood_amount: int, money_amount: int, score: int) -> void:
+	# No resident or borrowed actor exists. Preserve the public resource
+	# notifications and ordering used by _on_unit_logic_death.
+	if wood_amount > 0:
+		set_wood(source, wood + wood_amount)
+	if money_amount > 0:
+		set_money(source, money + money_amount)
+	player_score += score
+	death_unit_num += 1
+
+
 func _on_unit_logic_death(id: int, unit: BaseUnit):
 	if unit.has_method('hide_selected_circle'):
 		unit.hide_selected_circle()

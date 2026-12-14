@@ -1,6 +1,8 @@
 # BaseUnit.gd
 class_name BaseUnit extends Node
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const BloodDecalSystem = preload("res://Scripts/manager/BloodDecalSystem.gd")
 const UnitAnimationControllerScript = preload("res://System/animation/unit_animation_controller.gd")
 const UuidUtil = preload("res://Scripts/utils/uuid.gd")
@@ -27,6 +29,16 @@ var _hit_flash_prev_overlays: Array[Material] = []
 # ref resource
 var clazz: BaseUnitResource
 var _combat_weak: WeakRef
+
+
+func _cached_combat_reference() -> WeakRef:
+	if not _pool_death:
+		return weakref(self)
+	if _combat_weak == null or _combat_weak.get_ref() != self:
+		_combat_weak = weakref(self)
+	return _combat_weak
+
+
 # signal
 signal logical_death(unit: BaseUnit)
 signal health_changed(unit: BaseUnit, left_health: float)	# 生命值变化单位，剩余生命值
@@ -36,7 +48,7 @@ signal level_up(unit: BaseUnit, unit_level: int)	# 单位升级
 signal level_changed(unit: BaseUnit, new_level: int)
 signal hud_state_changed(unit: BaseUnit)
 signal _system_vitals_changed(unit: BaseUnit)
-static var _split_vitals := "--split-vitals" in OS.get_cmdline_user_args()
+static var _split_vitals := CombatRuntime.has(&"split-vitals")
 
 
 # A built-in observer can move to the private signal only when it would
@@ -45,6 +57,24 @@ func system_vitals_signal() -> Signal:
 	if _split_vitals and not hud_state_changed.has_connections():
 		return _system_vitals_changed
 	return hud_state_changed
+
+
+func watch_vitals(event: Signal, listener: Callable, enabled := true, flags := 0) -> void:
+	if enabled:
+		event.connect(listener, flags)
+	elif event.is_connected(listener):
+		event.disconnect(listener)
+	runtime.publish_observer(&"OBS_SIGNAL", health_changed.has_connections() or hud_state_changed.has_connections())
+
+
+func set_status_meta(flag: StringName, value: Variant) -> void:
+	set_meta(flag, value)
+	if flag in [&"magic_immune", &"physical_immune", &"invulnerable"]:
+		runtime.publish_observer(&"OBS_META_IMMUNE", has_meta(&"magic_immune") or has_meta(&"physical_immune") or has_meta(&"invulnerable"))
+
+
+func track_damage_owner(active: bool) -> void:
+	runtime.publish_observer(&"OBS_RULE_OWNER", active)
 
 
 func notify_hud_state_changed() -> void:
@@ -71,13 +101,30 @@ func notify_hud_state_changed() -> void:
 # define unit element phase
 @export_flags("WOOD", "FIRE", "EARCH", "METAL", "WATER") var element_phase: int = 0
 var attack_element_type: int = 0
-var defense_element_type: int = 0
+# Mirrors CombatTable's attribute IDs plus its non-attribute actor fields.
+enum DefenseField { ELEMENT = -3, LAYERED = -2, MANA = -1, TAKEN = 8, RESIST = 25,
+	CRIT_RESIST = 27, CRIT_REDUCTION = 28, PERCENT_RESIST = 29, HIT_CAP = 30 }
+var defense_element_type: int = 0:
+	set(value):
+		defense_element_type = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.ELEMENT, value)
+		_magic_dirty = true
 # define how unit move on mesh ground
 @export_flags("WALK", "FLYING", "SWIM") var unit_move_type: int = 0
 # define unit category
 @export_flags("HUMAN", "BUILDING", "DECORATE_DESTORIED", "DECORATE_FOREVER") var unit_cate = 0
 # armor
-@export var armor_amount: float
+@export var armor_amount: float:
+	get:
+		if runtime != null and runtime.vitals != null:
+			return runtime.vitals.armor_at(runtime.vitals_handle)
+		return armor_amount
+	set(value):
+		armor_amount = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_armor(runtime.vitals_handle, value)
+		_magic_dirty = true
 enum ARMOR_TYPE_ENUM  {
 	INVINCIBLE,
 	NORMAL,
@@ -106,6 +153,8 @@ func _sync_magic_row() -> bool:
 @export var magic_resistance: float:
 	set(value):
 		magic_resistance = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.RESIST, value)
 		_magic_dirty = true
 		damage_condition_mask = damage_condition_mask | RESISTANCE if value != 0.0 else damage_condition_mask & ~RESISTANCE
 
@@ -130,6 +179,7 @@ var max_health : float :
 	set(value):
 		var prev := max_health
 		max_health = maxf(0.0, value)
+		sync_recovery_row()
 		_magic_dirty = true
 		var prev_hp := health
 		if health > max_health:
@@ -144,6 +194,8 @@ var mana : float :
 		var prev := mana
 		var clamped := clampf(value, 0.0, max_mana)
 		mana = clamped
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.MANA, clamped)
 		mana_changed.emit(self, mana)
 		if not is_equal_approx(prev, mana):
 			notify_hud_state_changed()
@@ -299,6 +351,8 @@ var damage_dealt_mult : float = 1.0
 var damage_taken_mult : float = 1.0:
 	set(value):
 		damage_taken_mult = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.TAKEN, value)
 		_magic_dirty = true
 var shell_damage_mult : float = 1.0
 var crit_chance : float = 0.0
@@ -331,20 +385,36 @@ var cast_range_scale: float = 1.0
 		projectile_speed = value / 10	# 取值缩小 100 倍
 
 
+func sync_defense_row() -> void:
+	if runtime.vitals != null:
+		runtime.vitals.sync_defense(runtime.vitals_handle, use_layered_defense, defense_element_type,
+			damage_taken_mult, magic_resistance, crit_chance_resist, crit_damage_reduction,
+			percent_hp_damage_resist, max_hit_hp_ratio, mana)
+
+
+func sync_recovery_row() -> void:
+	if runtime != null and runtime.vitals != null:
+		runtime.vitals.sync_recovery(runtime.vitals_handle, get_instance_id(), max_health,
+			health_recove_rate_factor, health_regen_pct, mana_recove_rate_factor)
+
+
 var effects_changed: Callable
 @export var health_recove_rate_factor: float = 0.0:
 	set(value):
 		health_recove_rate_factor = value
+		sync_recovery_row()
 		if effects_changed.is_valid():
 			effects_changed.call(self)
 @export var health_regen_pct: float = 0.0:
 	set(value):
 		health_regen_pct = value
+		sync_recovery_row()
 		if effects_changed.is_valid():
 			effects_changed.call(self)
 @export var mana_recove_rate_factor: float = 0.0:
 	set(value):
 		mana_recove_rate_factor = value
+		sync_recovery_row()
 		if effects_changed.is_valid():
 			effects_changed.call(self)
 
@@ -500,6 +570,8 @@ var _selection_local_aabb: AABB = AABB()	# 当前对象本地空间 3D 选框包
 var use_layered_defense := false:
 	set(value):
 		use_layered_defense = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.LAYERED, float(value))
 		_magic_dirty = true
 var boss_dmg: float = 0.0
 var base_boss_dmg: float = 0.0
@@ -509,15 +581,31 @@ var magic_pen: float = 0.0
 var base_magic_pen: float = 0.0
 var base_armor_amount: float = 0.0
 var base_magic_resistance: float = 0.0
-var crit_chance_resist: float = 0.0
+var crit_chance_resist: float = 0.0:
+	set(value):
+		crit_chance_resist = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.CRIT_RESIST, value)
+		_magic_dirty = true
 var base_crit_chance_resist: float = 0.0
-var crit_damage_reduction: float = 0.0
+var crit_damage_reduction: float = 0.0:
+	set(value):
+		crit_damage_reduction = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.CRIT_REDUCTION, value)
+		_magic_dirty = true
 var base_crit_damage_reduction: float = 0.0
-var percent_hp_damage_resist: float = 0.0
+var percent_hp_damage_resist: float = 0.0:
+	set(value):
+		percent_hp_damage_resist = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.PERCENT_RESIST, value)
 var base_percent_hp_damage_resist: float = 0.0
 var max_hit_hp_ratio: float = 0.0:
 	set(value):
 		max_hit_hp_ratio = value
+		if runtime != null and runtime.vitals != null:
+			runtime.vitals.set_defense_stat(runtime.vitals_handle, DefenseField.HIT_CAP, value)
 		_magic_dirty = true
 		damage_condition_mask = damage_condition_mask | HIT_CAP if value > 0.0 else damage_condition_mask & ~HIT_CAP
 var base_max_hit_hp_ratio: float = 0.0
@@ -565,10 +653,12 @@ var take_damage_callback_list: Array = []
 # Register Callable Function to be called when other Component 
 func _on_unit_take_damage_regist(callable: Callable) -> void:
 	take_damage_callback_list.append(callable)
+	runtime.publish_observer(&"OBS_DAMAGE_CB", true)
 
 
 func _on_unit_take_damage_unregist(callable: Callable) -> void:
 	take_damage_callback_list.erase(callable)
+	runtime.publish_observer(&"OBS_DAMAGE_CB", not take_damage_callback_list.is_empty())
 
 ##################################################################
 # 单位触发伤害逻辑
@@ -607,12 +697,12 @@ func _ready() -> void:
 		_create_mesh_outline()
 		
 	# hide select circle
-	var select_circle = CommonUtil.get_first_node_by_node_name(self, Constants.FadedCircle3D_CLZ)
+	var select_circle = _find_unit_node(Constants.FadedCircle3D_CLZ)
 	if select_circle:
 		select_circle.hide()
 	
 	# attack area fixed
-	var attacking_scope = CommonUtil.get_first_node_by_node_name(self, "AttackingScope")
+	var attacking_scope = _find_unit_node("AttackingScope")
 	if attacking_scope:
 		# print("has attack scop")
 		var cylinder_collision: CollisionShape3D = attacking_scope.get_child(0)
@@ -625,7 +715,7 @@ func _ready() -> void:
 	
 	# level_up：自动装配场景中预设的 LevelComp 节点（即便未在检查器手动绑定）
 	if not is_instance_valid(level_component):
-		var resolved_lvl := CommonUtil.get_first_node_by_node_name(self, "LevelComp") as LevelComp
+		var resolved_lvl := _find_unit_node("LevelComp") as LevelComp
 		if is_instance_valid(resolved_lvl):
 			level_component = resolved_lvl
 
@@ -645,8 +735,8 @@ func _ready() -> void:
 	unit_action_damage_unregist.connect(_on_unit_action_damage_unregist)
 
 	# animation init
-	_ap = get_node_or_null(animation_player_path) as AnimationPlayer if not animation_player_path.is_empty() else CommonUtil.get_first_node_by_node_type(self, Constants.AnimationPlayer_CLZ)
-	_at = get_node_or_null(animation_tree_path) as AnimationTree if not animation_tree_path.is_empty() else CommonUtil.get_first_node_by_node_type(self, Constants.AnimationTree_CLZ)
+	_ap = get_node_or_null(animation_player_path) as AnimationPlayer if not animation_player_path.is_empty() else _find_unit_node(Constants.AnimationPlayer_CLZ, true)
+	_at = get_node_or_null(animation_tree_path) as AnimationTree if not animation_tree_path.is_empty() else _find_unit_node(Constants.AnimationTree_CLZ, true)
 	get_animation_controller().bind_unit(self, _ap, _at)
 
 	# 魔法值设置
@@ -979,6 +1069,38 @@ func is_targetable_by_skill(skill: Variant = null) -> bool:
 	return is_targetable_by_magic(false)
 
 # enemy 死亡触发事件， turret 监听该 enemy 死亡事件，删除对应敌人集合
+# Breadth-first node lookup without allocating a children array per node.
+# No callbacks during traversal. Drop every reference before returning.
+static var _unit_search: Array[Node] = []
+
+
+func _find_unit_node(key: StringName, by_type := false) -> Variant:
+	if not _pool_death:
+		if by_type:
+			return CommonUtil.get_first_node_by_node_type(self, key)
+		return CommonUtil.get_first_node_by_node_name(self, key)
+	if _unit_search.is_empty():
+		_unit_search.resize(64)
+	_unit_search[0] = self
+	var head := 0
+	var tail := 1
+	while head < tail:
+		var current := _unit_search[head]
+		_unit_search[head] = null
+		head += 1
+		if (current.is_class(key) if by_type else current.name == key):
+			for i in range(head, tail):
+				_unit_search[i] = null
+			return current
+		var children := current.get_child_count()
+		if tail + children > _unit_search.size():
+			_unit_search.resize(maxi(tail + children, _unit_search.size() * 2))
+		for i in children:
+			_unit_search[tail] = current.get_child(i)
+			tail += 1
+	return null
+
+
 func do_after_logic_dead() -> void:
 
 	# stop moving
@@ -993,16 +1115,17 @@ func do_after_logic_dead() -> void:
 
 	var attacked_scope := get_node_or_null("AttackedScope") as Area3D
 	if attacked_scope == null:
-		attacked_scope = CommonUtil.get_first_node_by_node_name(self, "AttackedScope") as Area3D
+		attacked_scope = _find_unit_node("AttackedScope") as Area3D
 	if attacked_scope != null:
 		attacked_scope.monitoring = false
 		attacked_scope.monitorable = false
-		for child in attacked_scope.get_children():
+		for index in attacked_scope.get_child_count():
+			var child := attacked_scope.get_child(index)
 			if child is CollisionShape3D:
 				(child as CollisionShape3D).disabled = true
 	
 	# 移出 health bar
-	var health_bar = CommonUtil.get_first_node_by_node_name(self, "HealthBar3D")
+	var health_bar = _find_unit_node(&"HealthBar3D")
 	if health_bar != null:
 		health_bar.hide()
 		# health_bar.queue_free()
@@ -1019,17 +1142,25 @@ func do_after_logic_dead() -> void:
 
 
 # unit death effect
+var crowd_death_finish: Callable
+var _crowd_retire_timer: SceneTreeTimer
+static var _pool_death := CombatRuntime.has(&"unit-pool")
+const PHYSICAL_DEATH_ARGUMENTS := [{"name": "unit", "type": TYPE_OBJECT}]
+
+
 func death_effect():
 	# physic signal
 	var signal_name = Constants.PHYSIC_DEAD + str(get_instance_id())
-	add_user_signal(signal_name, [{"name": "unit", "type": TYPE_OBJECT}])
+	add_user_signal(signal_name, PHYSICAL_DEATH_ARGUMENTS)
 	var signal_physic_dead = Signal(self, signal_name)
 	signal_physic_dead.connect(_on_physic_dead, CONNECT_ONE_SHOT)
 
 	var ctrl := get_animation_controller()
 	var ap: AnimationPlayer = _ap
 	var death_clip: StringName = StringName(anim_death) if anim_death != null else &""
-	if ap != null and death_clip != &"" and ap.has_animation(death_clip):
+	if _pool_death and crowd_death_finish.is_valid() and ctrl.lock_vat_death(death_clip, signal_physic_dead):
+		return
+	if crowd_death_finish.is_valid() or (ap != null and death_clip != &"" and ap.has_animation(death_clip)):
 		ctrl.acquire_action(&"death", {
 			"anim_name": death_clip,
 			"auto_release_on_finish": false,
@@ -1046,6 +1177,10 @@ func _on_physic_dead(unit: BaseUnit) -> void:
 	if is_instance_valid(unit._ap):
 		unit._ap.stop()
 	unit.hide()
+	if unit._crowd_retire_timer != null:
+		unit._crowd_retire_timer.timeout.connect(unit.queue_free, CONNECT_ONE_SHOT)
+		unit._crowd_retire_timer = null
+		return
 	await CommonUtil.await_timer(0.25)
 	if is_instance_valid(unit):
 		unit.queue_free()
@@ -1178,18 +1313,22 @@ func notify_damage_resolved(damage_ctx: DamageCtx, value: float, batched := fals
 	if not batched:
 		SignalBus.unit_take_damage.emit(get_instance_id(), self, value)
 	if damage_ctx.damage_type == DamageCtx.DamageType.CRITICAL or damage_ctx.damage_type == DamageCtx.DamageType.SPELL_CRITICAL:
-		var now_ms := Time.get_ticks_msec()
-		if now_ms - _last_crit_trauma_ms >= 150:
-			_last_crit_trauma_ms = now_ms
-			var rts_ctrl := load("res://Scripts/controller/RTSController.gd")
-			if rts_ctrl != null:
-				rts_ctrl.add_trauma(0.05, position)
+		play_critical_trauma(position)
 	if floating_text:
 		if floating_text.has_method(&"spawn_damage"):
 			floating_text.spawn_damage(self, Vector3(position.x, _height, position.z), value, damage_ctx.damage_type, damage_ctx.resolve_damage_category())
 		else:
 			var color := Color.WHITE if damage_ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT else Color.DEEP_PINK
 			floating_text.spawn(Vector3(position.x, _height, position.z), str(int(value)), color, damage_ctx.damage_type)
+
+
+static func play_critical_trauma(position: Vector3) -> void:
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_crit_trauma_ms >= 150:
+		_last_crit_trauma_ms = now_ms
+		var rts_ctrl := load("res://Scripts/controller/RTSController.gd")
+		if rts_ctrl != null:
+			rts_ctrl.add_trauma(0.05, position)
 
 
 static var _last_crit_trauma_ms: int = 0
@@ -1310,7 +1449,7 @@ func _create_selected_circle() -> Node3D:
 	if is_instance_valid(_selected_circle_node):
 		return _selected_circle_node
 		
-	var existing = CommonUtil.get_first_node_by_node_name(self, Constants.FadedCircle3D_CLZ)
+	var existing = _find_unit_node(Constants.FadedCircle3D_CLZ)
 	if existing != null:
 		_selected_circle_node = existing as Node3D
 		_base_circle_radius = _selected_circle_node.get("radius") if "radius" in _selected_circle_node else 1.0
@@ -1355,7 +1494,7 @@ func hide_selected_circle() -> void:
 	if is_instance_valid(_selected_circle_node):
 		_selected_circle_node.visible = false
 	else:
-		var select_circle = CommonUtil.get_first_node_by_node_name(self, Constants.FadedCircle3D_CLZ)
+		var select_circle = _find_unit_node(Constants.FadedCircle3D_CLZ)
 		if select_circle:
 			select_circle.visible = false
 

@@ -1,6 +1,9 @@
 extends Node
+
 # @trait
 class_name WaveManager
+
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 enum WaveState {
 	WAITING,
@@ -33,6 +36,16 @@ var cur_wave_spawner
 var spawn_admission: Callable
 var all_spawning_finished := false
 var live_enemies: Dictionary = {}
+# Handle -> (wood, money, score, base damage). The spawner reuses its stats
+# record immediately, so only retain these immutable scalar values.
+var _handle_rewards := {}
+# Model and animation definitions have stable spec IDs. Per-burst values
+# are always computed from the parent's live stats at the original callback.
+var minion_templates: Array[EnemyResource] = []
+var _split_templates := {}
+var _summon_templates := {}
+var _coalesce_clear := CombatRuntime.has(&"unit-pool")
+var _clear_pending := false
 var wave_live_counts: Dictionary = {}
 signal wave_cleared(index: int)
 var generated_waves: Dictionary = {}
@@ -155,6 +168,163 @@ func _start_side_batch(index: int, spawn: EnemySpawnerResource, cooldown: float)
 	spawner.start()
 
 
+func _external_death_listener() -> bool:
+	for connection in SignalBus.unit_logic_death.get_connections():
+		var callback: Callable = connection.callable
+		var listener := callback.get_object()
+		if callback.get_method() != &"_on_unit_logic_death" or not (listener is PlayerController or listener is ActionBar):
+			return true
+		if connection.flags != 0 or callback.get_bound_arguments_count() != 0:
+			return true
+	return false
+
+
+func _needs_reward_source(channel: Signal, method: StringName) -> bool:
+	# Standard affordability and balance labels only consume the value.
+	# A custom observer may inspect the dead enemy. Supply a real facade.
+	for connection in channel.get_connections():
+		var callback: Callable = connection.callable
+		var listener := callback.get_object()
+		if listener is BaseSlot and callback.get_method() == &"_on_resource_changed":
+			continue
+		if callback.get_method() == method and (listener is Skill or (is_instance_valid(listener)
+				and listener.get_script() != null and listener.get_script().resource_path == "res://UI/UI.gd")):
+			continue
+		return true
+	return false
+
+
+## Preflight before rolling any per-spawn RNG. Keep custom scripts,
+## summons, trials and external death hooks on the resident Actor path.
+func can_register_handle(resource: EnemyResource, index: int) -> bool:
+	if is_game_over or index < 0 or resource == null or resource.is_boss:
+		return false
+	if resource.get_script() != EnemyResource:
+		return false
+	if resource.clz_name in ["boss_summon_add", "splitter_child"] and resource not in minion_templates:
+		return false
+	var level := get_parent() as Level
+	return level != null and level.combat_context != null and level.combat_context.world != null \
+		and is_instance_valid(level.proxy_pool) and not _external_death_listener()
+
+
+func register_handle(handle: int, index: int, stats: Variant) -> bool:
+	var level := get_parent() as Level
+	if level == null or level.combat_context == null or not is_instance_valid(stats):
+		return false
+	var battle := level.combat_context
+	if battle.world == null or battle.combat_specs == null:
+		return false
+	var definition: EnemyResource = battle.combat_specs.enemy_resource(battle.world.spec_id(handle))
+	if not can_register_handle(definition, index):
+		return false
+	var driver := level.get_node_or_null("EnemySimulationManager") as EnemySimulationManager
+	var key := PopulationCapServiceScript.handle_key(handle)
+	if live_enemies.has(key) or driver == null or not driver.register_handle(handle, stats.unit_uid):
+		return false
+	_handle_rewards[handle] = Vector4i(stats.wood_reward, stats.money_reward, stats.score_reward, int(stats.fields[18]))
+	live_enemies[key] = index
+	wave_live_counts[index] = wave_live_counts.get(index, 0) + 1
+	if not population_service.register_handle(handle, int(stats.fields[15])):
+		wave_live_counts[index] -= 1
+		live_enemies.erase(key)
+		_handle_rewards.erase(handle)
+		driver.unregister_handle(handle)
+		return false
+	return true
+
+
+func _set_terminal_rewards(unit: BaseUnit, wave: int, reward: Vector4i) -> void:
+	if not unit.has_meta(&"origin_wave"):
+		unit.wave_index = wave
+	unit.set_meta(&"origin_wave", wave)
+	unit.wood_reward = reward.x
+	unit.money_reward = reward.y
+	unit.score_reward = reward.z
+
+
+## Run at the original logical death point, before World retires the row.
+## The director owns damage events, kill credit and native retirement.
+func finish_handle(handle: int, reason: StringName, source: BaseUnit = null) -> bool:
+	var level := get_parent() as Level
+	if level == null or not _handle_rewards.has(handle) or not is_instance_valid(level.proxy_pool):
+		return false
+	var battle := level.combat_context
+	var driver := level.get_node_or_null("EnemySimulationManager") as EnemySimulationManager
+	if driver == null or battle == null or battle.world == null or not battle.world.valid(handle):
+		return false
+	var key := PopulationCapServiceScript.handle_key(handle)
+	var uid := driver.handle_uid(handle)
+	if not live_enemies.has(key) or uid.is_empty():
+		return false
+	var wave: int = live_enemies[key]
+	var reward: Vector4i = _handle_rewards[handle]
+	# Claim this generation before any callback, including leak damage,
+	# which can synchronously finish the battle and re-enter cleanup.
+	_handle_rewards.erase(handle)
+	var unit: BaseUnit = level.proxy_pool.terminal_proxy(handle)
+	if unit == null and is_instance_valid(source) and source.unit_uid == uid:
+		unit = source
+	if unit == null and reason == &"leaked":
+		unit = level.proxy_pool.terminal_proxy(handle, true)
+		if unit == null:
+			_handle_rewards[handle] = reward
+			return false
+	if is_instance_valid(unit):
+		if unit is Enemy and reason == &"leaked":
+			unit.is_finish = true
+		_set_terminal_rewards(unit, wave, reward)
+	var tree_damage := reward.w
+	if reason == &"leaked" and tree_damage > 0:
+		tree_damage = battle.adjust_leak_damage(tree_damage)
+		var base := get_tree().get_first_node_in_group(&"base")
+		if is_instance_valid(base) and tree_damage > 0:
+			base.take_damage(tree_damage)
+	if is_instance_valid(unit):
+		unit.exit_reason = String(reason)
+		unit._is_logic_alive = false
+		if unit is Enemy:
+			unit.current_state = Enemy.EnemyState.DEAD
+	driver.unregister_handle(handle)
+	_enemy_left(key)
+	# Grace and population notifications above may subscribe to death or
+	# reward signals synchronously. Decide once, after those callbacks, and
+	# keep this generation's identity without re-registering or rolling RNG.
+	if unit == null and reason == &"killed" and (
+			_external_death_listener()
+			or (reward.x > 0 and _needs_reward_source(SignalBus.wood_changed, &"_on_wood_changed"))
+			or (reward.y > 0 and _needs_reward_source(SignalBus.money_changed, &"_on_money_changed"))):
+		unit = level.proxy_pool.terminal_proxy(handle, true, uid)
+		if unit == null:
+			level.proxy_pool.retire(handle)
+			return false
+		_set_terminal_rewards(unit, wave, reward)
+		(unit as Variant).close_life(reason)
+	# Existing observers keep the precise order of their subscriptions.
+	# An ordinary row without a target hook still retires its native state
+	# here, before global rewards, leak events or slot reuse.
+	var buffs: BuffService = battle.resolve_buff_service()
+	var hooked := buffs != null and is_instance_valid(unit) and unit.logical_death.is_connected(buffs._on_unit_target_ended)
+	if is_instance_valid(unit):
+		unit.logical_death.emit(unit)
+	if buffs != null and not hooked:
+		buffs.retire_handle(handle)
+	if reason == &"killed":
+		if is_instance_valid(unit):
+			if _external_death_listener():
+				unit.set_meta(&"_world_observed_terminal", "global_listener")
+			SignalBus.unit_logic_death.emit(unit.get_instance_id(), unit)
+		elif is_instance_valid(SOS.main) and is_instance_valid(SOS.main.player_controller):
+			var pc := SOS.main.player_controller
+			if SignalBus.unit_logic_death.is_connected(pc._on_unit_logic_death):
+				pc.award_handle_kill(level, reward.x, reward.y, reward.z)
+	elif reason == &"leaked":
+		battle.emit_combat_event(&"on_enemy_leaked", CombatEventPayload.create(
+			&"on_enemy_leaked", "", unit, null, 0, {"tree_damage": tree_damage}))
+	level.proxy_pool.retire(handle, true)
+	return true
+
+
 func register_enemy(enemy: Enemy, index: int) -> void:
 	enemy.set_meta(&"origin_wave", index)
 	var is_boss_unit := enemy.clazz is EnemyResource and (enemy.clazz as EnemyResource).is_boss
@@ -170,16 +340,8 @@ func register_enemy(enemy: Enemy, index: int) -> void:
 	if enemy.clazz != null and enemy.clazz.get(&"population_weight") != null:
 		pop_w = int(enemy.clazz.get(&"population_weight"))
 	population_service.register_unit(id, pop_w)
-	enemy.logical_death.connect(func(unit):
-		if index <= -3 and unit.exit_reason != "killed":
-			_trial_failed[index] = true
-		_enemy_left(id)
-	, CONNECT_ONE_SHOT)
-	enemy.tree_exiting.connect(func():
-		if index <= -3 and live_enemies.has(id):
-			_trial_failed[index] = true
-		_enemy_left(id)
-	, CONNECT_ONE_SHOT)
+	enemy.logical_death.connect(_on_enemy_died, CONNECT_ONE_SHOT)
+	enemy.tree_exiting.connect(_on_enemy_exiting.bind(id), CONNECT_ONE_SHOT)
 	if index >= 0 and enemy.clazz is EnemyResource:
 		var er := enemy.clazz as EnemyResource
 		if is_instance_valid(SOS.main) and SOS.main.level_controller.campaign_active:
@@ -249,22 +411,64 @@ func _spawn_minion_on_path(source_enemy: Enemy, res: EnemyResource, count: int, 
 	var route := %Path3D as Path3D
 	var baked := preload("res://System/movement/baked_path_data.gd").for_path3d(route)
 	var half_width := EnemySpawner.lane_half_width(route)
+	var level := get_parent() as Level
+	var template: EnemyResource = (_split_templates if is_split_child else _summon_templates).get(source_enemy.clazz)
 	for i in maxi(1, count):
 		if is_instance_valid(SystemUtil.unit_system):
+			var centered := float(i) - float(maxi(1, count) - 1) * 0.5
+			var lane := clampf(source_enemy.lane_offset() + centered * 0.65, -half_width, half_width)
+			if template != null and level != null and level.native_enemies != null and level.wave_manager == self:
+				var progress := maxf(0.0, source_enemy.progress - 1.2 * float(i))
+				if level.native_enemies.try_spawn_minion(template, res, wave_idx, baked, lane, progress):
+					continue
 			var minion := SystemUtil.unit_system.create_unit(res, 1) as Enemy
 			if is_instance_valid(minion):
 				if is_split_child:
 					minion.set_meta(&"is_split_child", true)
-				var centered := float(i) - float(maxi(1, count) - 1) * 0.5
-				var lane := clampf(source_enemy.lane_offset() + centered * 0.65, -half_width, half_width)
 				minion.set_baked_path(baked, lane)
 				route.add_child(minion)
 				minion.progress = maxf(0.0, source_enemy.progress - 1.2 * float(i))
 				register_enemy(minion, wave_idx)
 
 
-# Child actors share their parent's rig, not the generic unit animation names.
-func _inherit_visuals(child: EnemyResource, parent: BaseUnitResource) -> void:
+## Append prototypes in authored wave/spawner order. Keep their IDs after
+## all ordinary rows and never modify an authored enemy or the spawner list.
+func prepare_minion_templates() -> void:
+	minion_templates.clear()
+	_split_templates.clear()
+	_summon_templates.clear()
+	for wave in wave_resources:
+		for entry in wave.enemy_spawner_resource:
+			var parent: EnemyResource = entry.enemy_resource
+			if parent == null or parent.model_path == null:
+				continue
+			if &"splitter" in parent.affixes and not _split_templates.has(parent):
+				var split := _minion_definition(parent, true)
+				_split_templates[parent] = split
+				minion_templates.append(split)
+			if parent.is_boss and parent.summon_interval > 0.0 and not _summon_templates.has(parent):
+				var summon := _minion_definition(parent, false)
+				_summon_templates[parent] = summon
+				minion_templates.append(summon)
+
+
+func native_spec_roots() -> Array:
+	var roots := []
+	roots.append_array(ContentRegistryScript.get_enemy_auras())
+	roots.append_array(minion_templates)
+	roots.append_array(ContentRegistryScript.combat_tower_roots())
+	return roots
+
+
+# Children share their parent's rig, not the generic unit animation names.
+func _minion_definition(parent: BaseUnitResource, split: bool) -> EnemyResource:
+	var child := EnemyResource.new()
+	child.clz_name = &"splitter_child" if split else &"boss_summon_add"
+	child.title = "分裂子怪" if split else "兽人召唤兵"
+	child.max_health = 25.0 if split else 60.0
+	child.move_speed = 2.0 if split else 2.5
+	child.population_weight = 1
+	child.use_layered_defense = false
 	child.model_path = parent.model_path
 	child.animation_player_path = parent.animation_player_path
 	child.animation_tree_path = parent.animation_tree_path
@@ -274,34 +478,25 @@ func _inherit_visuals(child: EnemyResource, parent: BaseUnitResource) -> void:
 	child.anim_death = parent.anim_death
 	child.anim_attack = parent.anim_attack
 	child.anim_release = parent.anim_release
+	return child
 
 
 func _on_splitter_spawn_requested(dead_enemy: Enemy, count: int, wave_idx: int) -> void:
 	if dead_enemy == null or dead_enemy.clazz == null:
 		return
-	var child_res := EnemyResource.new()
-	child_res.clz_name = &"splitter_child"
-	child_res.title = "分裂子怪"
-	_inherit_visuals(child_res, dead_enemy.clazz)
-	child_res.max_health = maxf(25.0, dead_enemy.max_health * 0.30)
-	child_res.move_speed = maxf(2.0, dead_enemy.move_speed * 1.1)
+	var child_res := _minion_definition(dead_enemy.clazz, true)
+	child_res.max_health = maxf(child_res.max_health, dead_enemy.max_health * 0.30)
+	child_res.move_speed = maxf(child_res.move_speed, dead_enemy.move_speed * 1.1)
 	child_res.armor_amount = dead_enemy.armor_amount * 0.5
-	child_res.population_weight = 1
-	child_res.use_layered_defense = false
 	_spawn_minion_on_path(dead_enemy, child_res, count, wave_idx, true)
 
 
 func _on_boss_summon_requested(boss: Enemy, count: int, wave_idx: int) -> void:
 	if boss == null or boss.clazz == null:
 		return
-	var add_res := EnemyResource.new()
-	add_res.clz_name = &"boss_summon_add"
-	add_res.title = "兽人召唤兵"
-	_inherit_visuals(add_res, boss.clazz)
-	add_res.max_health = maxf(60.0, boss.max_health * 0.04)
-	add_res.move_speed = maxf(2.5, boss.move_speed * 1.15)
-	add_res.population_weight = 1
-	add_res.use_layered_defense = false
+	var add_res := _minion_definition(boss.clazz, false)
+	add_res.max_health = maxf(add_res.max_health, boss.max_health * 0.04)
+	add_res.move_speed = maxf(add_res.move_speed, boss.move_speed * 1.15)
 	_spawn_minion_on_path(boss, add_res, count, wave_idx, false)
 
 
@@ -344,6 +539,21 @@ func _on_boss_jam_requested(boss: Enemy, count: int, duration: float) -> void:
 		jam_def.controls.assign([&"CanAttack"])
 		buff_svc.acquire(jam_def, boss, u)
 
+func _on_enemy_died(unit: BaseUnit) -> void:
+	var id := unit.get_instance_id()
+	var index: int = live_enemies.get(id, -1)
+	if index <= -3 and unit.exit_reason != "killed":
+		_trial_failed[index] = true
+	_enemy_left(id)
+
+
+func _on_enemy_exiting(id: int) -> void:
+	var index: int = live_enemies.get(id, -1)
+	if index <= -3:
+		_trial_failed[index] = true
+	_enemy_left(id)
+
+
 func _enemy_left(id: int) -> void:
 	if not live_enemies.has(id): return
 	var index: int = live_enemies[id]
@@ -351,7 +561,25 @@ func _enemy_left(id: int) -> void:
 	population_service.unregister_unit(id)
 	wave_live_counts[index] = maxi(0, wave_live_counts.get(index, 0) - 1)
 	_finish_trial(index)
-	_check_clear.call_deferred()
+	if not _coalesce_clear:
+		_check_clear.call_deferred()
+	elif not _clear_pending:
+		_clear_pending = true
+		_drain_clear.call_deferred()
+
+
+func _drain_clear() -> void:
+	# Clear first so a wave reward that causes another death can enqueue
+	# a new check. Population and trial counters always update synchronously.
+	_clear_pending = false
+	_check_clear()
+
+
+func _has_live_wave_enemy() -> bool:
+	for id in live_enemies:
+		if live_enemies[id] >= 0:
+			return true
+	return false
 
 
 func schedule_auto_wave(delay_sec: float) -> void:
@@ -423,7 +651,7 @@ func _check_clear() -> void:
 			if manual_waves and index < wave_resources.size():
 				ready_for_wave = true
 				preparation_started.emit(index + 1)
-	if all_spawning_finished and not live_enemies.values().any(func(index): return index >= 0):
+	if all_spawning_finished and not _has_live_wave_enemy():
 		if use_population_cap_mode and (_final_boss_spawned or wave_resources.size() >= 20) and not final_boss_killed:
 			is_game_over = true
 			SOS.main.level_controller.finish_battle(false)

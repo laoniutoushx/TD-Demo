@@ -14,6 +14,7 @@ const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 
 # variable define
 var skill_meta_map: Dictionary = {}
+static var _lightning_presets: Dictionary[String, Resource] = {}
 var combat_ticker: CombatTicker = CombatTicker.new()
 var presentation_port: PresentationPort = PresentationPort.new()
 var _compiled_abilities: Dictionary = {}
@@ -48,6 +49,22 @@ func _ready() -> void:
 # 加载技能信息
 func load_skill_meta_res():
 	CommonUtil.load_resources_to_container_from_directory("res://System/skill_system/resources", skill_meta_map)
+	for definition in skill_meta_map.values():
+		if definition is SkillMetaResource and definition.value_ext.has("lightning_preset"):
+			lightning_preset(str(definition.value_ext.lightning_preset))
+
+
+# Arc VFX copy properties from the preset. Keep the resource alive alongside
+# the other skill assets so each bounce avoids another path lookup and load.
+static func lightning_preset(path: String) -> Resource:
+	if _lightning_presets.has(path):
+		return _lightning_presets[path]
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return null
+	var preset := ResourceLoader.load(path)
+	if preset != null:
+		_lightning_presets[path] = preset
+	return preset
 
 
 # 获取技能元信息
@@ -463,6 +480,58 @@ static func query_enemies_or_all(center: Vector3, radius: float = INF, planar: b
 	return (loop as SceneTree).get_nodes_in_group(&"enemy")
 
 
+## Infinite queries use legacy bucket order. These selectors model finite
+## radius spells, whose candidates are ordered by registration.
+static func mixed_enemy_index(radius: float) -> SpatialUnitIndex:
+	if not is_finite(radius) or radius < 0.0:
+		return null
+	var loop := Engine.get_main_loop() as SceneTree
+	var util := loop.root.get_node_or_null(^"SystemUtil") if loop != null else null
+	var skills: Object = util.get(&"skill_system") if is_instance_valid(util) else null
+	var index := skills.get(&"spatial_index") as SpatialUnitIndex if is_instance_valid(skills) else null
+	return index if index != null and index.has_handles() else null
+
+
+## Capture the same ordered broad phase once. Effects read the current
+## pose per member, since an earlier callback may move a later target.
+static func sweep_members(index: SpatialUnitIndex, center: Vector3, radius: float) -> Array:
+	if index != null:
+		return index.query_radius_members(&"enemy", center, radius, true)
+	return query_enemies_or_all(center, radius, true)
+
+
+## Moon Starfall uses a private generator, Eye of the Storm the battle
+## generator. A nearest or empty selection never advances either one.
+static func pick_planar_enemy(center: Vector3, radius: float, team: int,
+		nearest: bool, rng: RandomNumberGenerator) -> BaseUnit:
+	var index := mixed_enemy_index(radius)
+	var candidates: Array = []
+	if index != null:
+		if nearest:
+			return index.nearest_planar_enemy(center, radius, team)
+		candidates = index.planar_enemy_members(center, radius, team)
+	else:
+		var best: BaseUnit
+		var best_distance := INF
+		for enemy in query_enemies_or_all(center, radius, true):
+			if not is_instance_valid(enemy) or not enemy is BaseUnit or not enemy.is_alive() or enemy.player_group == team:
+				continue
+			var pos: Vector3 = enemy.get_world_position()
+			var distance := Vector2(pos.x - center.x, pos.z - center.z).length_squared()
+			if distance <= radius * radius:
+				if not nearest:
+					candidates.append(enemy)
+				elif distance < best_distance:
+					best = enemy
+					best_distance = distance
+		if nearest:
+			return best
+	if candidates.is_empty():
+		return null
+	var pick := rng.randi_range(0, candidates.size() - 1) if rng != null else randi_range(0, candidates.size() - 1)
+	return index.resolve_member(candidates[pick]) if index != null else candidates[pick]
+
+
 func query_combat_units(group: StringName, center: Vector3, radius: float, planar := false) -> Array:
 	if radius < 0.0:
 		return []
@@ -677,19 +746,22 @@ func _try_release_context(context: SkillContext) -> bool:
 	var friend := CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.FRIEND, skill.target_type)
 	if enemy or friend:
 		var eff_dist: float = skill.get_effective_release_distance() if skill.has_method(&"get_effective_release_distance") else skill.release_distance
-		for candidate in query_combat_units(&"enemy" if enemy else &"friend", source.global_position, eff_dist):
-			if enemy and candidate is Enemy and candidate.player_group != source.player_group and candidate.is_targetable_by_skill(skill):
-				target = candidate
-				break
-			if friend and not enemy and candidate is Turret and candidate.player_group == source.player_group and candidate.is_alive():
-				target = candidate
-				break
+		if enemy and spatial_index.has_handles():
+			target = spatial_index.first_skill_enemy(source.global_position, eff_dist, source.player_group, skill)
+		else:
+			for candidate in query_combat_units(&"enemy" if enemy else &"friend", source.global_position, eff_dist):
+				if enemy and candidate is Enemy and candidate.player_group != source.player_group and candidate.is_targetable_by_skill(skill):
+					target = candidate
+					break
+				if friend and not enemy and candidate is Turret and candidate.player_group == source.player_group and candidate.is_alive():
+					target = candidate
+					break
 	elif CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.SELF, skill.target_type) or CommonUtil.is_flag_set(SkillMetaResource.SKILL_TARGET_TYPE.NO_TARGET, skill.target_type):
 		if CommonUtil.is_flag_set(SkillMetaResource.SKILL_EFFECT_TYPE.DAMAGE, skill.effect_type):
 			var check_r: float = skill.damage_range if skill.damage_range > 0.0 else (skill.range if skill.range > 0.0 else INF)
 			var q_rad: float = check_r if check_r < 500.0 else INF
 			var has_enemy := false
-			if is_finite(q_rad) and spatial_index.has_group(&"enemy"):
+			if (is_finite(q_rad) or spatial_index.has_handles()) and spatial_index.has_group(&"enemy"):
 				has_enemy = spatial_index.has_any_in_radius(&"enemy", source.global_position, q_rad, true, source.player_group)
 			else:
 				for cand in query_enemies_or_all(source.global_position, q_rad, true):

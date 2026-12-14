@@ -1,5 +1,7 @@
 class_name ItemSystem extends Node3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 signal loot_recorded(action: StringName, item_resource: ItemResource)
 
 const Balance = preload("res://System/combat/balance_profile.gd")
@@ -63,7 +65,7 @@ func eject_chests_from_footprint(center: Vector3, clearance_radius: float = 2.8,
 			idx += 1
 
 
-var _indexed_loot := "--indexed-loot" in OS.get_cmdline_user_args()
+var _indexed_loot := CombatRuntime.has(&"indexed-loot")
 
 
 ## 掉落装备时若落在已有防御塔占地内部，自动偏移到建筑外缘避免模型掩埋
@@ -430,10 +432,13 @@ func sync_item_affix_leases(item: Item, unit: BaseUnit, attr_svc: AttributeServi
 
 
 func roll_roguelike_drop(killed_enemy: BaseUnit, combat_ctx = null) -> Array[ItemResource]:
-	var drops: Array[ItemResource] = []
 	if not is_instance_valid(killed_enemy) or not (killed_enemy is Enemy) or killed_enemy.clazz == null:
-		return drops
-	var clz: Variant = killed_enemy.clazz
+		return []
+	return roll_drop_at(killed_enemy.clazz, killed_enemy.global_position, combat_ctx)
+
+
+func roll_drop_at(clz: Resource, position_at_death: Vector3, combat_ctx = null) -> Array[ItemResource]:
+	var drops: Array[ItemResource] = []
 	var params := Balance.section("drops")
 	var is_boss: bool = clz.get(&"is_boss") == true
 	var pop_w: Variant = clz.get(&"population_weight")
@@ -500,7 +505,7 @@ func roll_roguelike_drop(killed_enemy: BaseUnit, combat_ctx = null) -> Array[Ite
 		else:
 			pity_misses += 1
 	for item in drops:
-		var chest := spawn_ground_chest_for_resource(item, killed_enemy.global_position)
+		var chest := spawn_ground_chest_for_resource(item, position_at_death)
 		if is_instance_valid(chest):
 			chest.set_meta(&"monster_loot", true)
 			loot_recorded.emit(&"drop", item)

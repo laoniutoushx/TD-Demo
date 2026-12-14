@@ -81,6 +81,7 @@ mesh = SubResource("ArrayMesh_djaa5")
 skeleton = NodePath("")
 
 [node name="RibbonTrail" type="GPUParticles3D" parent="."]
+cast_shadow = 0
 amount = 1
 lifetime = 30.0
 local_coords = false

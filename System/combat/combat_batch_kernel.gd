@@ -8,19 +8,33 @@ var _watched_bars: Array = []
 var _trusted_cues := false
 var _checked_sinks := false
 var _quiet_controls := false
-static var _cohort_stuns := "--cohort-stuns" in OS.get_cmdline_user_args()
-static var _quiet_near := "--quiet-near-strikes" in OS.get_cmdline_user_args()
-static var _native_insert := "--native-stun-insert" in OS.get_cmdline_user_args()
-static var _packed_holds := "--packed-holds" in OS.get_cmdline_user_args()
+static var _cohort_stuns := CombatRuntime.has(&"cohort-stuns")
+static var _quiet_near := CombatRuntime.has(&"quiet-near-strikes")
+static var _native_insert := CombatRuntime.has(&"native-stun-insert")
+static var _joined_holds := CombatRuntime.has(&"joined-holds")
+static var _packed_holds := CombatRuntime.has(&"packed-holds")
 var _quiet_status := false
 var _packed_count := 0
-var _pending_stuns: Array[Enemy] = []
-var _pending_ids := {}
-var _durations := PackedFloat64Array()
+class StunPage:
+	var actors: Array[Enemy] = []
+	var durations := PackedFloat64Array()
+
+	func reserve(rows: int) -> void:
+		if rows > actors.size():
+			actors.resize(rows)
+			durations.resize(rows)
+
+
+# Main-thread submit is synchronous. Each nested cast borrows a distinct
+# page and clears its actor references before returning to its caller.
+static var _pages: Array[StunPage] = []
+var _page: StunPage
+var _pending_count := 0
+var _owner_id := 0
 var _pending_definition: BuffDefinition
 var _inserted := 0
-static var _native_resume := "--native-stun-resume" in OS.get_cmdline_user_args()
-static var _quiet_strikes := "--quiet-strikes" in OS.get_cmdline_user_args()
+static var _native_resume := CombatRuntime.has(&"native-stun-resume")
+static var _quiet_strikes := CombatRuntime.has(&"quiet-strikes")
 var _strike_base := 0.0
 var _strike_pen := 0.0
 var _strike_text: FloatingTextSystem
@@ -47,20 +61,35 @@ func submit(targets: Array[BaseUnit], impact: BuffDefinition, before_hit: Callab
 	_isolated_stun = false
 	if impact != null and _buffs != null and impact.controls.size() == 1:
 		_buffs.reserve_timed_controls(targets.size())
+	if _native_insert and impact != null:
+		_owner_id = get_instance_id()
+		_page = StunPage.new() if _pages.is_empty() else _pages.pop_back()
+		_page.reserve(maxi(1024, targets.size()))
 	var first := true
 	var page: VFXSystem.StrikeBatch
 	var remaining := targets.size()
-	for target in targets:
+	var index := 0
+	while index < targets.size():
+		var target := targets[index]
+		index += 1
 		remaining -= 1
 		if not is_instance_valid(target):
 			continue
 		# A repeated actor must see its first lock. A custom actor may run
 		# script even in the liveness or position getter used by the cue.
-		if not _pending_stuns.is_empty() and (target.get_script() != Enemy or _pending_ids.has(target.get_instance_id())):
+		if _pending_count > 0 and (target.get_script() != Enemy or (target as Enemy)._pending_stun_owner == _owner_id):
 			_commit_stuns(true)
 		if not target.is_alive():
 			continue
 		if strike_play.is_valid() and is_instance_valid(strike_system) and strike_system.is_inside_tree() and not strike_system.is_queued_for_deletion():
+			if (_strike_ready and _quiet_status and _native_insert and _native_resume and _joined_holds
+					and page != null and page == strike_system._strike_write and target.get_script() == Enemy
+					and (target as Enemy)._ap == null and (target as Enemy).runtime.vitals != null):
+				var committed := _submit_parked(targets, index - 1, impact, page)
+				if committed > 0:
+					index += committed - 1
+					remaining -= committed - 1
+					continue
 			var ground := target.get_world_position()
 			var sky := ground + Vector3(randf_range(-0.4, 0.4), strike_definition.sky_height, randf_range(-0.4, 0.4))
 			if page == null or page != strike_system._strike_write:
@@ -78,8 +107,29 @@ func submit(targets: Array[BaseUnit], impact: BuffDefinition, before_hit: Callab
 		else:
 			before_hit.call(target)
 		var alive := _strike_ready and _try_quiet_strike(target)
+		# The quiet hit checked the live actor, immunities, defenses, observers
+		# and stacking groups. No script boundary occurs before this reservation.
+		if alive and not first and impact != null and _joined_holds and _quiet_status and _native_insert and _native_resume:
+			var stamp := Pressure.begin() if Pressure.profile_scale_work else -1
+			var actor := target as Enemy
+			var id := actor.get_instance_id()
+			var mover := actor._mover
+			if (actor._ap == null and mover.range_bound and mover.pose_authority
+					and _buffs.use_timed_store and not _buffs._timed.by_target.has(id)
+					and _buffs.control_service._registered_units.has(id)
+					and mover.get_script() == PathCorridorMover and not mover.locomotion_updated.has_connections()
+					and (not mover.animation_sink.is_valid() or mover.animation_sink == actor._on_locomotion_updated)):
+				var crowd := actor.crowd_control_transition.get_object() as Crowd
+				if (crowd != null and crowd.get_script() == Crowd and actor.crowd_control_transition == crowd._transition
+						and crowd._parked.has(actor) and actor.anim_idle == crowd._control_clip
+						and _queue_stun(impact, actor, true)):
+					_cohort_battle._event_serial += 1
+					_cohort_hits += 1
+					Pressure.end("fullscreen_buff_acquire", stamp)
+					continue
+			Pressure.end("fullscreen_buff_acquire", stamp)
 		if not alive:
-			if not _pending_stuns.is_empty():
+			if _pending_count > 0:
 				_commit_stuns(true)
 			alive = hit(target)
 		if alive and impact != null and _buffs != null and is_instance_valid(target) and target.is_alive():
@@ -102,12 +152,13 @@ func submit(targets: Array[BaseUnit], impact: BuffDefinition, before_hit: Callab
 					if _native_resume and (target as Enemy)._mover._held_in_range:
 						var store := _buffs._timed
 						var row: int = store.by_target[target.get_instance_id()]
-						store.cohorts[store.leases[row]] = [(target as Enemy).crowd_control_transition.get_object(), target]
+						store.cohort_crowds[row] = (target as Enemy).crowd_control_transition.get_object()
+						store.cohort_actors[row] = target
 						store.resume_prefix = _resume_stuns
 				else:
 					_buffs.apply_prepared_stun(impact, _prepared, target, ordinary)
 			else:
-				if not _pending_stuns.is_empty():
+				if _pending_count > 0:
 					_commit_stuns(false)
 				_flush_notifications()
 				apply_impact(target, impact)
@@ -119,6 +170,9 @@ func submit(targets: Array[BaseUnit], impact: BuffDefinition, before_hit: Callab
 			after_first.call(target)
 			first = false
 	_flush_notifications()
+	if _page != null:
+		_pages.append(_page)
+		_page = null
 	if _packed_count > 0:
 		Pressure.peak("packed_holds", _packed_count)
 	if _inserted > 0:
@@ -132,17 +186,90 @@ func submit(targets: Array[BaseUnit], impact: BuffDefinition, before_hit: Callab
 		Pressure.peak("timed_control_slots", _buffs._timed.by_lease.size())
 
 
+# A built-in cue page and a validated isolated movement lock are required.
+# All observers are checked again after script returns from a barrier.
+func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinition,
+		page: VFXSystem.StrikeBatch) -> int:
+	if (not _trusted_cues or not _isolated_stun or not _checked_sinks or impact == null
+			or not PathCorridorMover.native_holds or PathCorridorMover.advancing_ranges != 0
+			or not _buffs.use_timed_store or _buffs._timeline == null or _buffs._expiry_display_depth != 0
+			or _buffs.control_service.control_changed.has_connections()
+			or _prepared.validated_definition != impact or _prepared.validation_epoch != _buffs._asset_validation_epoch
+			or _prepared.validation_owner_id != _buffs.get_instance_id()
+			or (_strike_text != null and not _strike_text.normal_budget_full())):
+		return 0
+	var first := targets[offset] as Enemy
+	var crowd := first.crowd_control_transition.get_object() as Crowd
+	if (crowd == null or crowd.get_script() != Crowd or not crowd._native_clips or crowd.native_rows == null
+			or crowd._control_duration <= 0.0 or not crowd.native_rows.has_method(&"strike_span")):
+		return 0
+	if _pending_count > 0:
+		_commit_stuns(true)
+	var audio := -1
+	if is_instance_valid(SOS.main) and SOS.main.config.sound_volume > 0.0:
+		audio = int(CommonUtil._sfx_throttle.get(BaseUnit.DAMAGE_CONTACT_AUDIO, 0)) + 35
+	var store := _buffs._timed
+	var params := _buffs.control_batch_params(impact, _prepared, _cohort_group, 0)
+	var config := {
+		"service": _buffs, "store": store, "timeline": _buffs._timeline, "controls": _buffs.control_service,
+		"crowd": crowd, "vitals": first.runtime.vitals, "enemy": Enemy, "definition": EnemyResource,
+		"mover": PathCorridorMover, "params": params, "profile": Pressure.enabled,
+		"audit": Pressure.proof != null, "audio": audio, "damage": _strike_base, "pen": _strike_pen,
+		"elements": DamageTypeMatrix._matrix, "text": _strike_text._bucket_channels if _strike_text != null else {},
+		"duration": impact.duration, "resist_window": BuffService.CONTROL_RESIST_WINDOW[0],
+		"resistance": BuffService.ENEMY_RESISTANCE[0], "flat_base": ControlService.FLAT_LEASE_BASE,
+		"blocked": BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_MAGIC_DAMAGE, "move": BaseUnit.CTRL_NO_MOVE,
+		"walk": Enemy.EnemyState.WALKING, "stun": Enemy.EnemyState.STUN,
+		"clip": 2 if crowd._hold_last else 1, "rate": Vector2(-crowd._clock / crowd._control_duration, 1.0 / crowd._control_duration),
+		"sky_height": strike_definition.sky_height}
+	var stats: Vector4i = crowd.native_rows.strike_span(targets, offset, page, config, _units)
+	if Pressure.enabled:
+		Pressure.add_usec(&"damage_resolution", stats.y)
+		Pressure.add_usec(&"fullscreen_buff_acquire", stats.z)
+		if Pressure.profile_strike:
+			Pressure.strike_usec.native_damage = int(Pressure.strike_usec.get("native_damage", 0)) + stats.y
+			Pressure.strike_usec.native_control = int(Pressure.strike_usec.get("native_control", 0)) + stats.z
+			Pressure.strike_usec.native_timeline = int(Pressure.strike_usec.get("native_timeline", 0)) + stats.w
+	var n := stats.x
+	if n == 0:
+		return 0
+	_amounts.append_array(config.amounts)
+	if Pressure.proof != null:
+		var serial := _buffs._next_lease_id - n
+		for i in n:
+			var actor := targets[offset + i]
+			Pressure.proof.hit(_source.get_ref(), actor, config.amounts[i], false)
+			Pressure.proof.lease(serial + i, actor.get_instance_id(), _prepared.instance_id, impact, config.durations[i])
+	store.resume_prefix = _resume_stuns
+	if BuffService._track_hit_traits_revision:
+		_buffs.hit_traits_revision += n
+	PathCorridorMover.callback_revision += n
+	_cohort_battle._event_serial += n * 2
+	strike_system._cue_write_index += n
+	_commits += n
+	_strike_hits += n
+	_cohort_hits += n
+	_packed_count += n
+	_inserted += n
+	if Pressure.enabled:
+		Pressure.count_work(&"native_strike_hits", n)
+		Pressure.count_work(&"damaging_hits", n)
+		Pressure.count_work(&"staggered_cues_requested", n)
+		Pressure.peak("staggered_cue_backlog", strike_system._cue_write_index - strike_system._cue_read_index)
+	return n
+
+
 func _try_immediate_stun(impact: BuffDefinition, target: BaseUnit, ordinary: bool) -> bool:
-	if not _pending_stuns.is_empty():
+	if _pending_count > 0:
 		_commit_stuns(false)
 	return _cohort_battle != null and ordinary and _buffs.try_cohort_stun(impact, _prepared, target, _cohort_group)
 
 
-func _queue_stun(impact: BuffDefinition, enemy: Enemy) -> bool:
+func _queue_stun(impact: BuffDefinition, enemy: Enemy, checked_hit := false) -> bool:
 	var id := enemy.get_instance_id()
-	if (_pending_ids.has(id) or id <= 0 or id >= ControlService.FLAT_LEASE_BASE
+	if (_page == null or enemy._pending_stun_owner == _owner_id or id <= 0 or id >= ControlService.FLAT_LEASE_BASE
 			or not enemy.is_in_group(&"enemy") or enemy.is_queued_for_deletion()
-			or not enemy.immune_tags.is_empty() or enemy.is_magic_immune()
+			or not enemy.immune_tags.is_empty() or (not checked_hit and enemy.is_magic_immune())
 			or _buffs.control_service._target_caps.has(id) or _buffs._expiry_display_depth > 0
 			or _prepared.validated_definition != impact or _prepared.validation_epoch != _buffs._asset_validation_epoch
 			or _prepared.validation_owner_id != _buffs.get_instance_id()):
@@ -160,9 +287,12 @@ func _queue_stun(impact: BuffDefinition, enemy: Enemy) -> bool:
 	if duration < 0.0:
 		return false
 	_pending_definition = impact
-	_pending_stuns.append(enemy)
-	_pending_ids[id] = true
-	_durations.append(duration)
+	if Pressure.proof != null:
+		Pressure.proof.lease(_buffs._next_lease_id + _pending_count, id, _prepared.instance_id, impact, duration)
+	_page.actors[_pending_count] = enemy
+	_page.durations[_pending_count] = duration
+	enemy._pending_stun_owner = _owner_id
+	_pending_count += 1
 	return true
 
 
@@ -170,50 +300,80 @@ func _commit_stuns(separate_timer: bool) -> void:
 	var started := Pressure.begin() if separate_timer and Pressure.profile_scale_work else -1
 	var mark := Time.get_ticks_usec() if Pressure.profile_strike else -1
 	var store := _buffs._timed
-	if _buffs.acquire_timed_control_batch(_pending_definition, _prepared, _cohort_group, _pending_stuns, _durations):
+	if _buffs.acquire_timed_control_batch(_pending_definition, _prepared, _cohort_group, _page.actors, _page.durations, _pending_count):
 		if mark >= 0:
 			mark = Pressure.strike_mark(&"native_insert", mark)
-		_inserted += _pending_stuns.size()
+		_inserted += _pending_count
 		if _native_resume:
 			store.resume_prefix = _resume_stuns
-		var token := _buffs._next_lease_id - _pending_stuns.size()
+		var token := _buffs._next_lease_id - _pending_count
 		var packed := _packed_holds and PathCorridorMover.native_holds and PathCorridorMover.advancing_ranges == 0
-		for enemy in _pending_stuns:
+		var previous: Crowd
+		var joined := false
+		var rate := Vector2.ZERO
+		var clip := 0
+		for index in _pending_count:
+			var enemy := _page.actors[index]
+			_page.actors[index] = null
+			enemy._pending_stun_owner = 0
 			var crowd := enemy.crowd_control_transition.get_object() as Crowd
 			var mover := enemy._mover
+			if packed and _joined_holds and previous != crowd:
+				previous = crowd
+				joined = crowd._native_clips and crowd.native_rows.has_method(&"hold_clip") and crowd._control_duration > 0.0
+				if joined:
+					rate = Vector2(-crowd._clock / crowd._control_duration, 1.0 / crowd._control_duration)
+					clip = 2 if crowd._hold_last else 1
 			# _can_defer_control already checked actor type, clip, movement
 			# sink and observers. Near actors keep their actual animation.
 			if (packed and enemy._ap == null and mover.range_bound and mover.pose_authority
 					and enemy.current_state == Enemy.EnemyState.WALKING and crowd._native_clips
 					and crowd._parked.has(enemy) and not crowd._controlled.has(enemy)
-					and mover.pose_store.native.hold_range(mover.pose_slot, mover.pose_store.generations[mover.pose_slot], true)):
+					and (crowd.native_rows.hold_clip(crowd._slots[enemy], enemy.get_instance_id(), mover.pose_slot,
+						mover.pose_store.generations[mover.pose_slot], clip, rate) if joined else
+						mover.pose_store.native.hold_range(mover.pose_slot, mover.pose_store.generations[mover.pose_slot], true))):
 				enemy._control_block_mask |= BaseUnit.CTRL_NO_MOVE
 				enemy.pre_state = Enemy.EnemyState.WALKING
 				enemy.current_state = Enemy.EnemyState.STUN
 				enemy._crowd_control_pose_pending = false
-				crowd._transition(enemy, true)
+				if joined:
+					crowd._controlled[enemy] = crowd._rates[enemy]
+					crowd._rates[enemy] = rate
+				else:
+					crowd._transition(enemy, true)
 				mover._held_in_range = true
 				mover._resume_pending = false
 				mover._has_motion_sample = false
 				mover._smoothed_speed = 0.0
-				mover._emit_locomotion_if_changed(0.0, 0.0, false, false)
+				# A parked authoritative actor's only permitted animation sink is a no-op.
+				if joined and mover._last_emitted_moving:
+					mover._last_emitted_speed = 0.0
+					mover._last_emitted_desired = 0.0
+					mover._last_emitted_moving = false
+					mover._last_emitted_can_move = false
+					PathCorridorMover.callback_revision += 1
+				else:
+					mover._emit_locomotion_if_changed(0.0, 0.0, false, false)
 				_packed_count += 1
 			else:
 				enemy._apply_movement_control(false)
 			if _native_resume and mover._held_in_range:
-				store.cohorts[token] = [crowd, enemy]
+				var row: int = store.by_lease[token]
+				store.cohort_crowds[row] = crowd
+				store.cohort_actors[row] = enemy
 			token += 1
 		if mark >= 0:
 			Pressure.strike_mark(&"apply_poses", mark)
 	else:
-		for enemy in _pending_stuns:
+		for index in _pending_count:
+			var enemy := _page.actors[index]
+			_page.actors[index] = null
+			enemy._pending_stun_owner = 0
 			if not _buffs.try_cohort_stun(_pending_definition, _prepared, enemy, _cohort_group):
 				# Undo the reserved serial before ordinary status dispatch.
 				_cohort_battle._event_serial -= 1
 				apply_impact(enemy, _pending_definition)
-	_pending_stuns.clear()
-	_pending_ids.clear()
-	_durations.clear()
+	_pending_count = 0
 	Pressure.end("fullscreen_buff_acquire", started)
 
 
@@ -230,12 +390,12 @@ static func _resume_checked(service: BuffService, due: Array[int], offset: int) 
 			or service.control_service.control_changed.has_connections() or not ControlService.direct_movement):
 		return 0
 	var store := service._timed
-	var pair: Array = store.cohorts[due[offset]]
-	if not is_instance_valid(pair[0]):
+	var row: int = store.by_lease[due[offset]]
+	if not is_instance_valid(store.cohort_crowds[row]):
 		return 0
-	var crowd := pair[0] as Crowd
+	var crowd := store.cohort_crowds[row] as Crowd
 	if (crowd == null or crowd.get_script() != Crowd or not crowd._native_clips
-			or not crowd.native_rows.has_method(&"resume_stuns")):
+			or not crowd.native_rows.has_method(&"resume_stuns_shared")):
 		return 0
 	for connection in service.buff_removed.get_connections():
 		var callback: Callable = connection.callable
@@ -248,7 +408,7 @@ static func _resume_checked(service: BuffService, due: Array[int], offset: int) 
 			if not is_instance_valid(sink._action_bar.active_unit) or not sink._action_bar.active_unit is Enemy:
 				continue
 		return 0
-	return crowd.native_rows.resume_stuns(due, offset, store, service, crowd, [
+	return crowd.native_rows.resume_stuns_shared(due, offset, store, service, crowd, [
 		Enemy, ControlService.MOVE_CAPABILITY, BaseUnit.CTRL_NO_MOVE,
 		Enemy.EnemyState.STUN, Enemy.EnemyState.WALKING, ControlService.INLINE_MOVE_BASE, PathCorridorMover])
 
@@ -328,7 +488,7 @@ func _commit_quiet_strike(target: BaseUnit) -> bool:
 			or not enemy.runtime.temporary_shields.is_empty() or enemy.is_magic_immune()
 			or enemy.health_recove_rate_factor > 0.0 or enemy.health_regen_pct > 0.0
 			or _buffs._groups.has(id) or (_strike_text != null and not _strike_text.normal_damage_saturated(id))
-			or not CommonUtil.audio_throttled(BaseUnit.DAMAGE_CONTACT_AUDIO, Time.get_ticks_msec())):
+			or not enemy.damage_contact_silent()):
 		return false
 	var amount := _strike_base * maxf(enemy.damage_taken_mult, 0.0) * DamageTypeMatrix.get_multiplier(0, enemy.defense_element_type)
 	if enemy.use_layered_defense or not is_zero_approx(enemy.magic_resistance):
@@ -338,6 +498,8 @@ func _commit_quiet_strike(target: BaseUnit) -> bool:
 	var hp := enemy.runtime.health
 	if not (amount > 0.0 and amount < hp):
 		return false
+	if Pressure.proof != null:
+		Pressure.proof.hit(_source.get_ref(), enemy, amount, false)
 	enemy.runtime.health = clampf(hp - amount, 0.0, enemy.max_health)
 	_units.append(enemy)
 	_amounts.append(amount)
@@ -443,7 +605,7 @@ func _can_group_controls() -> bool:
 
 
 func _flush_notifications() -> void:
-	if not _pending_stuns.is_empty():
+	if _pending_count > 0:
 		_commit_stuns(true)
 	_cohort_battle = null
 	_strike_ready = false
@@ -470,6 +632,8 @@ func _commit_simple(target: BaseUnit, battle: Object, pos: Vector3, amount: floa
 		return
 	if mark >= 0:
 		mark = Pressure.strike_mark(&"sinks", mark)
+	if Pressure.proof != null:
+		Pressure.proof.hit(_source.get_ref(), target, amount, false)
 	target.runtime.health = clampf(target.health - amount, 0.0, target.max_health)
 	if target.effects_changed.is_valid() and (target.health_recove_rate_factor > 0.0 or target.health_regen_pct > 0.0):
 		target.effects_changed.call(target)

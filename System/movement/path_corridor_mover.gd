@@ -1,6 +1,8 @@
 class_name PathCorridorMover
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 ## Single-responsibility path-corridor movement & steering component.
 ## Advances distance along a shared BakedPathData with O(1) cursor lookup,
 ## lateral lane offset, look-ahead yaw smoothing, and real XZ speed sampling.
@@ -21,6 +23,9 @@ const PoseStore = preload("res://System/unit_system/enemy_pose_store.gd")
 var pose_store: PoseStore
 var pose_slot := -1
 var pose_authority := false
+# A scene-owned row mirrors the most recent simulation sample in a separate
+# store. The Node3D remains the authority for all external readers.
+var scene_sample := false
 var native_revision := -1
 var native_moved := false
 var range_bound := false
@@ -29,8 +34,12 @@ var _resume_pending := false
 static var advancing_ranges := 0
 # The built-in animation consumer always runs before optional content listeners.
 # Keep it separate so the hot path can check has_connections without arrays.
-var animation_sink: Callable
-static var native_holds := "--native-holds" in OS.get_cmdline_user_args()
+var animation_sink: Callable:
+	set(value):
+		if animation_sink != value and range_bound:
+			restore_motion()
+		animation_sink = value
+static var native_holds := CombatRuntime.has(&"native-holds")
 
 
 func set_crowd_hold(enemy: Object, held: bool) -> bool:
@@ -53,11 +62,22 @@ func set_crowd_hold(enemy: Object, held: bool) -> bool:
 	return true
 
 
+func release_scene_sample() -> void:
+	if not scene_sample:
+		return
+	restore_motion()
+	pose_store.release(pose_slot, pose_store.generations[pose_slot])
+	pose_store = null
+	pose_slot = -1
+	scene_sample = false
+
+
 func restore_motion() -> void:
 	if range_bound:
 		range_bound = false
+		var read_speeds := _resume_pending or not _held_in_range
 		_held_in_range = false
-		if _resume_pending:
+		if read_speeds:
 			_resume_pending = false
 			var speeds: Vector2 = pose_store.native.resumed_speed_at(pose_slot)
 			if speeds.x >= 0.0:
@@ -83,12 +103,19 @@ static var callback_revision := 0
 
 var _body: Node3D = null
 var _baked_path: BakedPathDataScript = null
+var _route_world: RefCounted
+var _route_handle := 0
 var _seg_cursor: int = 0
 
 var progress: float = 0.0:
 	get:
+		if _route_world != null:
+			return _route_world.route_progress(_route_handle)
 		return pose_store.native.distance_at(pose_slot) if range_bound else progress
 	set(value):
+		if _route_world != null:
+			snap_to_distance(value)
+			return
 		if range_bound:
 			restore_motion()
 		progress = value
@@ -161,6 +188,18 @@ func bind_body(body: Node3D) -> void:
 	reset_motion_sample()
 
 
+## Legacy movement effects can use an ordinary Enemy facade. The shared
+## path is for closest-point queries only. TDCombatWorld owns its progress.
+func bind_world_route(body: Node3D, world: RefCounted, handle: int, path: BakedPathDataScript = null) -> void:
+	_body = body
+	_route_world = world
+	_route_handle = handle
+	_baked_path = path
+	if world != null:
+		lane_offset = world.route_lane(handle)
+		v_offset = world.route_height(handle)
+
+
 func set_baked_path(baked_path: BakedPathDataScript, p_lane_offset: float = 0.0, snap_to_progress: bool = true) -> void:
 	restore_motion()
 	_baked_path = baked_path
@@ -175,24 +214,30 @@ func get_baked_path() -> BakedPathDataScript:
 
 
 func get_total_length() -> float:
+	if _route_world != null:
+		return _route_world.route_length()
 	return _baked_path.total_length if _baked_path != null else 0.0
 
 
 func get_progress_ratio() -> float:
-	if _baked_path == null or _baked_path.total_length <= 0.001:
+	var total := get_total_length()
+	if total <= 0.001:
 		return 0.0
-	return clampf(progress / _baked_path.total_length, 0.0, 1.0)
+	return clampf(progress / total, 0.0, 1.0)
 
 
 func set_progress_distance(dist: float) -> void:
+	if _route_world != null:
+		snap_to_distance(dist)
+		return
 	progress = maxf(0.0, dist)
 	snap_to_distance(progress)
 
 
 func set_progress_ratio(ratio: float) -> void:
-	if _baked_path != null and _baked_path.total_length > 0.001:
-		progress = clampf(ratio, 0.0, 1.0) * _baked_path.total_length
-		snap_to_distance(progress)
+	var total := get_total_length()
+	if total > 0.001:
+		set_progress_distance(clampf(ratio, 0.0, 1.0) * total)
 
 
 func get_move_direction() -> Vector3:
@@ -214,6 +259,18 @@ func reset_for_idle(desired_speed: float, can_move: bool) -> void:
 
 
 func snap_to_distance(dist: float) -> void:
+	if _route_world != null:
+		if _route_world.set_route_distance(_route_handle, dist, lane_offset, v_offset) and is_instance_valid(_body):
+			_prev_world_pos = _route_world.position_at(_route_handle)
+			_cached_yaw = _route_world.route_yaw(_route_handle)
+			_move_direction = Vector3(sin(_cached_yaw), 0, cos(_cached_yaw))
+			_has_motion_sample = _body.is_inside_tree()
+			var pose := Transform3D(Basis(Vector3.UP, _cached_yaw).scaled(_body.scale), _prev_world_pos)
+			if _has_motion_sample:
+				_body.global_transform = pose
+			else:
+				_body.transform = pose
+		return
 	restore_motion()
 	if _baked_path == null or not _baked_path.is_valid_path() or not is_instance_valid(_body):
 		return

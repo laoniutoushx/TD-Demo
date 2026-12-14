@@ -7,8 +7,18 @@ from pathlib import Path
 
 from m4_pack import verify_pack
 from export_m4_windows import sha256
-from m4_trace import WORK, analyze_steps, read_trace, summarize
+from m4_trace import (WORK, REGULAR, EXTREME, analyze_steps, read_trace, summarize,
+                      inspect_campaign_proof, compare_campaign_proofs, startup_failures,
+                      migration_diagnostics)
 from run_pressure import GODOT, ROOT
+from compare_m4_campaigns import ROSTER
+
+ROSTERS = {
+    REGULAR: dict.fromkeys(ROSTER, 5),
+    EXTREME: dict.fromkeys(["zhu_xian_crossbow", "zhen_yue_cannon", "flame_sovereign",
+                            "frost_empress", "jiu_xiao_thunder", "ba_gua_aura", "tide_emperor",
+                            "gravity_pylon", "storm_spirit", "starfall_oracle"], 3),
+}
 
 
 def verify_export(console):
@@ -48,7 +58,67 @@ def verify_export(console):
     return evidence, failures
 
 
+def capture_profile(flags):
+    """Test instrumentation may be present even on a default-profile capture."""
+    if "--combat-profile=candidate" in flags:
+        return "candidate"
+    if all(arg == "--" or arg.startswith("--m4-") for arg in flags):
+        return "default"
+    return "diagnostic"
+
+
+def world_coverage(report, story=False):
+    """Compare independent campaign and World counters, excluding warmup work.
+
+    'live' includes all enemies (also Boss/elite bindings), never towers.
+    'node_free' excludes permanently resident ordinary enemies. Temporary
+    render/selection proxies do not change the logical row's residency.
+    """
+    evidence = migration_diagnostics(report, story)
+    errors, delta = evidence["failures"], evidence["delta"]
+    if not delta:
+        return evidence
+    if not story and "TDCombatWorld" not in report.get("native_classes", []):
+        errors.append("missing TDCombatWorld")
+    snapshots = [("finish", report["world"], report.get("live"))]
+    if not story:
+        snapshots.append(("start", report["world_start"], report.get("initial_live")))
+    for label, sample, observed in snapshots:
+        if not story and sample["live"] != observed:
+            errors.append(f"World {label} population differs from campaign")
+        if sample["fallbacks"]:
+            errors.append(f"permanent ordinary enemy nodes at {label}")
+        if label == "start" and sample["ordinary"] == 0:
+            errors.append("no ordinary enemies in World")
+    if evidence["roster"]["ordinary_actor_admissions"]:
+        errors.append("ordinary enemies admitted as permanent actors")
+    if delta["script_hits"]:
+        errors.append("damage resolved through script proxies")
+    if delta["rejected"]:
+        errors.append("World rejected commands")
+    if not story and delta.get("growths"):
+        errors.append("World capacity grew during the measured window")
+    for key in ("spawned", "retired", "hits", "leases", "kills", "reused"):
+        if delta.get(key) == 0:
+            errors.append(f"no measured World {key}")
+    expected = {"kills": report.get("battle_kills" if story else "kills")}
+    if not story:
+        expected.update(hits=report.get("workload", {}).get("damaging_hits"),
+                        expirations=report.get("workload", {}).get("buff_expirations"))
+        if delta.get("spawned", 0) < report.get("reinforcements", 0):
+            errors.append("World missed reinforcements")
+    for key, total in expected.items():
+        if key in delta and delta[key] != total:
+            errors.append(f"World {key} differs from battle totals")
+    return evidence
+
+
 def native_failures(report, flags):
+    profile = capture_profile(flags)
+    if profile != "diagnostic":
+        return startup_failures(report, profile) + world_coverage(report)["failures"]
+    # Preserve the explicit micro-switch diagnostics for historical A/B runs.
+    # These can never certify a production campaign.
     required = {"--native-corridor": "TDCorridor", "--pose-authority": "TDEnemyPoses",
                 "--native-crowd-buffer": "TDCrowdBuffer", "--native-spatial": "TDSpatialQuery",
                 "--native-hud": "TDHudGeometry", "--native-buff-timeline": "TDBuffTimeline",
@@ -60,10 +130,28 @@ def native_failures(report, flags):
     if "--native-vitals" in flags:
         if not report.get("vitals_expected") or report.get("native_vitals") != report["vitals_expected"]:
             errors.append("native health bindings incomplete")
+    if "--unit-pool" in flags:
+        checks = ["movement_pool_growths", "vital_pool_growths", "cleanup_pool_growths",
+                  "control_pool_growths", "roster_growths", "visual_roster_growths", "movement_row_delta"]
+        if "--native-spatial" in flags:
+            checks.append("spatial_pool_growths")
+        if "--native-buff-timeline" in flags:
+            checks.append("event_pool_growths")
+        for name in checks:
+            if report.get(name) != 0:
+                errors.append(f"missing or nonzero {name}")
     if "--native-magic" in flags and report.get("workload", {}).get("native_magic_hits", 0) <= 0:
         errors.append("no native magic hits")
-    if "--spell-prefix" in flags and report.get("workload", {}).get("native_spell_span_hits", 0) <= 0:
+    if "--spell-prefix" in flags and report.get("scenario") != REGULAR and report.get("workload", {}).get("native_spell_span_hits", 0) <= 0:
         errors.append("no native spell spans")
+    for switch, key in (("--area-span", "native_area_span_hits"), ("--quiet-regen", "native_regen_ticks"),
+                        ("--vat-deaths", "vat_deaths"), ("--direct-aura", "passive_aura_leases"),
+                        ("--unit-pool", "unit_rig_reuses"), ("--pure-span", "native_pure_span_hits"),
+                        ("--initial-aura", "initial_aura_scans"), ("--aura-roster", "roster_scans")):
+        if report.get("scenario") == REGULAR and switch in ("--area-span", "--pure-span"):
+            continue
+        if switch in flags and report.get("workload", {}).get(key, 0) <= 0:
+            errors.append(f"uncovered campaign path {switch}")
     if "--native-spell" in flags and report.get("workload", {}).get("native_spell_hits", 0) <= 0:
         errors.append("no native spell hits")
     if "--native-bursts" in flags and report.get("workload", {}).get("native_burst_candidates", 0) <= 0:
@@ -73,15 +161,8 @@ def native_failures(report, flags):
     return errors
 
 
-def evaluate(report, trace, soak, release):
+def runtime_errors(report, release):
     failures = []
-    expected = {key: report.get("workload", {}).get(key, 0) for key in WORK.values()}
-    for key in ("kills", "reinforcements"):
-        expected[key] = report.get(key)
-    if trace.get("work_totals") != expected:
-        failures.append("frame counters disagree with battle totals")
-    if report.get("reason") != "finished" or report.get("trace_error") != 0:
-        failures.append("campaign did not finish")
     if report.get("release") != release or report.get("display") != "windows":
         failures.append("wrong runtime")
     if (report.get("renderer") != "forward_plus" or report.get("quality") != "high"
@@ -90,27 +171,85 @@ def evaluate(report, trace, soak, release):
     if (report.get("physics_hz") != 60 or report.get("arch") != "x86_64"
             or "RTX 3060" not in report.get("adapter", "")):
         failures.append("wrong hardware or physics rate")
-    if report.get("target") != 1000 or report.get("towers") != 30 or report.get("tower_types", 0) < 10:
+    return failures
+
+
+def evaluate_story(report, trace, stage, release):
+    failures = runtime_errors(report, release)
+    if (report.get("trace_error") != 0 or report.get("stage") != stage or report.get("seed") != 42
+            or not report.get("won") or not report.get("rewards_saved")
+            or report.get("waves") != list(range(1, 41 if stage == 1 else 21))):
+        failures.append("missing complete campaign victory, rewards or frame evidence")
+    actions = report.get("actions", [])
+    if (not report.get("kills") or not report.get("built") or not any("card" in row for row in actions)
+            or sum("built" in row for row in actions) != report.get("built")):
+        failures.append("missing campaign actions")
+    if trace.get("seconds", 0) < report.get("seconds", 0) - 10 or not trace.get("frame_peaks", {}).get("draws"):
+        failures.append("incomplete story frames")
+    failures.extend(item for item in trace["timing_failures"] if item != "incomplete_soak")
+    return failures
+
+
+def evaluate(report, trace, soak, release, scenario=EXTREME):
+    failures = runtime_errors(report, release)
+    expected = {key: report.get("workload", {}).get(key, 0) for key in WORK.values()}
+    for key in ("kills", "reinforcements"):
+        expected[key] = report.get(key)
+    if trace.get("work_totals") != expected:
+        failures.append("frame counters disagree with battle totals")
+    if report.get("reason") != "finished" or report.get("trace_error") != 0:
+        failures.append("campaign did not finish")
+    if report.get("target") != 1000 or report.get("towers") != 30 or report.get("tower_types") != len(ROSTERS[scenario]):
         failures.append("population or roster")
+    if (report.get("scenario") != scenario or report.get("roster") != ROSTERS[scenario]
+            or report.get("refill_limit") != (8 if scenario == REGULAR else 64)
+            or report.get("seed") != 20260401):
+        failures.append("unexpected scenario, roster, admission or seed")
+    activity = report.get("tower_activity", [])
+    if (len(activity) != 30 or any(row.get("tower") != name for row, name in
+                                  zip(activity, list(ROSTERS[scenario]) * (30 // len(ROSTERS[scenario]))))):
+        failures.append("missing or reordered tower activity")
+    elif soak and any(not row["actions"].get("scheduled") for row in activity):
+        failures.append("inactive tower during soak")
     if report.get("ticks", 0) < (36000 if soak else 600):
         failures.append("incomplete tick window")
     if trace["live_in_band_fraction"] < 0.95:
         failures.append("fewer than 95% of frames in the 950-1050 band")
-    if not report.get("kills") or not report.get("peak_leases") or not report.get("selection_updates"):
+    if not report.get("kills") or not report.get("peak_leases") or report.get("selection_updates", 0) < report.get("ticks", 0) // 60:
         failures.append("missing kills, buffs or interactions")
     for key in ("damaging_hits", "skill_releases", "buff_expirations", "completed_attacks"):
         if report.get("workload", {}).get(key, 0) <= 0:
             failures.append(f"missing {key}")
     if report.get("reinforcements", 0) <= 0:
         failures.append("no reinforcements")
+    if scenario == REGULAR and any(report.get("workload", {}).get(k, 0) <= 0
+                                   for k in ("splash_queries", "splash_candidates", "area_entries")):
+        failures.append("no regular splash or aura work")
     if soak and report.get("wave", 0) <= report.get("start_wave", 0):
         failures.append("no reinforcement wave")
     if soak:
-        if any(trace["frame_peaks"].get(name, 0) <= 0 for name in
-               ("draws", "gpu_ms", "hits", "area_queries", "area_candidates", "expirations", "reinforcements", "kills")):
+        required = ["draws", "gpu_ms", "hits", "expirations", "reinforcements", "kills"]
+        if scenario == EXTREME:
+            required.extend(["area_queries", "area_candidates"])
+        if any(trace["frame_peaks"].get(name, 0) <= 0 for name in required):
             failures.append("missing render or combat samples")
     failures.extend(name for name in trace["timing_failures"] if soak or name != "incomplete_soak")
     return failures
+
+
+def parity_failures(report, trace, scenario, profile):
+    """Fixed-clock replay proves behavior only. Never treat it as a timed run."""
+    errors = startup_failures(report, profile)
+    if (report.get("scenario") != scenario or report.get("roster") != ROSTERS[scenario]
+            or report.get("target") != 1000 or report.get("towers") != 30
+            or report.get("seed") != 20260401 or report.get("physics_hz") != 60
+            or report.get("reason") != "finished" or report.get("display") != "headless"
+            or report.get("trace_error") != 0 or report.get("ticks") != 600
+            or trace.get("ticks") != 600 or trace.get("physics", {}).get("ticks") != 600):
+        errors.append("incomplete or different fixed-clock replay")
+    if not trace.get("parity", {}).get("passed"):
+        errors.append("ordered state or event replay diverged")
+    return errors
 
 
 def main():
@@ -118,9 +257,22 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--release-console", type=Path)
     parser.add_argument("--soak", action="store_true")
+    parser.add_argument("--scenario", choices=ROSTERS, default=REGULAR)
+    parser.add_argument("--story", type=int, choices=(1, 2))
+    parser.add_argument("--parity-reference", type=Path,
+                        help="Compare a fixed 600-step replay with the three sidecars of this reference .bin")
     parser.add_argument("--godot", type=Path, default=GODOT)
     parser.add_argument("flags", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.story and (args.soak or args.scenario != REGULAR):
+        parser.error("a story is a complete standard campaign")
+    profile = capture_profile(args.flags)
+    if args.parity_reference:
+        if args.story or args.soak or args.release_console or profile == "diagnostic":
+            parser.error("parity compares a candidate or default development replay only")
+        for item in ("--m4-tick-trace", "--m4-state-proof", "--m4-diagnostics", "--profile-pulse"):
+            if item not in args.flags:
+                args.flags.append(item)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     release = args.release_console is not None
@@ -130,17 +282,22 @@ def main():
     log = out / "engine.log"
     if binary.exists() or log.exists():
         parser.error("use a new output folder for each capture")
-    command.extend(["--rendering-method", "forward_plus", "--resolution", "1920x1080",
-                    "--disable-vsync", "--log-file", str(log), "--",
-                    "--scale-real-soak" if args.soak else "--scale-real-combat",
-                    f"--m4-trace={binary.as_posix()}"])
+    fixture = ([f"--m4-story={args.story}"] if args.story else
+               ["--scale-real-soak" if args.soak else "--scale-real-combat", f"--m4-scenario={args.scenario}"])
+    if args.parity_reference or (not release and "--m4-dual-curse" in args.flags):
+        command.extend(["--headless", "--fixed-fps", "60", "--quit-after", "5100"])
+    else:
+        command.extend(["--rendering-method", "forward_plus", "--resolution", "1920x1080", "--disable-vsync"])
+    if release and ("--m4-dual-curse" in args.flags or "--m4-fixed-draft" in args.flags):
+        command.extend(["--fixed-fps", "60"])
+    command.extend(["--log-file", str(log), "--", *fixture, f"--m4-trace={binary.as_posix()}"])
     command.extend(arg for arg in args.flags if arg != "--")
     status = None
     failures = []
     try:
         with (out / "console.log").open("wb") as stream:
             status = subprocess.run(command, cwd=args.release_console.resolve().parent if release else ROOT,
-                                    stdout=stream, stderr=subprocess.STDOUT, timeout=2400 if args.soak else 600).returncode
+                                    stdout=stream, stderr=subprocess.STDOUT, timeout=2400 if args.soak or args.story else 600).returncode
     except subprocess.TimeoutExpired:
         failures.append("campaign timeout")
     except OSError as exc:
@@ -155,7 +312,8 @@ def main():
                   if line.startswith(("SCRIPT ERROR:", "ERROR:", "SHADER ERROR:"))]
         if release and any("invalid UID:" in line for line in lines + console):
             failures.append("Windows runtime used a fallback resource path")
-        markers = [line.removeprefix("M4_CAMPAIGN ") for line in lines if line.startswith("M4_CAMPAIGN ")]
+        marker = "M4_STORY " if args.story else "M4_CAMPAIGN "
+        markers = [line.removeprefix(marker) for line in lines if line.startswith(marker)]
         try:
             if len(markers) == 1 and isinstance(parsed := json.loads(markers[0]), dict):
                 report = parsed
@@ -163,23 +321,43 @@ def main():
                 failures.append("missing or duplicate campaign report")
         except ValueError:
             failures.append("malformed campaign report")
+    coverage = None
     try:
         frames = read_trace(binary)
-        trace = summarize(frames)
-        if "--m4-tick-trace" in args.flags:
+        trace = summarize(frames, args.scenario)
+        if profile != "diagnostic" or report.get("world"):
+            coverage = world_coverage(report, story=bool(args.story))
+        if not args.story and trace["ticks"] != report.get("ticks"):
+            failures.append("frame trace does not cover the campaign sample")
+        if "--m4-tick-trace" in args.flags and not args.story:
             if report.get("step_trace_error") != 0:
                 failures.append("physics trace write failed")
             trace["physics"] = analyze_steps(Path(str(binary) + ".ticks"), frames)
         if "--m4-state-proof" in args.flags:
-            proof = Path(str(binary) + ".proof")
             ticks = report.get("state_proof_ticks", 0)
-            if not ticks or ticks != report.get("ticks") or proof.stat().st_size != ticks * 32:
-                failures.append("incomplete campaign state proof")
+            if args.parity_reference:
+                trace["parity"] = compare_campaign_proofs(args.parity_reference, binary, 600)
+                proof = trace["parity"]["candidate"]
+            else:
+                proof = trace["proof"] = inspect_campaign_proof(binary, ticks)
+            if (ticks != report.get("ticks") or report.get("event_proof_error") != 0
+                    or proof["count"] != report.get("event_proof_count")
+                    or proof["counts"].get("hit") != report.get("workload", {}).get("damaging_hits")
+                    or proof["counts"].get("on_unit_killed") != report.get("kills")):
+                failures.append("incomplete campaign state or event proof")
             if args.soak:
                 failures.append("diagnostic state capture enabled during soak")
-        failures.extend(evaluate(report, trace, args.soak, release))
-        failures.extend(native_failures(report, args.flags))
-    except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+        if args.parity_reference:
+            failures.extend(parity_failures(report, trace, args.scenario, profile))
+        elif args.story:
+            failures.extend(evaluate_story(report, trace, args.story, release))
+            if profile != "diagnostic":
+                failures.extend(startup_failures(report, profile))
+                failures.extend(coverage["failures"])
+        else:
+            failures.extend(evaluate(report, trace, args.soak, release, args.scenario))
+            failures.extend(native_failures(report, args.flags))
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
         failures.append(f"invalid campaign evidence {exc}")
     if errors or status != 0:
         failures.append("runtime errors or abnormal exit")
@@ -187,8 +365,15 @@ def main():
     if release:
         build, export_failures = verify_export(args.release_console)
         failures.extend(export_failures)
-    summary = dict(command=command, build=build, campaign=report, trace=trace, errors=errors[:25], soak=args.soak,
-                   exit_code=status, failures=failures, release_soak_passed=release and args.soak and not failures)
+    scenario = f"story_{args.story}" if args.story else args.scenario
+    certifiable = profile != "diagnostic" and set(args.flags).issubset(
+        {"--", "--combat-profile=candidate", "--m4-tick-trace"})
+    if args.soak and not certifiable:
+        failures.append("diagnostic arguments cannot certify a soak")
+    summary = dict(command=command, scenario=scenario, build=build, campaign=report, trace=trace, errors=errors[:25], soak=args.soak,
+                   profile=profile, world_coverage=coverage, exit_code=status, failures=failures,
+                   parity_passed=args.parity_reference is not None and not failures,
+                   release_soak_passed=release and args.soak and not failures)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({"failures": failures, "campaign": report, "interval_ms": trace and trace["interval_ms"]}))
     return int(bool(failures))

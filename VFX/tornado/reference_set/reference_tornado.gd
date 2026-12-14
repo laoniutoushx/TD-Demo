@@ -21,7 +21,6 @@ var _smoke: MultiMeshInstance3D
 var _volume: ShaderMaterial
 var _arcs: Array[MeshInstance3D] = []
 var _last_arc_tick: int = -1
-var _light: OmniLight3D
 var _contact: Decal
 var _height: float
 var _radius: float
@@ -71,14 +70,6 @@ func _ready() -> void:
  if style==8:
   for i in 11:
    _add_layer("FlameTongue%d"%i,_tongue(i),1,0.75,0.6,float(i)*0.71)
- if style in [1,3,4,6,8,9]:
-  _light=OmniLight3D.new()
-  _light.name="LocalScatterLight"
-  _light.position.y=1.0
-  _light.light_color=HIGHLIGHTS[style]
-  _light.omni_range=5.0 if style==8 else 3.6
-  VFXSystem.update_effect_light(_light, 0.0)
-  _visual.add_child(_light)
  reset_effect()
 
 func _mesh(key: String,verts: PackedVector3Array,uvs: PackedVector2Array,indices: PackedInt32Array) -> ArrayMesh:
@@ -339,8 +330,8 @@ func seek_preview(seconds: float) -> void:
   _volume.set_shader_parameter("flow_speed",flow_speed)
   _volume.set_shader_parameter("formation",formed)
  _contact.albedo_mix=formed
- if is_instance_valid(_light):
-  VFXSystem.update_effect_light(_light, formed*(1.7 if style==8 else 0.55)*(0.9+sin(age*13.0)*0.1))
+ if style in [1,3,4,6,8,9]:
+  VFXSystem.effect_light(_visual, Vector3.UP, HIGHLIGHTS[style], 5.0 if style==8 else 3.6, formed*(1.7 if style==8 else 0.55)*(0.9+sin(age*13.0)*0.1), 1)
  _update_instances(_debris,false,formed)
  _update_instances(_motes,true,formed)
  _update_smoke(formed)

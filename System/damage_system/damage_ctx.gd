@@ -38,13 +38,13 @@ var source: BaseUnit:
     get:
         return _source_ref.get_ref() as BaseUnit if _source_ref != null else null
     set(value):
-        _source_ref = weakref(value) if is_instance_valid(value) else null
+        _source_ref = value._cached_combat_reference() if is_instance_valid(value) else null
 var _target_ref: WeakRef
 var target: BaseUnit:
     get:
         return _target_ref.get_ref() as BaseUnit if _target_ref != null else null
     set(value):
-        _target_ref = weakref(value) if is_instance_valid(value) else null
+        _target_ref = value._cached_combat_reference() if is_instance_valid(value) else null
 var source_stats: Dictionary = {}
 var credit_ref: WeakRef
 var fired_by_illusion := false

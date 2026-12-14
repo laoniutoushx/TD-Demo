@@ -79,7 +79,7 @@ class _TimeLockPhantomZone extends RefCounted:
 		_def = p_def
 		_ctx = p_ctx
 		_source_ref = weakref(source)
-		_target_ref = weakref(target)
+		_target_ref = preload("res://System/combat/unit_reference.gd").retain(target)
 		zone_key = "time_lock:%d:%d" % [source.get_instance_id(), target.get_instance_id()]
 
 	func spawn_phantom() -> void:

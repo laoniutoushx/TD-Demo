@@ -16,7 +16,7 @@ func _ready() -> void:
 func _set_shield() -> void:
 	if is_instance_valid(unit):
 		var id := get_instance_id()
-		unit.runtime.temporary_shields[id] = maxf(value, 0.0)
+		unit.runtime.set_temporary_shield(id, maxf(value, 0.0))
 		unit.runtime.shield_expiry[id] = _on_shield_depleted
 
 
@@ -39,7 +39,7 @@ func _on_shield_depleted() -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(unit):
 		var id := get_instance_id()
-		unit.runtime.temporary_shields.erase(id)
+		unit.runtime.remove_temporary_shield(id)
 		unit.runtime.shield_expiry.erase(id)
 	if is_instance_valid(_vfx):
 		if is_instance_valid(SystemUtil.vfx_system):

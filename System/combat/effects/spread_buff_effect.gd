@@ -47,9 +47,20 @@ class _SpreadBuffRuntime extends EffectRuntime:
 			origin = WorldPose.position_of(target)
 		var source := ctx.get_source()
 		var applied := 0
-		for e in SkillSystem.query_enemies_or_all(origin, _def.radius, false):
+		var index := SkillSystem.mixed_enemy_index(_def.radius)
+		var excluded := int(target.get_meta(&"_world_proxy", 0)) if is_instance_valid(target) else 0
+		var members := index.query_radius_members(&"enemy", origin, _def.radius, false) if index != null else SkillSystem.query_enemies_or_all(origin, _def.radius, false)
+		for member in members:
 			if applied >= _def.max_targets:
 				break
+			var e: Variant = member
+			if member is int:
+				if member == excluded or not index._world.alive(member) or index.handle_position(member).distance_to(origin) > _def.radius:
+					continue
+				if bs.try_handle_status(member, bdef, source if is_instance_valid(source) else self, ctx.source_snapshot) != null:
+					applied += 1
+					continue
+				e = index.resolve_member(member, &"spread_recipient")
 			if not is_instance_valid(e) or e == target or not (e is BaseUnit):
 				continue
 			if not (e as BaseUnit).is_alive() or not (e as Node3D).is_inside_tree():

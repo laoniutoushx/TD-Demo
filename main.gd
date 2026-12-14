@@ -52,6 +52,11 @@ var cursor_policy: Node
 
 func _ready() -> void:
 	for argument in OS.get_cmdline_user_args():
+		if argument in ["--m4-story=1", "--m4-story=2"]:
+			var story := preload("res://tests/m4_story.gd").new()
+			add_child(story)
+			story.call_deferred("launch", self, int(argument.get_slice("=", 1)))
+			break
 		if argument in ["--scale-real-combat", "--scale-real-soak"]:
 			var benchmark := preload("res://tests/m4_campaign.gd").new()
 			add_child(benchmark)

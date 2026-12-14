@@ -325,10 +325,3 @@ fixed_fps = 60
 local_coords = true
 process_material = SubResource("ParticleProcessMaterial_emblem")
 draw_pass_1 = SubResource("QuadMesh_emblem")
-
-[node name="FlashLight" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9, 0)
-light_color = Color(1, 0.78, 0.3, 1)
-light_energy = 0.0
-omni_range = 8.0
-omni_attenuation = 1.5

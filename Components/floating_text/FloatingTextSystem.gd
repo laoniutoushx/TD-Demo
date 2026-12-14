@@ -19,6 +19,10 @@ const FAN_OFFSETS: Array[Vector3] = [
 ]
 
 var _active_buckets: Dictionary = {} # bucket_key -> { "node": Node3D, "created_ms": int, "last_ms": int }
+# Fan positions survive recycling. Only live buckets can merge another
+# hit when the allocation budget is exhausted. Count all damage channels.
+const CHANNEL_BITS := {&"phys_normal": 1, &"magic_normal": 2, &"pure": 4, &"phys_crit": 8, &"spell_crit": 16}
+var _bucket_channels: Dictionary = {}
 var _target_fan_slots: Dictionary = {} # target_id -> int
 # Revisit a bounded number of historic fan offsets per frame during long waves.
 var _fan_ids: Array[int] = []
@@ -66,6 +70,8 @@ func _create_instance() -> Node3D:
 
 
 func spawn(position: Vector3, text: String, color: Color = Color.WHITE, damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL) -> void:
+	if available_texts.is_empty() and get_child_count() >= max_pool_size:
+		return
 	var instance: Node3D = available_texts.pop_back() if not available_texts.is_empty() else _create_instance()
 	instance.global_position = position + Vector3(0, 1.5, 0)
 	instance.setup(text, color, damage_type)
@@ -74,8 +80,26 @@ func spawn(position: Vector3, text: String, color: Color = Color.WHITE, damage_t
 	set_process(true)
 
 
+func _drop_bucket(key: String, entry: Dictionary) -> void:
+	_active_buckets.erase(key)
+	var id: int = entry.target_id
+	var left: int = _bucket_channels[id] & ~int(entry.channel_bit)
+	if left == 0:
+		_bucket_channels.erase(id)
+		# Native fan offsets belong to the active buckets for this generation.
+		# They never enter the ObjectID sweep.
+		if id < 0:
+			_target_fan_slots.erase(id)
+	else:
+		_bucket_channels[id] = left
+
+
 func normal_damage_saturated(target_id: int) -> bool:
-	return not _target_fan_slots.has(target_id) and (
+	return not _bucket_channels.has(target_id) and normal_budget_full()
+
+
+func normal_budget_full() -> bool:
+	return (
 		(available_texts.is_empty() and get_child_count() >= max_pool_size)
 		or (_spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK
 			and Engine.get_physics_frames() == _spawn_budget_phys_frame
@@ -89,9 +113,21 @@ func spawn_damage(
 	damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL,
 	damage_category: DamageCtx.DamageCategory = DamageCtx.DamageCategory.AUTO
 ) -> Node3D:
+	var target_id := preload("res://System/combat/unit_reference.gd").hit_key(target) if is_instance_valid(target) else 0
+	return spawn_damage_key(target_id, position, amount, damage_type, damage_category)
+
+
+## Ordinary actors keep their ObjectID. Native consumers pass -handle, so
+## renting another script view of the same generation merges into one fan.
+func spawn_damage_key(
+	target_id: int,
+	position: Vector3,
+	amount: float,
+	damage_type: DamageCtx.DamageType = DamageCtx.DamageType.NORMAL,
+	damage_category: DamageCtx.DamageCategory = DamageCtx.DamageCategory.AUTO
+) -> Node3D:
 	if amount <= 0.0:
 		return null
-	var target_id: int = target.get_instance_id() if is_instance_valid(target) else 0
 	# A target without a fan slot cannot own a mergeable bucket. Existing
 	# targets still try to merge even after both spawn limits are reached.
 	if not _target_fan_slots.has(target_id):
@@ -117,7 +153,7 @@ func spawn_damage(
 			inst.accumulate_hit(amount, position + Vector3(0.0, 1.5, 0.0))
 			entry["last_ms"] = now_ms
 			return inst as Node3D
-		_active_buckets.erase(bkey)
+		_drop_bucket(bkey, entry)
 
 	if available_texts.is_empty() and get_child_count() >= max_pool_size:
 		return null
@@ -131,7 +167,7 @@ func spawn_damage(
 		if _spawn_budget_used >= MAX_NEW_DAMAGE_TEXTS_PER_TICK:
 			return null
 		_spawn_budget_used += 1
-	if target_id != 0 and not _target_fan_slots.has(target_id):
+	if target_id > 0 and not _target_fan_slots.has(target_id):
 		_fan_ids.append(target_id)
 	var slot_idx: int = int(_target_fan_slots.get(target_id, 0))
 	_target_fan_slots[target_id] = (slot_idx + 1) % FAN_OFFSETS.size()
@@ -144,7 +180,11 @@ func spawn_damage(
 		_active_instances.append(instance)
 	set_process(true)
 	if target_id != 0:
+		var bit: int = CHANNEL_BITS[channel]
+		_bucket_channels[target_id] = int(_bucket_channels.get(target_id, 0)) | bit
 		_active_buckets[bkey] = {
+			"target_id": target_id,
+			"channel_bit": bit,
 			"node": instance,
 			"created_ms": now_ms,
 			"last_ms": now_ms,
@@ -170,7 +210,7 @@ func _recycle_instance(instance: Node3D) -> void:
 		if not bkey.is_empty() and _active_buckets.has(bkey):
 			var entry: Dictionary = _active_buckets[bkey]
 			if entry.get("node") == instance:
-				_active_buckets.erase(bkey)
+				_drop_bucket(bkey, entry)
 	if available_texts.size() >= max_pool_size:
 		instance.queue_free()
 	elif not available_texts.has(instance):
@@ -179,6 +219,7 @@ func _recycle_instance(instance: Node3D) -> void:
 
 func reset_session() -> void:
 	_active_buckets.clear()
+	_bucket_channels.clear()
 	_target_fan_slots.clear()
 	_fan_ids.clear()
 	_fan_cursor = 0

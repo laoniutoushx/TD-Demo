@@ -1,0 +1,321 @@
+extends SceneTree
+## Deterministic, renderer-independent World load. Do not use for FPS certification.
+const COUNT := 1000
+const STEPS := 600
+const DT := 1.0 / 60.0
+const BURST := 90
+const LIFE := 10000.0
+var _ids := PackedInt32Array()
+var _offset := PackedFloat64Array()
+var _progress := PackedFloat64Array()
+var _centers := PackedVector3Array()
+var _events := []
+var _world: Variant
+var _rng := RandomNumberGenerator.new()
+var _next_target := 0
+var _kill := PackedFloat64Array([3, 20000, 1, 1, 0, .15, 1, 0, 1, 0, 1, 0])
+
+
+func _initialize() -> void:
+	if not OS.is_debug_build():
+		printerr("This contract uses GDScript assertions. Run it with the development executable.")
+		quit(2)
+		return
+	var folder := "native-flight-stage" if "--stage" in OS.get_cmdline_user_args() else "native-flight"
+	var desc := ProjectSettings.globalize_path("res://.godot/%s/flight_step.gdextension" % folder)
+	if not GDExtensionManager.is_extension_loaded(desc):
+		GDExtensionManager.load_extension(desc)
+	if not ClassDB.class_exists(&"TDCombatWorld"):
+		push_error("Missing TDCombatWorld")
+		quit(2)
+		return
+	call_deferred("_run")
+
+
+func _open(id: int) -> Variant:
+	var w: Variant = ClassDB.instantiate(&"TDCombatWorld")
+	assert(w.start_session(id, COUNT + 32))
+	var enemy := PackedFloat64Array([LIFE, 0, 1, 10, .25, 30, 20, 0, 0, 0, .1, .25, .1, 0, 1, 1, 1, 0, 1, 8])
+	var modifiers := PackedFloat64Array([1, 2, .5, 0, 24, 0, 5, 0])
+	# Timed slow, stun, presence aura and an explicitly script-only definition.
+	var buffs := PackedFloat64Array([1, 0, .1, 0, 2, 1, 0, 64, 0, 1,
+		2, 0, .05, 0, 4, 1, 32, 0, 0, 0, 3, 1, 0, 0, 2, 1, 0, 0, 1, 1,
+		4, 2, 0, 0, 4, 1, 0, 16, 2, 0])
+	assert(not w.register_specs(2, enemy, buffs, modifiers))
+	assert(w.register_specs(1, enemy, buffs, modifiers))
+	assert(not w.supports_buff(4))
+	assert(w.set_path(PackedVector3Array([Vector3.ZERO, Vector3.BACK*40, Vector3.BACK*100]),
+		PackedVector3Array([Vector3.RIGHT, Vector3.RIGHT, Vector3.RIGHT]), PackedFloat32Array([0, 40, 100])))
+	return w
+
+
+func _record(h: int, serial: int, _hp: float, _shell: float, _shield: float, _critical: bool, _broken: bool, killed: bool) -> void:
+	_events.append([h, serial, killed])
+	if killed:
+		assert(not _world.alive(h))
+		assert(not _world.query_radius(Vector3.ZERO, 100, true).has(h))
+		if _next_target:
+			var child := _next_target
+			_next_target = 0
+			_world.submit_damage_batch(PackedInt64Array([child]), _kill, _rng, _record)
+
+
+func _contracts() -> void:
+	_world = _open(1)
+	var ids := PackedInt32Array([1,1,1])
+	var offsets := PackedFloat64Array([0,0,0])
+	var handles: PackedInt64Array = _world.spawn_batch(ids, 1, PackedFloat64Array([1,2,3]), offsets)
+	assert(handles.size() == 3 and _world.query_radius(Vector3.BACK*2,1,true) == handles)
+	var first := handles[0]
+	var middle := handles[1]
+	var last := handles[2]
+	var other: Variant = _open(2)
+	var peers: PackedInt64Array = other.spawn_batch(ids, 1, offsets, offsets)
+	assert(not other.valid(first) and not _world.valid(peers[0]))
+	other.end_session()
+	assert(not other.valid(peers[0]) and other.attach(1) == 0)
+	var one := PackedInt64Array([middle])
+	var slow: PackedInt64Array = _world.submit_buff_batch(one, first, 1, -1)
+	assert(slow[0] > 0 and _world.row_state(middle)[7] == .5)
+	var stop: PackedInt64Array = _world.submit_buff_batch(one, first, 2, .05)
+	var stop2: PackedInt64Array = _world.submit_buff_batch(one, first, 2, .075)
+	_world.advance_motion(DT)
+	assert(_world.position_at(middle).z == 2)
+	_world.advance_status(.05)
+	assert(_world.row_state(middle)[10] == 32 and not _world.release_buff(stop[0]))
+	_world.advance_status(.025)
+	assert(_world.row_state(middle)[10] == 0 and not _world.release_buff(stop2[0]))
+	_world.advance_status(.025)
+	assert(_world.row_state(middle)[7] == 1 and not _world.release_buff(slow[0]))
+	assert(_world.reconcile_aura(first,3,1.3,-1,1))
+	assert(_world.reconcile_aura(first,3,1.3,-1,1))
+	assert(_world.active_lease_count() == 2 and _world.metrics().zone_stay == 2)
+	assert(_world.row_state(middle)[5] == 15 and _world.row_state(last)[5] == 10)
+	_world.remove_aura(first,3)
+	assert(_world.active_lease_count() == 0 and _world.row_state(middle)[5] == 10)
+	var aura: PackedInt64Array = _world.submit_buff_batch(one, first, 3, -1)
+	assert(aura[0] > 0 and _world.row_state(middle)[5] == 15)
+	var hit := PackedFloat64Array([2,100,1,1,0,.15,1,0,1,0,1,0])
+	assert(_world.submit_damage_batch(one, hit,_rng,Callable()) == 1)
+	assert(_world.health(middle) == LIFE - 25 and _world.row_state(middle)[3] == 0)
+	var pure := PackedFloat64Array([3,0,1,1,0,0,1,0,1,.01,1,0])
+	assert(_world.submit_damage_batch(one,pure,_rng,Callable()) == 1 and _world.health(middle) == LIFE - 115)
+	_next_target = last
+	assert(_world.submit_damage_batch(handles, _kill, _rng, _record) == 2)
+	assert(_events == [[first,3,true],[last,4,true],[middle,5,true]])
+	assert(not _world.release_buff(aura[0]))
+	assert(_world.drain_deaths() == PackedInt64Array([first,last,middle]))
+	assert(_world.retire_batch(handles) == 3 and _world.retire_batch(handles) == 0)
+	var fresh: PackedInt64Array = _world.spawn_batch(ids,1,offsets,offsets)
+	assert(fresh != handles and not _world.valid(first))
+	var saved := _rng.state
+	hit[7] = 0.5
+	assert(_world.submit_damage_batch(handles,hit,_rng,Callable()) == 0 and _rng.state == saved)
+	var comparison := RandomNumberGenerator.new()
+	comparison.state = saved
+	var rolled := comparison.randf()
+	assert(_world.submit_damage_batch(PackedInt64Array([fresh[0]]),hit,_rng,Callable()) == 1)
+	assert(_rng.state == comparison.state and rolled >= 0.0)
+	assert(_world.metrics().growths == 0 and _world.metrics().reused == 3)
+	_world.end_session()
+	print("M4_WORLD_CONTRACTS_OK")
+
+
+func _ordered_expiry_contract() -> void:
+	var w: Variant = _open(7)
+	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1]), 1, PackedFloat64Array([2]), PackedFloat64Array([0]))
+	var first: PackedInt64Array = w.submit_buff_batch(hs, 0, 2, 0.05, true)
+	assert(first[0] and w.ordered_lease_count() == 1)
+	w.advance_status(0.05)
+	# Numeric state must survive until the ordered expiry effect has run.
+	assert(w.row_state(hs[0])[10] == 32 and w.metrics().expirations == 0)
+	assert(w.renew_ordered_buff(first[0], 0.2))
+	w.advance_status(0.05)
+	assert(w.release_ordered_buff(first[0], false))
+	assert(w.metrics().expirations == 0 and w.row_state(hs[0])[10] == 0)
+	var second: PackedInt64Array = w.submit_buff_batch(hs, 0, 2, 0.05, true)
+	assert(second[0] != first[0] and not w.renew_ordered_buff(first[0], 1.0))
+	w.advance_status(0.1)
+	assert(w.release_ordered_buff(second[0], true))
+	assert(w.metrics().expirations == 1 and w.ordered_lease_count() == 0)
+	assert(not w.release_ordered_buff(second[0], true))
+	w.end_session()
+	print("M4_ORDERED_EXPIRY_OK")
+
+
+func _hud_projection_contract() -> void:
+	var w: Variant = _open(6)
+	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1]), 1, PackedFloat64Array([2]), PackedFloat64Array([0]))
+	var inventory: Dictionary = load("res://tests/m4_render_inventory.gd").new().capture(root)
+	assert(inventory.nodes > 0)
+	var bars: Variant = ClassDB.instantiate(&"TDHudGeometry")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.position = Vector3(3, 9, 19)
+	cam.look_at(Vector3.ZERO)
+	cam.h_offset = 0.35
+	cam.v_offset = -0.25
+	var anchors := PackedFloat32Array([1.75])
+	for mode in [Camera3D.PROJECTION_PERSPECTIVE, Camera3D.PROJECTION_ORTHOGONAL]:
+		cam.projection = mode
+		cam.size = 30.0
+		bars.reset()
+		var point: Vector3 = w.position_at(hs[0]) + Vector3.UP * anchors[0]
+		var scale := clampf(21.0 / cam.global_position.distance_to(point), 0.78, 1.02)
+		var pixel := (cam.unproject_position(point) - Vector2(48, 20) * scale).round()
+		assert(bars.project_world(w, cam, root.get_visible_rect(), 0.0, hs[0], PackedInt64Array(), anchors) == 1)
+		assert(bars.geometry(0)[1][0] == pixel)
+	cam.rotate_y(PI)
+	bars.reset()
+	assert(bars.project_world(w, cam, root.get_visible_rect(), 0.0, hs[0], PackedInt64Array(), anchors) == 0)
+	cam.free()
+	w.end_session()
+	print("M4_WORLD_PROJECTION_OK")
+
+
+func _ordered_zone_contract() -> void:
+	var w: Variant = _open(6)
+	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1, 1, 1]), 1,
+		PackedFloat64Array([0, 1, 2]), PackedFloat64Array([0, 0, 0]))
+	var roster: Variant = ClassDB.instantiate(&"TDAuraRoster")
+	var epoch: int = roster.begin_mixed_scan()
+	var order := [hs[0], hs[1], hs[2]]
+	var admitted := []
+	w.set_view(hs[1], true)
+	assert(w.enter_ordered_zone(roster, epoch, order, 0, 42, 1, .1, admitted) == 1)
+	assert(admitted.size() == 2 and admitted[0] == hs[0] and admitted[1] != 0)
+	roster.finish_mixed_scan(epoch)
+	# A new scan invalidates the previous epoch.
+	roster.begin_mixed_scan()
+	assert(w.enter_ordered_zone(roster, epoch, order, 1, 42, 1, .1, admitted) == -1)
+	w.set_view(hs[1], false)
+	var other: Variant = ClassDB.instantiate(&"TDAuraRoster")
+	epoch = other.begin_mixed_scan()
+	assert(w.enter_ordered_zone(other, epoch, order, 0, 42, 1, .1, admitted) == 1)
+	assert(admitted == [hs[0], 0])
+	assert(w.enter_ordered_zone(other, epoch, order, 1, 42, 1, .1, admitted) == 3)
+	assert(admitted.size() == 4 and w.active_lease_count() == 3)
+	other.finish_mixed_scan(epoch)
+	w.end_session()
+
+
+func _mixed_aura_contract() -> void:
+	var w: Variant = _open(5)
+	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1, 1, 1]), 1,
+		PackedFloat64Array([0, 1, 2]), PackedFloat64Array([0, 0, 0]))
+	var roster: Variant = ClassDB.instantiate(&"TDAuraRoster")
+	var members := []
+	var epoch: int = w.reconcile_mixed_aura(hs[0], 3, 8.0, roster, [], members)
+	assert(epoch > 0 and w.metrics().zones == 1)
+	var admitted := []
+	var order := [hs[1], hs[2]]
+	w.set_view(hs[2], true)
+	assert(w.submit_mixed_buff_batch(hs[0], 3, epoch, order, 0, -1, 1, admitted) == 1)
+	assert(admitted == [hs[1]] and w.armor_at(hs[1]) == 15 and w.armor_at(hs[2]) == 10)
+	assert(w.active_lease_count() == 1 and w.mixed_lease_count() == 1)
+	assert(w.enter_handle_aura(hs[2], 3, hs[0]))
+	assert(w.mark_exit(hs[1]) and w.armor_at(hs[1]) == 15)
+	assert(w.mark_exit(hs[0]) and w.armor_at(hs[2]) == 15)
+	assert(w.leave_handle_aura(hs[1], 3) and w.armor_at(hs[1]) == 10)
+	assert(w.retire(hs[0]) and w.armor_at(hs[2]) == 10)
+	assert(w.mixed_lease_count() == 0 and w.active_lease_count() == 0 and w.metrics().zones == 0)
+	assert(not w.enter_handle_aura(hs[1], 3, hs[0]))
+	w.end_session()
+
+
+func _captured_contract() -> void:
+	var w: Variant = _open(4)
+	var positions := PackedFloat64Array([0, 1, 2, 3, 4, 5, 6])
+	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1,1,1,1,1,1,1]), 1, positions,
+		PackedFloat64Array([0,0,0,0,0,0,0]))
+	for h in hs:
+		w.set_shield(h, 0)
+	var command := PackedFloat64Array([3, 7, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, -1, 0])
+	var packet := []
+	w.set_view(hs[3], true)
+	var order := Array(hs)
+	order.append(self)
+	var before := _rng.state
+	assert(w.apply_damage_batch_packed(order, 0, command, _rng, Vector3.ZERO, 8, hs[1], true, 0, {}, packet) == 3)
+	assert(_rng.state == before and packet == [2, hs[3]])
+	assert(w.apply_damage_batch_packed(order, 3, command, _rng, Vector3.ZERO, 8, 0, false, hs[3], {}, packet) == 1)
+	assert(packet[2] == hs[3] and packet[3] == 7 and not packet[10])
+	w.set_health(hs[3], w.health(hs[3]) - packet[3])
+	w.set_view(hs[5], true)
+	assert(w.apply_damage_batch_packed(order, 4, command, _rng, Vector3.ZERO, 8, 0, true, 0, {}, packet) == 1)
+	assert(packet == [1, hs[5]])
+	for i in hs.size():
+		assert(w.health(hs[i]) == (LIFE if i in [1, 5, 6] else LIFE-7))
+	w.set_view(hs[5], false)
+	assert(w.set_health(hs[5], 4))
+	assert(w.apply_damage_batch_packed(order, 5, command, _rng, Vector3.ZERO, 8, 0, true, 0, {}, packet) == 1)
+	assert(packet[2] == hs[5] and packet[10] and w.health(hs[5]) == 4 and w.health(hs[6]) == LIFE)
+	w.set_health(hs[5], 0)
+	w.confirm_lethal(hs[5])
+	assert(w.apply_damage_batch_packed(order, 6, command, _rng, Vector3.ZERO, 5, 0, true, 0, {}, packet) == 1)
+	assert(w.health(hs[6]) == LIFE)
+	w.end_session()
+	print("M4_CAPTURED_DAMAGE_OK")
+
+
+func _run() -> void:
+	_ordered_expiry_contract()
+	_hud_projection_contract()
+	_ordered_zone_contract()
+	_mixed_aura_contract()
+	_captured_contract()
+	_rng.seed = 20260401
+	_contracts()
+	if "--bench" not in OS.get_cmdline_user_args():
+		quit()
+		return
+	_world = _open(3)
+	for group in 10:
+		_centers.append(Vector3.BACK*(4+9*group))
+		for i in 100:
+			_ids.append(1)
+			_offset.append((i%5-2)*.2)
+			_progress.append(4+9*group+(i/5)*.02)
+	var samples := PackedInt64Array()
+	var commands := [PackedFloat64Array([1,12,1,1,.12,.15,1,0,1,0,1,0]),
+		PackedFloat64Array([2,15,1,1,.1,.15,1,.25,1.5,0,1,0]),
+		PackedFloat64Array([3,10,1,1,0,.15,1,0,1,0,1,0])]
+	var casts := 0
+	var dead := PackedInt64Array()
+	var handles := PackedInt64Array()
+	for tick in range(-BURST, STEPS):
+		var phase := posmod(tick,BURST)
+		var start := Time.get_ticks_usec()
+		if phase == 0:
+			handles = _world.spawn_batch(_ids,1,_progress,_offset)
+			assert(handles.size() == COUNT)
+		_world.advance_motion(DT)
+		for tower in 30:
+			var group := tower % 10
+			var targets: PackedInt64Array = _world.query_radius(_centers[group],3.0,true)
+			assert(targets.size() == 100)
+			if tower < 10:
+				assert(_world.reconcile_aura(handles[group*100],3,3.0,-1,1))
+			if tower < 10 and phase % 15 == 0:
+				_world.submit_buff_batch(targets,handles[group*100],1,-1)
+			var hit: PackedFloat64Array = _kill if phase == BURST-1 and tower >= 20 else commands[tower/10]
+			casts += _world.submit_damage_batch(targets, hit, _rng, Callable())
+		_world.advance_status(DT)
+		if phase == BURST-1:
+			dead = _world.drain_deaths()
+			assert(dead.size() == COUNT and _world.retire_batch(dead) == COUNT)
+		if tick >= 0:
+			samples.append(Time.get_ticks_usec()-start)
+	var totals: Dictionary = _world.metrics()
+	assert(totals.zone_scans == (STEPS+BURST)*10 and totals.zones == COUNT)
+	assert(casts == (STEPS+BURST)*3000 and totals.growths == 0 and totals.kills == 7000)
+	samples.sort()
+	var p95 := samples[ceili(STEPS * .95) - 1]
+	var sum_us := 0
+	for v in samples:
+		sum_us += v
+	print("M4_WORLD_BENCH ",JSON.stringify({"measured_steps":STEPS,"warmup":BURST,"hits_per_step":3000,
+		"mean_us":float(sum_us)/STEPS,"p95_us":p95,"p99_us":samples[ceili(STEPS*.99)-1],"max_us":samples[-1],
+		"totals_including_warmup":totals}))
+	_world.end_session()
+	quit(0 if p95 <= 1500 else 1)

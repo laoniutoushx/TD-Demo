@@ -2,6 +2,8 @@
 class_name BloodDecalSystem
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 ## 血液变体预设枚举
 enum BloodVariant {
 	HEAVY_POOL,         # 聚稠大血泊 (重击/倒地/大体型)
@@ -26,6 +28,7 @@ const VARIANT_SCENE_PATHS = {
 }
 
 const MAX_BLOOD_DECALS := 48
+static var _reuse_decals := CombatRuntime.has(&"reuse-decals")
 static var _cached_scenes: Dictionary = {}
 static var _active_decals: Array[WeakRef] = []
 
@@ -188,9 +191,22 @@ static func _spawn_single_decal(parent: Node3D, variant: BloodVariant, size_3d: 
 	if not sc:
 		return null
 		
-	var decal: Decal = sc.instantiate() as Decal
-	if not decal:
-		return null
+	# Only reuse the scene already due for FIFO eviction. New variants,
+	# custom scripts and cross-session parents always get a fresh instance.
+	var decal: Decal
+	if _reuse_decals and _active_decals.size() >= MAX_BLOOD_DECALS:
+		var first := _active_decals[0].get_ref() as BloodDecal
+		if (first != null and first.is_inside_tree() and not first.is_queued_for_deletion()
+				and first.get_parent() == parent and first.get_script() == BloodDecal
+				and first.scene_file_path == sc.resource_path and sc.resource_path == VARIANT_SCENE_PATHS[variant]
+				and first.get_child_count() == 0 and first._is_managed and not first.tree_exiting.has_connections()):
+			_active_decals.pop_front()
+			first.restart_in_place()
+			decal = first
+	if decal == null:
+		decal = sc.instantiate() as Decal
+		if not decal:
+			return null
 
 	while _active_decals.size() >= MAX_BLOOD_DECALS:
 		var oldest_ref: WeakRef = _active_decals.pop_front()
@@ -199,7 +215,8 @@ static func _spawn_single_decal(parent: Node3D, variant: BloodVariant, size_3d: 
 			(oldest as Node).queue_free()
 			break
 
-	parent.add_child(decal)
+	if decal.get_parent() == null:
+		parent.add_child(decal)
 	_active_decals.append(weakref(decal))
 	if decal.has_method("setup_blood"):
 		decal.setup_blood(size_3d, world_pos, yaw, tint)

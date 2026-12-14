@@ -33,7 +33,6 @@ var _core: Node3D
 var _aura: Node3D
 var _flash: Node3D
 var _shards: MultiMeshInstance3D
-var _light: OmniLight3D
 var _samples: Array = []
 var _preview := false
 var _base_scale := Vector3.ONE
@@ -244,12 +243,6 @@ func _build() -> void:
  _shards.multimesh.mesh = shard_mesh
  _shards.multimesh.instance_count = density
  add_child(_shards)
- if dynamic_light:
-  _light = OmniLight3D.new()
-  _light.light_color = _hot()
-  _light.omni_range = 3.0
-  _light.shadow_enabled = false
-  add_child(_light)
  _built = true
 
 func reset_effect() -> void:
@@ -327,8 +320,8 @@ func _update(time: float) -> void:
  for mat in _sprites:
   var fade := maxf(0.0,1.0-time/0.10) if mat.get_shader_parameter("shape") == 1 else (1.0-dissolve)
   mat.set_shader_parameter("opacity",float(mat.get_meta("base_opacity"))*fade)
- if _light:
-  VFXSystem.update_effect_light(_light, maxf(0.0,1.0-time/0.12)*0.8 if impact else 0.32)
+ var energy := maxf(0.0,1.0-time/0.12)*0.8 if impact else 0.32
+ VFXSystem.effect_light(self, Vector3.ZERO, _hot(), 3.0, energy if dynamic_light else 0.0, 0)
  _update_fragments(time)
 
 func _update_fragments(time: float) -> void:

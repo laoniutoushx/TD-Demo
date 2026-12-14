@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -33,6 +35,30 @@ func _run() -> void:
 		e.set_physics_process(false)
 		idx.update_unit(&"enemy", e)
 		enemies.append(e)
+
+	# A unit can die before its first query while its corpse is still in the tree.
+	var early = main.unit_system.create_unit(enemy_def, 1)
+	level.add_child(early)
+	early.global_position = positions[0]
+	idx.register_unit(&"enemy", early)
+	var early_id: int = early.get_instance_id()
+	var pool := CombatRuntime.has(&"unit-pool") and CombatRuntime.has(&"timed-control-store")
+	var controls: ControlService = main.buff_system.buff_service.control_service
+	if pool:
+		assert(controls._registered_units.has(early_id))
+	early.do_logical_death("killed")
+	if pool:
+		assert(not controls._registered_units.has(early_id))
+		assert(early._sim_row == -1 and early._visual_row == -1 and early._shadow_row == -1)
+		var free_before := controls._bank_top
+		early.do_logical_death("killed")
+		assert(controls._bank_top == free_before)
+		print("M4_IDLE_RETIRE_OK")
+	assert(not idx._groups[&"enemy"].unit_cell.has(early_id))
+	idx.query_radius(&"enemy", Vector3.ZERO, 4.0, true)
+	assert(not idx._groups[&"enemy"].unit_cell.has(early_id))
+	assert(not idx.get_all_units(&"enemy").has(early))
+	print("M4_PENDING_DEATH_OK")
 
 	# 1. Planar vs 3D distance parity
 	var planar_hits: Array = skill_sys.query_combat_units(&"enemy", Vector3.ZERO, 4.0, true)

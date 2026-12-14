@@ -193,6 +193,7 @@ func apply(_buff: Buff, _reference: Variant = null, target: Variant = null) -> v
 	buff.__buff_stack_num = 1
 
 	target.buff_map[code] = buff
+	_sync_proxy_burn(target)
 
 	buff.reference_instance = _reference
 	buff.unit = target
@@ -212,6 +213,7 @@ func apply(_buff: Buff, _reference: Variant = null, target: Variant = null) -> v
 	else:
 		target.buff_map.erase(code)
 		target.buff_map.erase(_id)
+		_sync_proxy_burn(target)
 		buff.free()
 		return
 
@@ -238,6 +240,7 @@ func remove(_buff: Buff, target: Variant):
 	# 删除 reference 实体上关联的 buff 信息
 	target.buff_map.erase(code)
 	target.buff_map.erase(_id)
+	_sync_proxy_burn(target)
 
 	# 移出 buff action_bar ui 界面
 	SignalBus.buff_exit.emit(_buff, target)
@@ -257,9 +260,15 @@ func _on_buff_exiting_tree(_buff: Buff, target: Variant):
 	var _id = str(_buff.code) + "&" + str(target.get_instance_id())
 	target.buff_map.erase(_buff.code)
 	target.buff_map.erase(_id)
+	_sync_proxy_burn(target)
 	_buff.remove(target)
 	__buff_inst_counter.erase(_id)
 	# print("buff exit %s" % __buff_inst_counter)
+
+
+func _sync_proxy_burn(target: Object) -> void:
+	if target.has_meta(&"_world_proxy") and target.has_method(&"sync_burn_state"):
+		target.sync_burn_state(buff_service)
 	
 
 

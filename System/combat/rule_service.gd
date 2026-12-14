@@ -57,6 +57,9 @@ func register_rule(
 		bucket = _by_unit_event.get_or_add(definition.event_name, {})
 		key = owner_id
 	bucket.get_or_add(key, []).append(lid)
+	if definition.scope == TriggerRuleDefinition.RuleScope.UNIT and definition.event_name == &"on_damage_dealt":
+		if is_instance_valid(owner) and owner.has_method(&"track_damage_owner"):
+			owner.track_damage_owner(true)
 	return CombatTypes.Lease.create(lid, gen, &"rule")
 
 
@@ -82,6 +85,10 @@ func release(lease: CombatTypes.Lease) -> void:
 		bucket[key].erase(lease.id)
 		if bucket[key].is_empty():
 			bucket.erase(key)
+			if def.scope == TriggerRuleDefinition.RuleScope.UNIT and def.event_name == &"on_damage_dealt":
+				var unit := instance_from_id(key)
+				if is_instance_valid(unit) and unit.has_method(&"track_damage_owner"):
+					unit.track_damage_owner(false)
 	lease.invalidate()
 
 
@@ -128,12 +135,29 @@ func has_listeners(event_name: StringName, source: Object, target: Object) -> bo
 	)
 
 
+# A tower may own rules that observe only damage received. Its outgoing
+# hits cannot invoke them. Self-damage and edited definitions stay observable.
+func _damage_owner_matches(owners: Dictionary, source: Object, target: Object) -> bool:
+	if is_instance_valid(target) and owners.has(target.get_instance_id()):
+		return true
+	if not is_instance_valid(source):
+		return false
+	var scoped: Array = owners.get(source.get_instance_id(), EMPTY_LISTENERS)
+	for lid in scoped:
+		var entry: Dictionary = _entries[lid]
+		var rule: TriggerRuleDefinition = entry.definition
+		var owner: WeakRef = entry.owner_ref
+		if (rule.get_script() != TriggerRuleDefinition or rule.scope != TriggerRuleDefinition.RuleScope.UNIT
+				or rule.match_owner_role != 2 or owner == null or owner.get_ref() != source):
+			return true
+	return false
+
+
 # Only skip a dispatch when every possible listener fails its first, built-in
 # predicate. Re-read live definitions so runtime edits do not stale a cache.
 func observes_normal_damage(source: Object, target: Object) -> bool:
 	var owners: Variant = _by_unit_event.get(&"on_damage_dealt")
-	if owners != null and ((is_instance_valid(source) and owners.has(source.get_instance_id()))
-			or (is_instance_valid(target) and owners.has(target.get_instance_id()))):
+	if owners != null and _damage_owner_matches(owners, source, target):
 		return true
 	var globals: Array = _by_event.get(&"on_damage_dealt", EMPTY_LISTENERS)
 	for lid in globals:
@@ -152,15 +176,83 @@ func observes_normal_damage(source: Object, target: Object) -> bool:
 	return false
 
 
-# Only global rules with pure built-in conditions can be rejected before
-# payload construction. Read live cooldowns: queued actions set them on
+# The caller has already excluded every matching unit-scoped rule.
+# Preserve publication even when no action could enter the trigger queue.
+func _subscription(def: TriggerRuleDefinition, lid: int) -> StringName:
+	return def.merge_group if def.merge_group != &"" else StringName("%s#%d" % [String(def.rule_id) if def.rule_id != &"" else "rule", lid])
+
+
+func _critical_boundary(rule: TriggerRuleDefinition, reason: StringName) -> bool:
+	const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
+	if Metrics.enabled:
+		Metrics.count("critical_boundary/%s/%s" % [rule.rule_id, reason])
+	return false
+
+
+func critical_dispatch_empty(secondary: bool, spell: bool, queue = null, root := "", depth := 0) -> bool:
+	var suppressed: Array[StringName] = []
+	var globals: Array = _by_event.get(&"on_damage_dealt", EMPTY_LISTENERS)
+	for lid in globals:
+		var entry: Dictionary = _entries[lid]
+		var rule: TriggerRuleDefinition = entry.definition
+		if rule.get_script() != TriggerRuleDefinition:
+			return _critical_boundary(rule, &"script")
+		if secondary and rule.ignore_secondary_events:
+			continue
+		var owner: WeakRef = entry.owner_ref
+		if owner != null and owner.get_ref() == null:
+			return _critical_boundary(rule, &"owner")
+		var rejected := false
+		for condition in rule.conditions:
+			if condition == null or condition.get_script() != RuleCondition:
+				return _critical_boundary(rule, &"condition_script")
+			match condition.kind:
+				RuleCondition.Kind.IS_CRITICAL:
+					rejected = not condition.bool_value
+				RuleCondition.Kind.IS_SPELL_CRITICAL:
+					rejected = spell != condition.bool_value
+				_:
+					return _critical_boundary(rule, &"condition_kind")
+			if rejected:
+				break
+		if rejected:
+			continue
+		if rule.cooldown_per_target:
+			return _critical_boundary(rule, &"per_target")
+		if rule.cooldown > 0.0 and float(_cooldowns.get(entry.counter_key, 0.0)) > 0.0:
+			continue
+		# Use exactly the counter key checked by the dispatcher before
+		# every_n_events. A target-scoped key was rejected above.
+		if rule.max_triggers_per_wave > 0 and int(_wave_counts.get(entry.counter_key, 0)) >= rule.max_triggers_per_wave:
+			continue
+		if rule.every_n_events > 0:
+			return _critical_boundary(rule, &"hit_counter")
+		if rule.scope != TriggerRuleDefinition.RuleScope.GLOBAL:
+			return _critical_boundary(rule, &"scope")
+		if queue == null:
+			return _critical_boundary(rule, &"queue_probe")
+		var subscription := _subscription(rule, lid)
+		if not queue.guaranteed_rejection(root, subscription, depth, suppressed.size()):
+			return _critical_boundary(rule, &"queue_live")
+		suppressed.append(subscription)
+	# Preserve dedup, rejection counters and the precise deferred queue boundary.
+	for subscription in suppressed:
+		queue.enqueue(root, subscription, depth, Callable())
+	return true
+
+
+func has_damage_owner(target_id: int) -> bool:
+	return _by_unit_event.has(&"on_damage_dealt") and _by_unit_event[&"on_damage_dealt"].has(target_id)
+
+
+# Only global rules with pure built-in conditions can skip dispatch.
+# Read live cooldowns after event publication. Queued actions set them on
 # execution, and may have been canceled or re-entered since the previous hit.
 func all_damage_rules_cooling(source: Object, target: Object) -> bool:
 	if _cooldowns.is_empty():
 		return false
 	var owners: Variant = _by_unit_event.get(&"on_damage_dealt")
-	if owners != null and ((is_instance_valid(source) and owners.has(source.get_instance_id()))
-			or (is_instance_valid(target) and owners.has(target.get_instance_id()))):
+	if owners != null and _damage_owner_matches(owners, source, target):
 		return false
 	var globals: Array = _by_event.get(&"on_damage_dealt", EMPTY_LISTENERS)
 	for lid in globals:
@@ -182,6 +274,8 @@ func all_damage_rules_cooling(source: Object, target: Object) -> bool:
 
 func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 	if payload == null:
+		return 0
+	if payload.event_name == &"on_damage_dealt" and all_damage_rules_cooling(payload.source, payload.target):
 		return 0
 	var is_secondary: bool = bool(payload.meta.get("is_secondary", false))
 	if payload.damage_ctx != null and payload.damage_ctx.is_secondary:
@@ -239,7 +333,7 @@ func dispatch(payload: CombatEventPayload, trigger_queue) -> int:
 				continue
 
 		var root_id: String = payload.root_id if not payload.root_id.is_empty() else "%s:%d" % [String(payload.event_name), lid]
-		var subscription: StringName = def.merge_group if def.merge_group != &"" else StringName("%s#%d" % [String(def.rule_id) if def.rule_id != &"" else "rule", lid])
+		var subscription: StringName = _subscription(def, lid)
 		var next_depth: int = payload.depth + 1
 
 		var action := Callable(self, &"_execute_entry").bind(lid, ckey, payload)

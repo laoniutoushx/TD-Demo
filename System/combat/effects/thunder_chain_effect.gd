@@ -17,6 +17,7 @@ class _ThunderChainRuntime extends EffectRuntime:
 	var _src_u: BaseUnit
 	var _tgt_u: BaseUnit
 	var _damaged_units: Array = []
+	var _visited_refs: Array[WeakRef] = []
 	var _waves_left: int = 0
 	var _interval: float = 0.1
 	var _accum: float = 0.0
@@ -49,15 +50,24 @@ class _ThunderChainRuntime extends EffectRuntime:
 			while _waves_left > 0:
 				_step_chain(false)
 				_waves_left -= 1
+		if _waves_left <= 0:
+			_visited_refs.clear()
 
 	func advance(delta: float) -> void:
 		if _waves_left <= 0 or disposed or not is_instance_valid(_skill):
+			_visited_refs.clear()
 			return
 		_accum += delta
 		while _accum >= _interval and _waves_left > 0:
 			_accum -= _interval
 			_step_chain(false)
 			_waves_left -= 1
+		if _waves_left <= 0:
+			_visited_refs.clear()
+
+	func dispose() -> void:
+		_visited_refs.clear()
+		super.dispose()
 
 	func _step_chain(is_first: bool) -> void:
 		if not is_instance_valid(_src_u) or not is_instance_valid(_skill):
@@ -67,6 +77,8 @@ class _ThunderChainRuntime extends EffectRuntime:
 		var unit_sys: Object = sys_util.get(&"unit_system") if is_instance_valid(sys_util) else null
 		var fire_pos: Node3D = null
 		if is_first:
+			if _src_u.has_meta(&"_world_proxy"):
+				_visited_refs.append(preload("res://System/combat/unit_reference.gd").retain(_src_u))
 			for fp in CommonUtil.get_fire_pos(_src_u):
 				if is_instance_valid(fp) and fp is Node3D:
 					fire_pos = fp
@@ -76,13 +88,21 @@ class _ThunderChainRuntime extends EffectRuntime:
 				_waves_left = 0
 				return
 			_src_u = _tgt_u
-			var candidates: Array = unit_sys.call(&"get_units_in_range", _src_u, _skill.match_range, BaseUnit.ARMOR_TYPE_ENUM.ENEMY)
-			var next_target := pick_nearest_unhit(_src_u, candidates, _damaged_units)
+			var next_target: BaseUnit
+			var skills: Variant = sys_util.get(&"skill_system")
+			if is_instance_valid(skills) and skills.spatial_index.has_handles():
+				var team: int = _get_autoload(^"SOS").main.player_controller.player_group_idx
+				next_target = skills.spatial_index.nearest_unhit_enemy(WorldPose.position_of(_src_u), _skill.match_range, team, _damaged_units)
+			else:
+				var candidates: Array = unit_sys.call(&"get_units_in_range", _src_u, _skill.match_range, BaseUnit.ARMOR_TYPE_ENUM.ENEMY)
+				next_target = pick_nearest_unhit(_src_u, candidates, _damaged_units)
 			if next_target == null:
 				_waves_left = 0
 				return
 			_tgt_u = next_target
 
+		if _tgt_u.has_meta(&"_world_proxy"):
+			_visited_refs.append(preload("res://System/combat/unit_reference.gd").retain(_tgt_u))
 		_damaged_units.append(_tgt_u)
 		_damaged_units.append(_src_u)
 		var vfx_system: Variant = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
@@ -108,8 +128,8 @@ class _ThunderChainRuntime extends EffectRuntime:
 			if vfx == null and vfx_name != "laser":
 				vfx = vfx_sys.call(&"create_vfx", "laser", VFXSystem.VFX_TYPE.RUNNING, true)
 			if vfx != null:
-				if not preset_path.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(preset_path):
-					var preset_res = ResourceLoader.load(preset_path)
+				if not preset_path.is_empty() and vfx.has_method("apply_preset"):
+					var preset_res := SkillSystem.lightning_preset(preset_path)
 					if preset_res != null:
 						vfx.call("apply_preset", preset_res)
 				if vfx.has_method("set_line_by_unit"):

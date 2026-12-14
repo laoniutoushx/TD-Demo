@@ -8,21 +8,22 @@ const COLUMNS := ["frame", "tick", "interval_us", "steps", "live", "queue",
 	"skills_us", "buffs_us", "rules_us", "level_us", "turret_us", "projectiles_us",
 	"spawn_us", "instantiate_us", "properties_us", "ready_us", "death_us",
 	"register_us", "hud_us", "crowd_us", "vfx_us", "vat_us", "hud_draw_us", "area_overlap_us",
-	"area_enter_us", "area_leave_us", "area_dispose_us", "attribute_us",
-	"hits", "area_queries", "area_candidates", "expirations", "reinforcements", "kills"]
+	"area_enter_us", "area_leave_us", "area_dispose_us", "attribute_us", "projectile_resolution_us",
+	"hits", "area_queries", "area_candidates", "expirations", "reinforcements", "kills",
+	"scene_draws", "shadow_draws", "canvas_draws", "scene_primitives", "shadow_primitives"]
 const SEGMENTS := ["enemy_simulation", "tower_targeting", "fullscreen_cast",
 	"buff_expiry", "physics_callbacks", "damage_resolution", "buff_periodic",
 	"skills", "buffs", "rules", "level_physics_total", "turret_physics_total", "projectile_advance",
 	"spawn_total", "spawn_instantiate", "spawn_properties", "spawn_ready", "enemy_logical_death",
 	"spawn_register", "healthbars", "crowd_director", "vfx", "crowd_vat", "hud_draw", "area_overlap_reconcile",
-	"area_enter", "area_leave", "area_dispose", "attribute_total"]
+	"area_enter", "area_leave", "area_dispose", "attribute_total", "projectile_resolution"]
 const WORK := ["damaging_hits", "skill_area_queries", "skill_area_candidates", "buff_expirations", "reinforcements", "kills"]
 # Separate physics-step records exclude rendering and frame-only callbacks.
 # The captured segments overlap. No wall-frame quantiles are derived from them.
 var _step_rows := PackedFloat64Array()
 var _step_count := 0
 var _step_previous := PackedInt64Array()
-var _step_columns := ["tick", "live"] + COLUMNS.slice(12)
+var _step_columns := ["tick", "live"] + COLUMNS.slice(12, 12 + SEGMENTS.size() + WORK.size())
 var _previous := PackedInt64Array()
 var _rows := PackedFloat64Array()
 var _pending := PackedInt64Array()
@@ -110,6 +111,12 @@ func frame(now: int, tick: int, live: int, queue: int, work: Dictionary = {}) ->
 		var total: int = work.get(WORK[i], 0)
 		_rows[offset + 12 + SEGMENTS.size() + i] = total - _previous[i]
 		_previous[i] = total
+	var passes := offset + 12 + SEGMENTS.size() + WORK.size()
+	_rows[passes] = RenderingServer.viewport_get_render_info(_viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	_rows[passes + 1] = RenderingServer.viewport_get_render_info(_viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	_rows[passes + 2] = RenderingServer.viewport_get_render_info(_viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_CANVAS, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	_rows[passes + 3] = RenderingServer.viewport_get_render_info(_viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+	_rows[passes + 4] = RenderingServer.viewport_get_render_info(_viewport, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
 	_count += 1
 	_time = now
 	_tick = tick

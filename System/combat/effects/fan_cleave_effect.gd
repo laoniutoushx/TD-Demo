@@ -1,6 +1,7 @@
 class_name FanCleaveEffect
 extends EffectDefinition
 
+const DamageResolver = preload("res://System/damage_system/damage_resolver.gd")
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
 @export var radius: float = 8.5
@@ -43,8 +44,7 @@ class _FanCleaveRuntime extends EffectRuntime:
 		else:
 			fwd_2d = fwd_2d.normalized()
 
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
-		var dmg_res_cls := load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 		var src_atk: float = float(source.get(&"attack_value")) if source.get(&"attack_value") != null else 0.0
 
 		if (_def.primary_bonus_flat > 0.0 or _def.primary_bonus_atk_ratio > 0.0) and primary.has_method(&"is_alive") and bool(primary.call(&"is_alive")):
@@ -58,7 +58,7 @@ class _FanCleaveRuntime extends EffectRuntime:
 			p_ctx.pierces_magic_immune = _def.pierces_magic_immune
 			p_ctx.hit_role = &"fan_cleave_primary"
 			ctx.apply_lineage_to_damage(p_ctx)
-			dmg_res_cls.apply_combat_context_defaults(p_ctx, source)
+			DamageResolver.apply_combat_context_defaults(p_ctx, source)
 			if primary.has_method(&"take_damage"):
 				primary.call(&"take_damage", p_ctx)
 
@@ -77,34 +77,58 @@ class _FanCleaveRuntime extends EffectRuntime:
 		var r_sq := _def.radius * _def.radius
 		var src_group: int = int(source.get(&"player_group")) if source.get(&"player_group") != null else 0
 
-		for node in SkillSystem.query_enemies_or_all(origin, _def.radius, true):
-			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
+		var index := SkillSystem.mixed_enemy_index(_def.radius)
+		var batch: Variant
+		var members := SkillSystem.sweep_members(index, origin, _def.radius)
+		var native: bool = preload("res://System/combat/combat_runtime.gd").native_emission_trial and index != null and src_group == 0 and index._world.has_method(&"gather_cleave")
+		var hits := []
+		var offsets := []
+		var cursor := 0
+		while cursor < members.size():
+			var member: Variant = members[cursor]
+			if native and member is int:
+				var end: int = index._world.gather_cleave(members, cursor, origin, fwd_2d, r_sq, min_dot, hits, offsets)
+				if end > cursor:
+					if hits.is_empty():
+						cursor = end
+						continue
+					if batch == null:
+						batch = load("res://System/combat/observed_skill_batch.gd").new()
+					var command := _cleave_context(ctx, source, null, cleave_dmg)
+					var consumed: int = batch.effect_hits(command, hits, 0)
+					if consumed > 0:
+						cursor = offsets[consumed - 1]
+						continue
+					# Unsupported source: return to the original ordered resolver.
+					native = false
+			cursor += 1
+			if not member is int and (not is_instance_valid(member) or not member is Node3D \
+					or not member.has_method(&"is_alive") or not member.is_alive()):
 				continue
-			if _def.exclude_primary and node == primary:
-				continue
-			if not bool(node.call(&"is_alive")):
-				continue
-			if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
-				continue
-			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
-				continue
-			var pos: Vector3 = WorldPose.position_of(node)
+			var pos: Vector3 = index.handle_position(member) if member is int else WorldPose.position_of(member)
 			var rel := Vector2(pos.x - origin.x, pos.z - origin.z)
 			var d_sq := rel.length_squared()
 			if d_sq > r_sq:
 				continue
 			if d_sq > 0.0001 and fwd_2d.dot(rel.normalized()) < min_dot:
 				continue
-			var f_ctx: Variant = dmg_ctx_cls.new(source, node, cleave_dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
-			f_ctx.is_secondary = true
-			f_ctx.ignore_defense = _def.ignore_defense
-			f_ctx.damage_category = int(_def.damage_category)
-			f_ctx.can_crit = _def.can_crit
-			f_ctx.can_spell_crit = _def.can_spell_crit
-			f_ctx.pierces_magic_immune = _def.pierces_magic_immune
-			f_ctx.hit_role = &"fan_cleave"
-			ctx.apply_lineage_to_damage(f_ctx)
-			dmg_res_cls.apply_combat_context_defaults(f_ctx, source)
+			var node: Object = member if not member is int else index.existing_proxy(member)
+			if member is int and node == null and src_group == 0:
+				if not index._world.is_node_free(member) or int(index._world.row_state(member)[10]) & (BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_TARGET):
+					continue
+				if batch == null:
+					batch = load("res://System/combat/observed_skill_batch.gd").new()
+				var direct := _cleave_context(ctx, source, node, cleave_dmg)
+				if batch.effect_hits(direct, [member], 0) == 1:
+					continue
+			node = index.resolve_member(member, &"fan_cleave") if member is int else member
+			if node == null or (_def.exclude_primary and node == primary) or (member is int and not bool(node.call(&"is_alive"))):
+				continue
+			if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
+				continue
+			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
+				continue
+			var f_ctx := _cleave_context(ctx, source, node, cleave_dmg)
 			if node.has_method(&"take_damage"):
 				node.call(&"take_damage", f_ctx)
 
@@ -114,3 +138,16 @@ class _FanCleaveRuntime extends EffectRuntime:
 				(source as Node).get_parent().add_child(vfx)
 				vfx.global_position = origin
 				CommonUtil.safe_look_at(vfx, origin, origin + Vector3(fwd_2d.x, 0.0, fwd_2d.y))
+
+	func _cleave_context(ctx: ExecutionContext, source: Object, node: Object, cleave_dmg: float) -> DamageCtx:
+		var f_ctx: Variant = DamageCtx.new(source, node, cleave_dmg, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+		f_ctx.is_secondary = true
+		f_ctx.ignore_defense = _def.ignore_defense
+		f_ctx.damage_category = int(_def.damage_category)
+		f_ctx.can_crit = _def.can_crit
+		f_ctx.can_spell_crit = _def.can_spell_crit
+		f_ctx.pierces_magic_immune = _def.pierces_magic_immune
+		f_ctx.hit_role = &"fan_cleave"
+		ctx.apply_lineage_to_damage(f_ctx)
+		DamageResolver.apply_combat_context_defaults(f_ctx, source)
+		return f_ctx

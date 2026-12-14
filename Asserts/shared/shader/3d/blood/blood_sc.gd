@@ -26,9 +26,23 @@ var _is_managed: bool = false
 static var _active_decals: Array[BloodDecal] = []
 const MAX_ACTIVE_DECALS: int = 48
 
+var _initial_fresh: Color
+var _initial_dried: Color
+
+
 func _ready() -> void:
+	_initial_fresh = fresh_color
+	_initial_dried = dried_color
 	_register_to_pool()
 	start_lifecycle()
+
+func restart_in_place() -> void:
+	_unregister_from_pool()
+	fresh_color = _initial_fresh
+	dried_color = _initial_dried
+	_register_to_pool()
+	start_lifecycle()
+
 
 func _exit_tree() -> void:
 	_unregister_from_pool()

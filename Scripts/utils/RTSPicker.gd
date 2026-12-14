@@ -1,5 +1,7 @@
 class_name RTSPicker extends RefCounted
 
+const ProxyPool = preload("res://System/unit_system/combat_proxy_pool.gd")
+
 ## 拾取结果上下文结构
 class PickResult extends RefCounted:
 	enum TargetType { NONE, GROUND, ENEMY, FRIEND, ITEM }
@@ -77,9 +79,56 @@ static func get_unit_screen_rect(camera: Camera3D, node: Node) -> Rect2:
 		return Rect2()
 	return _aabb_to_screen_rect(camera, get_unit_world_aabb(node))
 
+static func _score_candidate(target: Variant, aabb: AABB, order: int, origin: Vector3, ray: Vector3,
+		hits: Array[Dictionary], sticky: Array[Dictionary]) -> void:
+	var hit_pos = aabb.intersects_ray(origin, ray)
+	if hit_pos == null:
+		sticky.append({"node": target, "aabb": aabb, "id": order})
+		return
+	var hit_dist := origin.distance_to(hit_pos as Vector3)
+	var center_dist := ((aabb.get_center() - origin).cross(ray)).length()
+	hits.append({"node": target, "score": hit_dist + center_dist * 1.5, "dist": hit_dist, "id": order})
+
+
+static func _resolve_hit(target: Variant, pool: Variant, filter: Callable) -> Variant:
+	if not target is int:
+		return target
+	if not is_instance_valid(pool):
+		return null
+	var unit: BaseUnit = pool.borrow(target)
+	if not is_selectable(unit) or (filter.is_valid() and not filter.call(unit)):
+		return null
+	return unit
+
+
+static func _take_ranked_hits(entries: Array[Dictionary], pool: Variant, filter: Callable,
+		results: Array, first_only: bool, prefer_action_for: int) -> bool:
+	for entry in entries:
+		var target: Variant = _resolve_hit(entry.node, pool, filter)
+		if target == null:
+			continue
+		if not first_only:
+			results.append(target)
+		elif results.is_empty():
+			results.append(target)
+			# With a turret selected, keep the front friendly unit as a
+			# fallback while searching the same ranked hits for a chest/enemy.
+			if prefer_action_for < 0 or not target is BaseUnit or target.player_group != prefer_action_for:
+				return true
+		elif target is TreasureChest or (target is BaseUnit and target.player_group != prefer_action_for):
+			results[0] = target
+			return true
+	return false
+
+
 ## 4. 枚举光标下所有候选目标（3D AABB 射线命中 + 屏幕空间磁吸容差）
 ## 解决物体/模型重叠时，外框较大的单位遮挡内部或近中心单位/宝箱的问题
 static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callable = Callable(), tolerance_px: float = 20.0) -> Array:
+	return _pick(camera, screen_pos, filter, tolerance_px, false)
+
+
+static func _pick(camera: Camera3D, screen_pos: Vector2, filter: Callable, tolerance_px: float,
+		first_only: bool, prefer_action_for := -1) -> Array:
 	var results: Array = []
 	if not is_instance_valid(camera): return results
 	var ray_origin := camera.project_ray_origin(screen_pos)
@@ -97,23 +146,20 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 		if not is_selectable(node): continue
 		if has_filter and not filter.call(node): continue
 
-		var aabb := get_unit_world_aabb(node)
-		var nid: int = node.get_instance_id()
-		var hit_pos = aabb.intersects_ray(ray_origin, ray_dir)
-		if hit_pos != null:
-			var hit_dist: float = ray_origin.distance_to(hit_pos as Vector3)
-			var center := aabb.get_center()
-			var ray_center_dist: float = ((center - ray_origin).cross(ray_dir)).length()
-			# 当较大包围盒与较小单位/宝箱重叠时，优先命中射线更贴近其核心的目标
-			var score: float = hit_dist + ray_center_dist * 1.5
-			aabb_hits.append({
-				"node": node,
-				"score": score,
-				"dist": hit_dist,
-				"id": nid
-			})
-		else:
-			sticky_candidates.append({"node": node, "aabb": aabb, "id": nid})
+		_score_candidate(node, get_unit_world_aabb(node), node.get_instance_id(), ray_origin, ray_dir, aabb_hits, sticky_candidates)
+
+	# Keep generation handles through both broad and narrow phases. A single
+	# click on a crowd only borrows the first acceptable target. Equal native
+	# hits follow world birth order, independent of recycled slot indices.
+	var pool: Variant = ProxyPool.for_camera(camera)
+	if pool != null:
+		var region := Rect2(screen_pos, Vector2.ZERO).grow(maxf(0, tolerance_px))
+		var order := 0x4000000000000000
+		for handle in pool.query(camera, region):
+			var box: AABB = pool.bounds_at(handle)
+			if box.has_volume():
+				_score_candidate(handle, box, order, ray_origin, ray_dir, aabb_hits, sticky_candidates)
+			order += 1
 
 	if not aabb_hits.is_empty():
 		aabb_hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -123,8 +169,8 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 				return a.dist < b.dist
 			return int(a.id) < int(b.id)
 		)
-		for entry in aabb_hits:
-			results.append(entry.node)
+		if _take_ranked_hits(aabb_hits, pool, filter, results, first_only, prefer_action_for):
+			return results
 
 	# 第二阶段：屏幕空间磁吸容差（复用已缓存 AABB 与筛选结果）
 	var sticky_hits: Array[Dictionary] = []
@@ -148,15 +194,20 @@ static func pick_all_units(camera: Camera3D, screen_pos: Vector2, filter: Callab
 				return a.dist_sq < b.dist_sq
 			return int(a.id) < int(b.id)
 		)
-		for entry in sticky_hits:
-			results.append(entry.node)
+		_take_ranked_hits(sticky_hits, pool, filter, results, first_only, prefer_action_for)
 
 	return results
 
 ## 4b. 单选拾取（返回优先级最高的目标）
 static func pick_unit(camera: Camera3D, screen_pos: Vector2, filter: Callable = Callable(), tolerance_px: float = 20.0) -> Variant:
-	var hits := pick_all_units(camera, screen_pos, filter, tolerance_px)
+	var hits := _pick(camera, screen_pos, filter, tolerance_px, true)
 	return hits[0] if not hits.is_empty() else null
+
+
+static func pick_turret_hover(camera: Camera3D, screen_pos: Vector2, player_group: int) -> Node:
+	var hits := _pick(camera, screen_pos, Callable(), 20.0, true, player_group)
+	return hits[0] if not hits.is_empty() else null
+
 
 ## 5. 框选重叠拾取（2D 屏幕包围盒重叠相交，支持友好过滤偏好，过滤宝箱）
 static func pick_units_in_rect(camera: Camera3D, screen_rect: Rect2, filter: Callable = Callable(), prefer_friendly := true, player_group := 0) -> Array[BaseUnit]:
@@ -187,6 +238,18 @@ static func pick_units_in_rect(camera: Camera3D, screen_rect: Rect2, filter: Cal
 			matched_units.append(node as BaseUnit)
 			if (node as BaseUnit).player_group == player_group:
 				has_friendly = true
+
+	var pool: Variant = ProxyPool.for_camera(camera)
+	if pool != null and not (prefer_friendly and has_friendly and pool.enemy_group != player_group):
+		for handle in pool.query(camera, rect_norm):
+			var screen := _aabb_to_screen_rect(camera, pool.bounds_at(handle))
+			if not screen.has_area() or not rect_norm.intersects(screen):
+				continue
+			var unit: BaseUnit = _resolve_hit(handle, pool, filter)
+			if unit != null:
+				matched_units.append(unit)
+				if unit.player_group == player_group:
+					has_friendly = true
 
 	# 规则要求：启用过滤偏好
 	# 若框选中包含我方友军单位，则只保留我方友军；若无我方友军，则保留选中的敌军

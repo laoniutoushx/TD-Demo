@@ -23,7 +23,6 @@ var _base_radius: float = 1.65
 @onready var _sparks: GPUParticles3D = $RisingSparks
 @onready var _motes: GPUParticles3D = $AscensionMotes
 @onready var _emblem: GPUParticles3D = $LevelEmblem
-@onready var _flash_light: OmniLight3D = $FlashLight
 
 
 func _ready() -> void:
@@ -78,8 +77,6 @@ func _apply_geometry_scale() -> void:
 		_inner_pillar.position = Vector3(0.0, pillar_height * 0.56, 0.0)
 	if is_instance_valid(_emblem):
 		_emblem.position = Vector3(0.0, clampf(pillar_height * 0.55, 2.4, 5.2), 0.0)
-	if is_instance_valid(_flash_light):
-		_flash_light.position = Vector3(0.0, clampf(pillar_height * 0.35, 1.2, 3.0), 0.0)
 
 
 func seek_preview(t: float) -> void:
@@ -122,14 +119,10 @@ func seek_preview(t: float) -> void:
 	_update_pillar(_inner_pillar, clampf(u * 1.12, 0.0, 1.0), 3.1 * intensity, Color(1.0, 0.94, 0.72, 1.0), primary_color)
 
 	# 4. Dynamic OmniLight3D Pulse
-	if is_instance_valid(_flash_light):
-		if not dynamic_light:
-			VFXSystem.update_effect_light(_flash_light, 0.0)
-		else:
-			var light_env := smoothstep(0.0, 0.07, u) * pow(1.0 - smoothstep(0.07, 0.85, u), 1.6)
-			_flash_light.light_color = primary_color
-			VFXSystem.update_effect_light(_flash_light, 4.2 * light_env * intensity)
-			_flash_light.omni_range = maxf(6.5, footprint_radius * 4.5)
+	var light_env := smoothstep(0.0, 0.07, u) * pow(1.0 - smoothstep(0.07, 0.85, u), 1.6)
+	VFXSystem.effect_light(self, Vector3.UP * clampf(pillar_height * 0.35, 1.2, 3.0), primary_color,
+		maxf(6.5, footprint_radius * 4.5), 4.2 * light_env * intensity if dynamic_light else 0.0, 1, 1.5)
+
 
 
 func _update_pillar(mesh_node: MeshInstance3D, prog: float, strength: float, c_core: Color, c_rim: Color) -> void:

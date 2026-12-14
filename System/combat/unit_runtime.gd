@@ -5,19 +5,32 @@ var instance_id := 0
 
 const ARMOR_SHELL := 1
 const SHIELD := 2
-var defense_mask := 0
+var defense_mask: int:
+	get:
+		if vitals != null:
+			return vitals.layers(vitals_handle)
+		return (ARMOR_SHELL if armor_shell_remaining != 0.0 else 0) | (SHIELD if shield_remaining != 0.0 else 0)
 var armor_shell_remaining := 0.0:
+	get:
+		return armor_shell_remaining if vitals == null else float(vitals.shell_at(vitals_handle))
 	set(value):
-		armor_shell_remaining = value
-		defense_mask = defense_mask | ARMOR_SHELL if value != 0.0 else defense_mask & ~ARMOR_SHELL
+		if vitals == null:
+			armor_shell_remaining = value
+		else:
+			vitals.set_shell(vitals_handle, value)
 var shield_remaining := 0.0:
+	get:
+		return shield_remaining if vitals == null else float(vitals.shield_at(vitals_handle))
 	set(value):
-		shield_remaining = value
-		defense_mask = defense_mask | SHIELD if value != 0.0 else defense_mask & ~SHIELD
+		if vitals == null:
+			shield_remaining = value
+		else:
+			vitals.set_shield(vitals_handle, value)
 # One authority per unit. A detached or dead actor retains its last HP so
 # death observers and references held by queued rules can still inspect it.
 var vitals: Object
 var vitals_handle := 0
+var vitals_borrowed := false
 var health := 0.0:
 	get:
 		return health if vitals == null else float(vitals.health(vitals_handle))
@@ -28,20 +41,57 @@ var health := 0.0:
 			vitals.set_health(vitals_handle, value)
 
 
+func borrow_vitals(store: Object, handle: int) -> bool:
+	if vitals != null or not is_instance_valid(store) or not store.valid(handle):
+		return false
+	vitals_handle = handle
+	vitals = store
+	vitals_borrowed = true
+	return true
+
+
+func release_borrowed() -> void:
+	if not vitals_borrowed:
+		return
+	# Preserve the terminal values for post-hit and queued rule observers.
+	# Only TDCombatWorld's owner may recycle this generation.
+	var hp := health
+	var shell := armor_shell_remaining
+	var shield := shield_remaining
+	vitals = null
+	vitals_handle = 0
+	vitals_borrowed = false
+	health = hp
+	armor_shell_remaining = shell
+	shield_remaining = shield
+
+
 func bind_vitals(store: Object) -> void:
+	if vitals_borrowed:
+		if store == null:
+			release_borrowed()
+		return
 	if vitals == store:
 		return
+	var shell := armor_shell_remaining
+	var shield := shield_remaining
 	if vitals != null:
 		var last := health
 		vitals.retire(vitals_handle)
 		vitals = null
 		vitals_handle = 0
 		health = last
+		armor_shell_remaining = shell
+		shield_remaining = shield
 	if store != null:
 		var handle: int = store.attach(health)
 		if handle > 0:
 			vitals_handle = handle
 			vitals = store
+			if shell != 0.0:
+				store.set_shell(handle, shell)
+			if shield != 0.0:
+				store.set_shield(handle, shield)
 
 
 var temporary_shields: Dictionary[int, float] = {}
@@ -49,6 +99,29 @@ var shield_expiry: Dictionary[int, Callable] = {}
 var legacy_critical_rolls: Dictionary[int, ProbabilityController] = {}
 var legacy_critical_multipliers: Dictionary[int, float] = {}
 var legacy_evasion_rolls: Dictionary[int, ProbabilityController] = {}
+
+
+func publish_observer(bit: StringName, active: bool) -> void:
+	if vitals_borrowed and vitals != null and vitals.has_method(&"set_observer"):
+		vitals.set_observer(vitals_handle, ClassDB.class_get_integer_constant(&"TDCombatWorld", bit), active)
+
+
+func set_temporary_shield(id: int, amount: float) -> void:
+	temporary_shields[id] = amount
+	publish_observer(&"OBS_TEMP_SHIELD", true)
+
+
+func remove_temporary_shield(id: int) -> void:
+	if temporary_shields.erase(id) and temporary_shields.is_empty():
+		publish_observer(&"OBS_TEMP_SHIELD", false)
+
+
+func set_evasion_roll(id: int, roll: ProbabilityController) -> void:
+	if roll == null:
+		legacy_evasion_rolls.erase(id)
+	else:
+		legacy_evasion_rolls[id] = roll
+	publish_observer(&"OBS_LEGACY_EVASION", not legacy_evasion_rolls.is_empty())
 
 
 func absorb_temporary_shield_damage(amount: float) -> float:
@@ -62,7 +135,7 @@ func absorb_temporary_shield_damage(amount: float) -> float:
 		remaining -= spent
 		temporary_shields[id] -= spent
 		if temporary_shields[id] <= 0.0:
-			temporary_shields.erase(id)
+			remove_temporary_shield(id)
 			var expiry: Callable = shield_expiry.get(id, Callable())
 			if expiry.is_valid():
 				expiry.call_deferred()

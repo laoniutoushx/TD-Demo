@@ -89,7 +89,7 @@ class _ScreamWaveRuntime extends EffectRuntime:
 			return
 		if is_instance_valid(src) and target_unit.player_group == src.player_group:
 			return
-		var uid: int = target_unit.get_instance_id()
+		var uid := preload("res://System/combat/unit_reference.gd").hit_key(target_unit)
 		if hit_ids.has(uid):
 			return
 		hit_ids[uid] = true

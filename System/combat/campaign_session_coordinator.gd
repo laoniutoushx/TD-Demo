@@ -21,6 +21,7 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 			push_error("Invalid CampaignDefinition blocked: %s -> %s" % [str(err.get("path", "")), str(err.get("message", ""))])
 		return false
 	var wm: Variant = level_node.get(&"wave_manager")
+	var combat_context = level_node.get(&"combat_context")
 	if is_instance_valid(wm):
 		wm.use_population_cap_mode = true
 		wm.loop_enemy_path = bool(camp.get(&"loop_enemy_path"))
@@ -38,13 +39,20 @@ func setup_campaign(level_node: Node, modal_layer: CanvasLayer, campaign_id: Str
 		wm.auto_wave_countdown = -1.0
 		wm.cur_wave_index = 0
 		wm.wave_resources = Campaign20WaveFactoryScript.build_20_wave_campaign(null, null, campaign_id)
+		if combat_context != null and combat_context.world != null:
+			wm.prepare_minion_templates()
+		# Prepare once before spawners register. The population fixture changes
+		# admission and counts only. It uses the very same model catalogue.
+		var director := level_node.get_node_or_null(^"CrowdVisualDirector") as CrowdVisualDirector
+		if director != null and is_instance_valid(SOS.main.player_controller):
+			director.prepare_campaign(wm.wave_resources, SOS.main.player_controller,
+				maxi(1128, int(wm.max_population) + 128), wm.minion_templates)
 		var ui_node: Variant = level_node.get(&"ui")
 		if is_instance_valid(ui_node) and ui_node.has_method(&"set_wave_overview"):
 			ui_node.call(&"set_wave_overview", 0, wm.wave_resources.size())
 		var pop_hud: Variant = level_node.get(&"population_hud")
 		if is_instance_valid(pop_hud) and pop_hud.has_method(&"set_loop_mode"):
 			pop_hud.call(&"set_loop_mode", wm.loop_enemy_path)
-	var combat_context = level_node.get(&"combat_context")
 	if combat_context != null:
 		combat_context.draft.target_context = weakref(combat_context)
 		combat_context.draft.register_cards(CardDraftService.OrdinaryCards.build())

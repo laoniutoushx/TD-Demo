@@ -4,7 +4,6 @@ const OVERLAY_SHADER: Shader = preload("res://VFX/lightning_arc/vfx_electro_shoc
 
 @onready var shock_sparks: GPUParticles3D = $ShockSparks
 @onready var ozone_mist: GPUParticles3D = $OzoneMist
-@onready var shock_light: OmniLight3D = $ShockLight
 
 var _target_ref: WeakRef = null
 var _duration: float = 0.4
@@ -49,12 +48,7 @@ func apply_to_unit(target: Node3D, duration: float = 0.4) -> void:
 	if is_instance_valid(ozone_mist):
 		ozone_mist.restart()
 		ozone_mist.emitting = true
-	if is_instance_valid(shock_light):
-		if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
-			SystemUtil.vfx_system.request_light_slot(shock_light, 2.4)
-		else:
-			shock_light.visible = true
-			shock_light.light_energy = 2.4
+	_flash(2.4)
 	if _overlay_mat != null:
 		_overlay_mat.set_shader_parameter(&"intensity", 0.95)
 		_overlay_mat.set_shader_parameter(&"skeleton_flash", 1.0)
@@ -186,8 +180,7 @@ func _step_effect(delta: float) -> void:
 		_overlay_mat.set_shader_parameter(&"skeleton_flash", skel_env)
 		_overlay_mat.set_shader_parameter(&"intensity", arc_env)
 
-	if is_instance_valid(shock_light):
-		shock_light.light_energy = 2.4 * maxf(skel_env, arc_env * 0.45)
+	_flash(2.4 * maxf(skel_env, arc_env * 0.45))
 
 	# High-frequency horizontal neuromuscular tremor during stiffening window
 	if _shake_node_ref != null:
@@ -242,9 +235,7 @@ func _finish_and_cleanup() -> void:
 		shock_sparks.emitting = false
 	if is_instance_valid(ozone_mist):
 		ozone_mist.emitting = false
-	if is_instance_valid(shock_light):
-		shock_light.light_energy = 0.0
-		shock_light.visible = false
+	_flash(0.0)
 	if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
 		SystemUtil.vfx_system.recycle_vfx(self)
 	else:
@@ -254,3 +245,7 @@ func _finish_and_cleanup() -> void:
 func _exit_tree() -> void:
 	_active = false
 	_restore_target()
+
+
+func _flash(energy: float) -> void:
+	VFXSystem.effect_light(self, Vector3.ZERO, Color(0.45, 0.82, 1.0), 6.5, energy, 1, 1.5)

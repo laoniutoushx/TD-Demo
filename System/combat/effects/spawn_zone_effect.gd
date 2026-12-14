@@ -42,6 +42,15 @@ class _SpawnZoneRuntime extends EffectRuntime:
 		ticker.register_zone(zone, _def.max_active_per_owner)
 
 
+# A captured command stops on the first observable hit. Its template
+# belongs to that hit and must never be reused after a synchronous trigger.
+class _ZonePulse:
+	var ctx: Variant
+
+	func prepare(_skill: Variant, _source: Object, target: Object, _value: float, _element: int) -> void:
+		ctx.target = target
+
+
 class _ActiveZone extends EffectRuntime:
 	var zone_key: String
 	var _def: SpawnZoneEffect
@@ -54,6 +63,8 @@ class _ActiveZone extends EffectRuntime:
 	var _finished: bool = false
 	var _occupants: Dictionary = {}  # unit_id -> CombatTypes.Lease
 	var _active_sustained: Array[Dictionary] = []
+	var _membership: Variant
+	var _index: SpatialUnitIndex
 
 	func _init(p_def: SpawnZoneEffect, p_source: Object, p_center: Vector3, p_snapshot: Dictionary, p_ctx: ExecutionContext = null) -> void:
 		_def = p_def
@@ -81,8 +92,15 @@ class _ActiveZone extends EffectRuntime:
 				return
 		var active_delta := minf(delta, maxf(0.0, _def.duration - _elapsed))
 		_elapsed += active_delta
-		var inside_nodes := _collect_inside_nodes()
-		_sync_occupants(inside_nodes)
+		var inside_nodes: Array
+		if _membership != null or (_occupants.is_empty() and _bind_membership()):
+			# Keep the ordered snapshot through periodic effects. A stay
+			# between pulses requires no Node, pose refresh or lease lookup.
+			inside_nodes = _index.query_radius_members(&"enemy", _center, _def.radius, true)
+			_sync_members(inside_nodes)
+		else:
+			inside_nodes = _collect_inside_nodes()
+			_sync_occupants(inside_nodes)
 		if _def.period > 0.0:
 			_period_accum += active_delta
 			while _period_accum >= _def.period:
@@ -137,6 +155,78 @@ class _ActiveZone extends EffectRuntime:
 						buff_svc.release(lease as CombatTypes.Lease)
 		_occupants.clear()
 
+	func _bind_membership() -> bool:
+		if _def.target_selector != null or _def.radius < 0.0:
+			return false
+		var tree := Engine.get_main_loop() as SceneTree
+		var util := tree.root.get_node_or_null(^"SystemUtil") if tree != null else null
+		var skills: Variant = util.get(&"skill_system") if is_instance_valid(util) else null
+		if not skills is SkillSystem or not skills.spatial_index is SpatialUnitIndex:
+			return false
+		_index = skills.spatial_index
+		if not _index.has_mixed_world():
+			return false
+		_membership = ClassDB.instantiate(&"TDAuraRoster")
+		return _membership != null
+
+	func _sync_members(members: Array) -> void:
+		if _def.on_enter_buff == null:
+			return
+		var epoch: int = _membership.begin_mixed_scan()
+		var cursor := 0
+		var service: BuffService
+		var admitted := []
+		while cursor < members.size() and not _finished:
+			var pos := -1
+			if members[cursor] is int:
+				if service == null:
+					service = _resolve_buff_service()
+				if service != null:
+					var caster: Object = _source_ref.get_ref() if _source_ref != null else null
+					var end := service.enter_zone_run(_membership, epoch, members, cursor, _def.on_enter_buff,
+							caster, _snapshot, _occupants, admitted)
+					if end > cursor:
+						cursor = end
+						if admitted.is_empty() or admitted[-1] != 0:
+							continue
+						# A rejected refresh has already touched the roster.
+						pos = end - 1
+			if pos < 0:
+				pos = _index.next_mixed_entry(_membership, epoch, members, cursor, -INF, INF)
+				if pos < 0 or pos >= members.size():
+					break
+				cursor = pos + 1
+			if members[pos] is int and service != null:
+				var owner: Object = _source_ref.get_ref() if _source_ref != null else null
+				var direct := service.try_handle_status(members[pos], _def.on_enter_buff, owner, _snapshot)
+				if direct != null:
+					_occupants[-members[pos]] = direct
+					continue
+			var node := _index.resolve_member(members[pos], &"zone_entry")
+			if not is_instance_valid(node) or not node.is_alive():
+				continue
+			var uid := preload("res://System/combat/unit_reference.gd").hit_key(node)
+			if service == null:
+				service = _resolve_buff_service()
+			var lease: CombatTypes.Lease
+			if service != null:
+				var src: Object = _source_ref.get_ref() if _source_ref != null else null
+				lease = service.acquire(_def.on_enter_buff, src if is_instance_valid(src) else null, node, _snapshot)
+			if _finished:
+				if lease != null and _def.on_enter_buff.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+					service.release(lease)
+				return
+			_occupants[uid] = lease
+		var leaving: Array = _membership.finish_mixed_scan(epoch)
+		for uid in leaving:
+			var lease: CombatTypes.Lease = _occupants.get(uid)
+			_occupants.erase(uid)
+			if lease != null and lease.is_valid() and _def.on_enter_buff.lifetime_mode == CombatTypes.LifetimeMode.WHILE_SOURCE_PRESENT:
+				if service == null:
+					service = _resolve_buff_service()
+				if service != null:
+					service.release(lease)
+
 	func _collect_inside_nodes() -> Array:
 		var src: Object = _source_ref.get_ref() if _source_ref != null else null
 		var raw_candidates: Array = []
@@ -163,7 +253,7 @@ class _ActiveZone extends EffectRuntime:
 		var buff_svc := _resolve_buff_service()
 		var inside_ids: Dictionary = {}
 		for node in inside_nodes:
-			var uid: int = node.get_instance_id()
+			var uid := preload("res://System/combat/unit_reference.gd").hit_key(node)
 			inside_ids[uid] = true
 			if not _occupants.has(uid):
 				var lease: CombatTypes.Lease = null
@@ -182,8 +272,28 @@ class _ActiveZone extends EffectRuntime:
 	func _tick_periodic_effects(inside_nodes: Array) -> void:
 		if _def.periodic_effects.is_empty():
 			return
-		var src: Object = _source_ref.get_ref() if _source_ref != null else null
-		for node in inside_nodes:
+		var pulse: _ZonePulse
+		var observed: Variant
+		var template_runtime: Variant
+		if (_membership != null and _def.periodic_effects.size() == 1 and _def.periodic_effects[0] != null
+				and _def.periodic_effects[0].get_script() == preload("res://System/combat/effects/damage_effect.gd")):
+			pulse = _ZonePulse.new()
+			observed = load("res://System/combat/observed_skill_batch.gd").new()
+			template_runtime = _def.periodic_effects[0].create_runtime(_origin_ctx.derive_for_target(null, _center, true))
+		var cursor := 0
+		while cursor < inside_nodes.size():
+			var member: Variant = inside_nodes[cursor]
+			if pulse != null and member is int:
+				pulse.ctx = template_runtime.periodic_template()
+				if pulse.ctx != null:
+					var consumed: int = observed.captured(pulse.ctx, inside_nodes, cursor, pulse, null, 0.0)
+					if consumed > 0:
+						cursor += consumed
+						continue
+				else:
+					pulse = null
+			cursor += 1
+			var node: Variant = _index.resolve_member(member, &"zone_periodic") if member is int else member
 			if not is_instance_valid(node):
 				continue
 			for eff in _def.periodic_effects:

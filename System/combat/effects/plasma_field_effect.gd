@@ -130,8 +130,6 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 			_cleanup_vfx()
 			dispose()
 
-	static var _dmg_ctx_cls: Script = null
-
 	func _check_ring_hits(center: Vector3, r_prev: float, r_cur: float, is_expanding: bool) -> void:
 		var hit_map: Dictionary = _expanding_hits if is_expanding else _contracting_hits
 		var lo := minf(r_prev, r_cur) - _def.ring_thickness * 0.5
@@ -141,28 +139,36 @@ class _PlasmaFieldRuntime extends EffectRuntime:
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
 		var buff_sys: Object = sys_util.get(&"buff_system") if is_instance_valid(sys_util) else null
 		var buff_svc: BuffService = buff_sys.get(&"buff_service") as BuffService if is_instance_valid(buff_sys) else null
-		if _dmg_ctx_cls == null:
-			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
-		var dmg_ctx_cls := _dmg_ctx_cls
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 
-		for node in SkillSystem.query_enemies_or_all(center, hi, true):
-			if not is_instance_valid(node) or not (node is BaseUnit):
+		var index := SkillSystem.mixed_enemy_index(hi)
+		var batch: Variant
+		for member in SkillSystem.sweep_members(index, center, hi):
+			if not member is int and (not is_instance_valid(member) or not member is BaseUnit or not member.is_alive()):
 				continue
-			var enemy := node as BaseUnit
-			if not enemy.is_alive() or enemy.player_group == _source.player_group:
-				continue
-			var uid := enemy.get_instance_id()
+			var uid: int = -member if member is int else preload("res://System/combat/unit_reference.gd").hit_key(member)
 			if hit_map.has(uid):
 				continue
-			var pos: Vector3 = WorldPose.position_of(enemy)
+			var pos: Vector3 = index.handle_position(member) if member is int else WorldPose.position_of(member)
 			var dist := Vector2(pos.x - center.x, pos.z - center.z).length()
 			if dist >= lo and dist <= hi:
-				hit_map[uid] = true
 				var dist_ratio := clampf(dist / maxf(1.0, _def.max_radius), 0.0, 1.0)
 				var dmg := lerpf(_def.min_damage, _def.max_damage, dist_ratio)
-				var dctx: Variant = dmg_ctx_cls.new(_source, enemy, dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
+				var dctx: Variant = dmg_ctx_cls.new(_source, null, dmg, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 				if _ctx != null:
 					_ctx.apply_lineage_to_damage(dctx)
+				if member is int and _source.player_group == 0 and not is_instance_valid(vfx_sys):
+					if batch == null:
+						batch = load("res://System/combat/observed_skill_batch.gd").new()
+					hit_map[uid] = true
+					if batch.wave_hit(index, member, dctx, buff_svc, _def.impact_buff):
+						continue
+					hit_map.erase(uid)
+				var enemy: BaseUnit = index.resolve_member(member, &"plasma_field") if member is int else member
+				if enemy == null or (member is int and not enemy.is_alive()) or enemy.player_group == _source.player_group:
+					continue
+				hit_map[uid] = true
+				dctx.target = enemy
 				var hit_ok: bool = enemy.take_skill_damage(dctx)
 				if hit_ok and _def.impact_buff != null and buff_svc != null and enemy.is_alive():
 					buff_svc.acquire(_def.impact_buff, _source, enemy)

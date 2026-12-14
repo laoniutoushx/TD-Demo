@@ -38,6 +38,8 @@ var _action_stack: Array[Dictionary] = []
 var _active_entry: Dictionary = {}
 var _active_play_token: int = 0
 var _dead_locked: bool = false
+var _vat_death_signal: Signal
+var _vat_death_clip: StringName
 
 # Cached locomotion properties (populated on bind_unit / refresh_locomotion_cache)
 var _cache_valid: bool = false
@@ -74,6 +76,8 @@ func bind_unit(unit: Object, ap: AnimationPlayer, at: AnimationTree = null) -> v
 	_tree_was_active_before_override = is_instance_valid(_at) and _at.active
 	_dead_locked = false
 	_action_stack.clear()
+	_vat_death_signal = Signal()
+	_vat_death_clip = &""
 	_active_entry = {}
 	_active_play_token = 0
 	_loco_lod_accum = 0.0
@@ -200,6 +204,8 @@ func dispose() -> void:
 	if is_instance_valid(_ap) and _ap.animation_finished.is_connected(_on_ap_animation_finished):
 		_ap.animation_finished.disconnect(_on_ap_animation_finished)
 	_action_stack.clear()
+	_vat_death_signal = Signal()
+	_vat_death_clip = &""
 	_active_entry = {}
 	_active_play_token = 0
 	_ap = null
@@ -224,6 +230,8 @@ func get_active_speed_scale() -> float:
 
 
 func get_active_semantic() -> StringName:
+	if _vat_death_clip != &"":
+		return &"death"
 	if not _active_entry.is_empty():
 		return _active_entry.get("semantic", &"idle")
 	return _loco_clip_mode
@@ -264,6 +272,22 @@ func refresh_locomotion() -> void:
 		_apply_base_pose()
 
 
+# A detached, uncontested rig has no player, transition, marker, or action
+# handle consumer. Preserve the public semantic, token and completion signal.
+func lock_vat_death(clip: StringName, done: Signal) -> bool:
+	if (_dead_locked or _ap != null or _at != null or clip == &""
+			or not _action_stack.is_empty() or not _active_entry.is_empty()
+			or not is_instance_valid(_get_unit())):
+		return false
+	_dead_locked = true
+	_vat_death_signal = done
+	_vat_death_clip = clip
+	_next_handle_id += 1
+	_next_play_token += 1
+	_active_play_token = _next_play_token
+	return true
+
+
 func acquire_action(semantic: StringName, params: Dictionary = {}) -> Dictionary:
 	var unit := _get_unit()
 	if not is_instance_valid(unit):
@@ -273,6 +297,8 @@ func acquire_action(semantic: StringName, params: Dictionary = {}) -> Dictionary
 	if _dead_locked and prio < PRIORITY_DEATH:
 		return {}
 	if semantic == &"death":
+		_vat_death_signal = Signal()
+		_vat_death_clip = &""
 		_dead_locked = true
 
 	var resolved_anim: StringName = _resolve_anim_name(unit, semantic, params)
@@ -361,6 +387,8 @@ func clear_actions(reason: StringName = &"cleared") -> void:
 	for item in _action_stack:
 		_cancel_entry(item, reason)
 	_action_stack.clear()
+	_vat_death_signal = Signal()
+	_vat_death_clip = &""
 	_active_entry = {}
 	_active_play_token = 0
 	_sync_lod_mode()
@@ -648,6 +676,11 @@ func _resolve_action_speed_scale(unit: Object, semantic: StringName, anim_name: 
 
 
 func _on_ap_animation_finished(finished_name: StringName) -> void:
+	if _vat_death_clip != &"" and finished_name == _vat_death_clip and not _vat_death_signal.is_null():
+		var done := _vat_death_signal
+		_vat_death_signal = Signal()
+		done.emit(_get_unit())
+		return
 	if _active_entry.is_empty():
 		return
 	var expected_name: StringName = _active_entry.get("anim_name", &"")

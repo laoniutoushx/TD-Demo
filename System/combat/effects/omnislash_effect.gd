@@ -6,6 +6,7 @@ const WorldPose = preload("res://System/unit_system/world_pose.gd")
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
 const DamageResolverScript = preload("res://System/damage_system/damage_resolver.gd")
 const AFTERIMAGE_MAT_PATH := "res://Asserts/shared/shader/3d/omnislash_afterimage_mat.tres"
+const AFTERIMAGE_MATERIAL = preload(AFTERIMAGE_MAT_PATH)
 
 @export var base_slashes: int = 6
 @export var max_slashes: int = 12
@@ -78,7 +79,7 @@ class _OmnislashZone extends RefCounted:
 		_ctx = p_ctx
 		_session_id = p_ctx.session_id
 		_source_ref = weakref(source)
-		_next_target_ref = weakref(first_target)
+		_next_target_ref = preload("res://System/combat/unit_reference.gd").retain(first_target)
 		zone_key = "omnislash:%d" % source.get_instance_id()
 		var s3d := source as Node3D
 		_home_pos = s3d.global_position
@@ -168,7 +169,7 @@ class _OmnislashZone extends RefCounted:
 			_cleanup(&"no_targets")
 			return
 
-		_next_target_ref = weakref(target)
+		_next_target_ref = preload("res://System/combat/unit_reference.gd").retain(target)
 		var s3d := source as Node3D
 		var target_position := WorldPose.position_of(target)
 		_spawn_afterimage(s3d)
@@ -214,7 +215,6 @@ class _OmnislashZone extends RefCounted:
 		var parent := source_node.get_parent()
 		if not is_instance_valid(parent):
 			return
-		var mat := ResourceLoader.load(AFTERIMAGE_MAT_PATH) as Material
 		var ghost_root := Node3D.new()
 		ghost_root.name = "OmnislashAfterimage"
 		parent.add_child(ghost_root)
@@ -227,7 +227,7 @@ class _OmnislashZone extends RefCounted:
 				continue
 			var dup := MeshInstance3D.new()
 			dup.mesh = src_mesh.mesh
-			dup.material_override = mat
+			dup.material_override = AFTERIMAGE_MATERIAL
 			ghost_root.add_child(dup)
 			dup.global_transform = src_mesh.global_transform
 		_afterimages.append({"node": ghost_root, "ttl": _def.afterimage_lifetime})
@@ -322,6 +322,10 @@ class _OmnislashZone extends RefCounted:
 
 	static func _find_next_target(origin: Vector3, radius: float, prefer_not: Object, source: Object) -> Object:
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else 0
+		var index := SkillSystem.mixed_enemy_index(radius)
+		if index != null:
+			var team := int(src_group) if src_group != null else SpatialUnitIndex.ANY_TEAM
+			return index.nearest_planar_enemy(origin, radius, team, prefer_not, true)
 		var r_sq := radius * radius
 		var best_other: Object = null
 		var best_other_dsq := INF

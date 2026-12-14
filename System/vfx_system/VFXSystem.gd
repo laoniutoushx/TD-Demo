@@ -1,5 +1,8 @@
 extends Node3D
+
 class_name VFXSystem
+
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
@@ -22,6 +25,8 @@ var _pool: Dictionary = {}  # VFX key -> instance IDs
 var session_active: bool = true
 var _session_generation: int = 1
 var _vfx_generations: Dictionary = {}  # instance_id -> int
+var _next_recycle := INF
+var _recycle_due := PackedFloat64Array()
 var _pending_recycles: Array[Dictionary] = []
 var _staggered_cues: Dictionary[int, Callable] = {}
 class StrikeBatch:
@@ -42,8 +47,10 @@ class StrikePage:
 
 
 const StrikeMeshPage = preload("res://System/vfx_system/domain/strike_mesh_page.gd")
-var mesh_strikes := "--mesh-strikes" in OS.get_cmdline_user_args()
+var mesh_strikes := CombatRuntime.has(&"mesh-strikes")
 var _strike_meshes := {}
+var timed_scorch := CombatRuntime.has(&"timed-scorch")
+var _scorch_pages: Array[StrikeMeshPage] = []
 
 
 func register_strike_mesh(source: MeshInstance3D, channel: bool, initial: Color) -> StrikeMeshPage.Slot:
@@ -52,6 +59,10 @@ func register_strike_mesh(source: MeshInstance3D, channel: bool, initial: Color)
 		if page.slots.size() < StrikeMeshPage.CAPACITY:
 			return page.allocate(source.global_transform, initial)
 	var page := StrikeMeshPage.new()
+	if timed_scorch and not channel:
+		page.timed = true
+		page.advance(_recycle_clock)
+		_scorch_pages.append(page)
 	page.configure(source, channel)
 	add_child(page)
 	page.global_transform = Transform3D.IDENTITY
@@ -69,11 +80,14 @@ class StrikeBurst:
 
 
 const BURSTS_PER_PAGE := 48
-var stream_strikes := "--stream-strikes" in OS.get_cmdline_user_args()
-var stream_contacts := "--stream-strike-contacts" in OS.get_cmdline_user_args()
+var stream_strikes := CombatRuntime.has(&"stream-strikes")
+var stream_contacts := CombatRuntime.has(&"stream-strike-contacts")
 var _particle_rng := RandomNumberGenerator.new()
 var _particle_pages := {}
 var _bursts: Array[StrikeBurst] = []
+var _native_stream := CombatRuntime.has(&"native-stream")
+var _stream_driver: Object
+var native_particles := 0
 var streamed_bursts := 0
 var streamed_particles := 0
 var stream_pages := 0
@@ -138,6 +152,16 @@ func stream_strike_burst(p: GPUParticles3D) -> bool:
 
 func _submit_burst(burst: StrikeBurst) -> bool:
 	var emitter := burst.page.emitter
+	if _native_stream and _stream_driver == null and ClassDB.class_exists(&"TDStrikeStream"):
+		_stream_driver = ClassDB.instantiate(&"TDStrikeStream")
+	if _stream_driver != null:
+		var config := emitter.process_material as ParticleProcessMaterial
+		var sphere := config.emission_sphere_radius if config.emission_shape == ParticleProcessMaterial.EMISSION_SHAPE_SPHERE else -1.0
+		var end: int = _stream_driver.submit(emitter, burst.origin, _particle_rng, sphere,
+			burst.start, burst.interval, _recycle_clock, burst.submitted, burst.count)
+		streamed_particles += end - burst.submitted
+		native_particles += end - burst.submitted
+		burst.submitted = end
 	while burst.submitted < burst.count and burst.start + burst.submitted * burst.interval <= _recycle_clock + 1e-7:
 		var origin := burst.origin
 		# Explicit position bypasses the process material's spawn volume.
@@ -189,6 +213,8 @@ func _process(delta: float) -> void:
 
 func _drain_and_recycle(delta: float) -> void:
 	_recycle_clock += delta
+	for page in _scorch_pages:
+		page.advance(_recycle_clock)
 	if not _bursts.is_empty():
 		var write := 0
 		for burst in _bursts:
@@ -234,15 +260,24 @@ func _drain_and_recycle(delta: float) -> void:
 		_cue_read_index = 0
 		_cue_write_index = 0
 	_update_scorch_batch(delta)
-	if _pending_recycles.is_empty():
+	if _next_recycle > _recycle_clock:
 		return
+	# Preserve swap-removal and reverse callback order. Callbacks may enqueue or reset.
+	_next_recycle = INF
+	var draining := _session_generation
 	for i in range(_pending_recycles.size() - 1, -1, -1):
-		var item: Dictionary = _pending_recycles[i]
-		if float(item["due"]) > _recycle_clock:
+		if draining != _session_generation:
+			return
+		var due := _recycle_due[i]
+		if due > _recycle_clock:
+			_next_recycle = minf(_next_recycle, due)
 			continue
+		var item: Dictionary = _pending_recycles[i]
 		var last := _pending_recycles.size() - 1
 		if i != last:
 			_pending_recycles[i] = _pending_recycles[last]
+			_recycle_due[i] = _recycle_due[last]
+		_recycle_due.resize(last)
 		_pending_recycles.pop_back()
 		if not session_active or _session_generation != int(item["sess"]):
 			continue
@@ -513,8 +548,95 @@ func _update_scorch_batch(delta: float) -> void:
 
 
 var _particle_quality_ratio := 1.0
+# Scripted effects borrow nodes from a shared pool. The existing lease
+# budget also accounts for authored lights embedded in packed scenes.
+var _free_lights: Array[OmniLight3D] = []
+var _effect_lights := {}
+var _light_priorities := {}
 var _light_budget := 4
-var _watch_lights := "--watch-vfx-lights" in OS.get_cmdline_user_args()
+
+
+static func effect_light(host: Node3D, offset: Vector3, tint: Color, radius: float, energy: float, priority: int, attenuation := 1.0) -> bool:
+	if not host.is_inside_tree():
+		return false
+	var system := SystemUtil.vfx_system
+	if not is_instance_valid(system) or system.get_viewport() != host.get_viewport():
+		# Standalone asset preview has no combat manager.
+		var preview := host.get_node_or_null(^"_PreviewLight") as OmniLight3D
+		if preview == null:
+			if energy <= 0.0:
+				return false
+			preview = OmniLight3D.new()
+			preview.name = "_PreviewLight"
+			host.add_child(preview)
+		preview.position = offset
+		preview.light_color = tint
+		preview.omni_range = radius
+		preview.omni_attenuation = attenuation
+		preview.light_energy = energy
+		preview.visible = energy > 0.0
+		return preview.visible
+	return system._show_light(host, offset, tint, radius, energy, priority, attenuation)
+
+
+func _return_light(host: Node3D) -> void:
+	var lamp: OmniLight3D = _effect_lights.get(host)
+	if lamp == null:
+		return
+	_effect_lights.erase(host)
+	_light_priorities.erase(host)
+	var release := _return_light.bind(host)
+	host.tree_exiting.disconnect(release)
+	host.visibility_changed.disconnect(release)
+	release_light_slot(lamp)
+	_free_lights.append(lamp)
+
+
+func _show_light(host: Node3D, offset: Vector3, tint: Color, radius: float, energy: float, priority: int, attenuation := 1.0) -> bool:
+	if energy <= 0.0 or _light_budget == 0 or not host.is_visible_in_tree():
+		_return_light(host)
+		return false
+	var lamp: OmniLight3D = _effect_lights.get(host)
+	if lamp == null:
+		if _effect_lights.size() >= _light_budget:
+			var victim: Node3D
+			var lowest := priority
+			for other in _light_priorities:
+				if _light_priorities[other] < lowest:
+					lowest = _light_priorities[other]
+					victim = other
+			if victim == null:
+				return false
+			_return_light(victim)
+		if _free_lights.is_empty():
+			lamp = OmniLight3D.new()
+			lamp.visible = false
+			lamp.top_level = true
+			add_child(lamp)
+		else:
+			lamp = _free_lights.pop_back()
+		if not request_light_slot(lamp, energy):
+			_free_lights.append(lamp)
+			return false
+		_effect_lights[host] = lamp
+		_light_priorities[host] = priority
+		var release := _return_light.bind(host)
+		host.tree_exiting.connect(release)
+		host.visibility_changed.connect(release)
+	lamp.global_position = host.to_global(offset)
+	lamp.light_color = tint
+	lamp.omni_range = radius
+	lamp.omni_attenuation = attenuation
+	lamp.light_energy = energy
+	return true
+
+
+func _clear_effect_lights() -> void:
+	for host in _effect_lights.keys():
+		_return_light(host)
+
+
+var _watch_lights := CombatRuntime.has(&"watch-vfx-lights")
 var _lights_dirty := true
 var _light_check_frame := -1
 
@@ -544,6 +666,7 @@ func set_graphics_quality(quality: String) -> void:
 		"high":
 			_particle_quality_ratio = 1.0
 			_light_budget = 6
+	_clear_effect_lights()
 	for id in _leased_lights.keys().slice(_light_budget):
 		var light: Light3D = _leased_lights[id].get_ref()
 		_leased_lights.erase(id)
@@ -745,8 +868,10 @@ func schedule_recycle(vfx_node: Node3D, delay: float) -> void:
 		return
 	var node_id: int = vfx_node.get_instance_id()
 	var expected_gen: int = int(_vfx_generations.get(node_id, 0))
+	var due := _recycle_clock + maxf(0.01, delay)
+	_next_recycle = minf(_next_recycle, due)
+	_recycle_due.append(due)
 	_pending_recycles.append({
-		"due": _recycle_clock + maxf(0.01, delay),
 		"ref": weakref(vfx_node),
 		"id": node_id,
 		"gen": expected_gen,
@@ -837,9 +962,11 @@ func reset_session() -> void:
 	_strike_batches.clear()
 	_particle_pages.clear()
 	_strike_meshes.clear()
+	_scorch_pages.clear()
 	_bursts.clear()
 	streamed_bursts = 0
 	streamed_particles = 0
+	native_particles = 0
 	stream_pages = 0
 	_strike_read = null
 	_strike_write = null
@@ -850,6 +977,10 @@ func reset_session() -> void:
 	_session_generation += 1
 	_vfx_generations.clear()
 	_pending_recycles.clear()
+	_recycle_due.clear()
+	_next_recycle = INF
+	_clear_effect_lights()
+	_free_lights.clear()
 	_leased_lights.clear()
 	_lights_dirty = true
 	_active_vfx_counts.clear()

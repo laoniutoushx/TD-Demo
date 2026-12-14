@@ -7,5 +7,8 @@ env = SConscript(os.path.join(bindings, "SConstruct"), {
 })
 library = os.environ["TD_NATIVE_FLIGHT_LIBRARY"]
 SConsignFile(library + ".sconsign")
-objects = env.SharedObject(target=library + "_object", source="flight_step.cpp")
+# Keep ECS templates out of Godot-facing translation units.
+objects = []
+for stem in ("flight_step", "combat_entities"):
+    objects += env.SharedObject(target=library + "_" + stem, source=stem + ".cpp")
 Default(env.SharedLibrary(library, objects))

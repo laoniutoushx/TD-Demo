@@ -1,6 +1,8 @@
 class_name AttributeService
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 signal attribute_changed(target: Object, attribute: StringName, effective: float, base_val: float)
 
 const ATTRIBUTE_BASE_MAP: Dictionary = {
@@ -112,11 +114,15 @@ const FOUR_STAT_ATTRS: Dictionary = {
 	&"constitution": true,
 }
 
+var _compact_modifiers := CombatRuntime.has(&"compact-modifiers")
 var _next_id: int = 1
 # IDs increase for the service lifetime, including across clear(). Never recycle them.
 const INITIAL_LEASE_GENERATION := 1
 var _entries: Dictionary = {}     # lease_id -> Dictionary
 var _target_leases: Dictionary = {} # target_id -> Dictionary(lease_id -> true)
+# Borrowed views expose the immutable, earlier passive layer without
+# manufacturing script Attribute leases or retaining the view.
+var _native_layers: Dictionary = {} # proxy ID -> attribute -> immutable modifiers
 var _target_attr_leases: Dictionary = {} # target_id -> { attribute -> Dictionary(lease_id -> true) }
 var use_expiry_strongest_index := "--no-expiry-strongest-index" not in OS.get_cmdline_user_args()
 var _expiry_index_depth := 0
@@ -221,7 +227,7 @@ func acquire_modifier(
 	_target_attr_leases[target_id][attribute][lease_id] = true
 	if _expiry_index_depth > 0 and _expiry_winners.has(target_id):
 		_expiry_winners[target_id].erase(attribute)
-	_targets[target_id] = weakref(target)
+	_targets[target_id] = preload("res://System/combat/unit_reference.gd").of(target)
 
 	_request_recalculate(target, target_id, attribute)
 	return lease
@@ -269,22 +275,22 @@ func clear_target(target_id: int) -> void:
 		_target_attr_leases.erase(target_id)
 		_targets.erase(target_id)
 		return
-	var lease_ids: Array = _target_leases[target_id].keys()
-	for lid in lease_ids:
+	for lid in _target_leases[target_id]:
 		_entries.erase(lid)
 	_target_leases.erase(target_id)
-	var affected_attrs: Array = _target_attr_leases[target_id].keys() if _target_attr_leases.has(target_id) else []
+	var affected_attrs: Variant = _target_attr_leases.get(target_id)
 	_target_attr_leases.erase(target_id)
 	var target: Object = _get_target(target_id)
 	if is_instance_valid(target):
 		var skip_recalc := (target is Node and (target as Node).is_queued_for_deletion()) or (target.has_method(&"is_alive") and not bool(target.call(&"is_alive")))
-		if not skip_recalc:
+		if not skip_recalc and affected_attrs != null:
 			for attr in affected_attrs:
 				recalculate(target, attr)
 	_targets.erase(target_id)
 
 
 func clear_all() -> void:
+	_native_layers.clear()
 	var targets_to_recalc: Array = []
 	for tid in _target_leases.keys():
 		var t: Object = _get_target(int(tid))
@@ -453,10 +459,46 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 	var total_started := Pressure.begin() if Pressure.profile_scale_work else -1
 	var layers_started := Pressure.expiry_begin()
-	var layers := _compute_attribute_layers(target, attribute)
+	# Empty or singleton lists have no stacking competition. Preserve the
+	# original arithmetic order and the common property / signal commit.
+	var layers: Dictionary
+	var base_val := 0.0
+	var effective := 0.0
+	var compact := false
+	if (_compact_modifiers and attribute != &"attack_value" and target.get_script() != null
+			and target.get_script().resource_path == "res://Unit/enemy/enemy.gd"
+			and _get_affix_cap(attribute) >= 0.0):
+		var tid := target.get_instance_id()
+		var by_attr: Variant = _target_attr_leases.get(tid)
+		var leases: Variant = by_attr.get(attribute) if by_attr != null else null
+		if leases == null or leases.size() <= 1:
+			base_val = _read_base_attribute(target, attribute)
+			effective = base_val
+			compact = true
+			if leases != null:
+				if Pressure.expiry_depth > 0:
+					Pressure.record_expiry_work(&"attribute_scan", tid, attribute, leases.size())
+				for id in leases:
+					var mod: Dictionary = _entries[id]
+					if mod.group_id == &"item_affix":
+						compact = false
+						break
+					var value: float = mod.value
+					match mod.op:
+						CombatTypes.ModOp.FLAT_ADD:
+							effective += value
+						CombatTypes.ModOp.PERCENT_ADD:
+							effective = base_val * (1.0 + value) if mod.affects_base else base_val + base_val * value
+						CombatTypes.ModOp.MULTIPLY:
+							effective *= value
+			var bounds: Vector2 = ATTRIBUTE_CLAMP_MAP.get(attribute, Vector2(0.0, INF))
+			effective = clampf(effective, bounds.x, bounds.y)
+	if not compact:
+		layers = _compute_attribute_layers(target, attribute)
+		base_val = float(layers["raw_base"])
+		effective = float(layers["effective"])
 	Pressure.expiry_end(&"attribute_layer_compute", layers_started)
 	var commit_started := Pressure.expiry_begin()
-	var base_val: float = float(layers["raw_base"])
 	var prev_max_hp := 0.0
 	var prev_hp := -1.0
 	if attribute == &"max_health":
@@ -466,7 +508,6 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 			prev_max_hp = float(pm)
 		if ph != null:
 			prev_hp = float(ph)
-	var effective: float = float(layers["effective"])
 	if INT_ATTRIBUTES.has(attribute):
 		var rounded: int = int(roundf(effective))
 		effective = float(rounded)
@@ -519,6 +560,8 @@ func recalculate(target: Object, attribute: StringName = &"move_speed") -> float
 
 func _collect_active_modifiers(target_id: int, attribute: StringName) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if _native_layers.has(target_id) and _native_layers[target_id].has(attribute):
+		result.append_array(_native_layers[target_id][attribute])
 	var by_attr: Variant = _target_attr_leases.get(target_id)
 	if by_attr == null or not (by_attr as Dictionary).has(attribute):
 		return result
@@ -597,6 +640,8 @@ func _is_stronger(candidate: Dictionary, current: Dictionary) -> bool:
 
 
 func _has_active_attribute_modifier(target_id: int, attribute: StringName) -> bool:
+	if _native_layers.has(target_id) and _native_layers[target_id].has(attribute):
+		return true
 	var by_attr: Variant = _target_attr_leases.get(target_id)
 	if by_attr == null:
 		return false

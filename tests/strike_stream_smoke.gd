@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 # Forward+ only. Verify actual render output on both sides, not just queue counts.
 func _initialize() -> void:
 	call_deferred("_run")
@@ -16,6 +18,10 @@ func _lit_pixels(frame: Image, left: int, right: int) -> int:
 
 
 func _run() -> void:
+	if CombatRuntime.has(&"native-stream"):
+		if not ClassDB.class_exists(&"TDStrikeStream"):
+			GDExtensionManager.load_extension(ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension"))
+		assert(ClassDB.class_exists(&"TDStrikeStream"))
 	var system = load("res://System/vfx_system/VFXSystem.gd").new()
 	root.add_child(system)
 	var camera := Camera3D.new()
@@ -58,6 +64,8 @@ func _run() -> void:
 		var right := _lit_pixels(snapshot, half, 2 * half)
 		print("M4_STREAM_FRAME ", iteration, " ", [left, right, system.stream_pages, system.streamed_particles])
 		assert(left > 30 and right > 30 and system.stream_pages == (6 if contacts else 4))
+		if CombatRuntime.has(&"native-stream"):
+			assert(system.native_particles == system.streamed_particles)
 		assert(system.streamed_particles == (iteration + 1) * 50 * (66 if contacts else 56) and system._bursts.is_empty())
 		for i in 95:
 			await process_frame

@@ -69,39 +69,43 @@ func build_road(curve: Curve3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 22026
 
+	# Finish normals and tangents per piece before merging to retain hard seams.
+	var slabs := {}
+	var curbs := {}
 	for index in range(count):
 		var start := joints[index]
 		var finish := joints[index + 1]
 		if finish - start < 0.1:
 			continue
-
-		# Main Slab
-		var slab := MeshInstance3D.new()
-		slab.name = "RoadSlab_%03d" % index
-		slab.layers = 262144 | 1 # Layer 19 (Road/Slabs for Decal projection) | Layer 1 (Default camera)
 		var s_h: float = slab_height + rng.randf_range(-0.004, 0.004)
-		slab.mesh = _segment(route, distances, start + 0.02, finish - 0.02, -half_w, half_w, s_h, index, true)
-		if not mats.is_empty():
-			slab.material_override = mats[(index * 3 + index / 6) % mats.size()]
-		add_child(slab)
-
-		# Curbs on left and right borders
+		var slab := _segment(route, distances, start + 0.02, finish - 0.02, -half_w, half_w, s_h, index, true)
+		_append_piece(slabs, (index * 3 + index / 6) % maxi(1, mats.size()), slab)
 		for side in [-1.0, 1.0]:
-			var curb := MeshInstance3D.new()
-			curb.name = "Curb_%03d_%d" % [index, int(side)]
-			curb.layers = 262144 | 1 # Layer 19 (Road/Slabs for Decal projection) | Layer 1 (Default camera)
-			var curb_in: float = side * half_w
-			var curb_out: float = side * (half_w + curb_width)
-			var left_c := minf(curb_in, curb_out)
-			var right_c := maxf(curb_in, curb_out)
-			curb.mesh = _segment(route, distances, start + 0.01, finish - 0.01, left_c, right_c, curb_height, index, false)
-			if not mats.is_empty():
-				curb.material_override = mats[(index + 4) % mats.size()]
-			add_child(curb)
+			var a: float = side * half_w
+			var b: float = side * (half_w + curb_width)
+			var curb := _segment(route, distances, start + 0.01, finish - 0.01, minf(a,b), maxf(a,b), curb_height, index, false)
+			_append_piece(curbs, (index + 4) % maxi(1, mats.size()), curb)
+	_publish_batches(slabs, "RoadSlab")
+	_publish_batches(curbs, "Curb")
 
-		# Water Puddle disabled per design requirements (不启用水洼)
-		# if index > 2 and index % 12 == 5 and water_mat:
-		# 	...
+
+static func _append_piece(batches: Dictionary, slot: int, piece: ArrayMesh) -> void:
+	if not batches.has(slot):
+		batches[slot] = SurfaceTool.new()
+		batches[slot].begin(Mesh.PRIMITIVE_TRIANGLES)
+	batches[slot].append_from(piece, 0, Transform3D.IDENTITY)
+
+
+func _publish_batches(batches: Dictionary, prefix: String) -> void:
+	for slot in batches:
+		var batch := MeshInstance3D.new()
+		batch.name = "%s_%02d" % [prefix, slot]
+		batch.layers = 262144 | 1
+		batch.mesh = batches[slot].commit()
+		if not mats.is_empty():
+			batch.material_override = mats[slot]
+		add_child(batch)
+
 
 static func _sample(route: Array[Vector3], distances: Array[float], d: float) -> Vector3:
 	d = clampf(d, 0, distances[-1])

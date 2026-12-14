@@ -1,4 +1,6 @@
 extends Control
+
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 ## Screen-space batched Version A Unit Overhead HUD.
 ## Declarative & event-driven: unit vitals, level, selection, and hover flow through
 ## reactive signals into per-unit UnitHudState models rather than per-frame polling.
@@ -39,11 +41,15 @@ const E_HP_H := 32.0 / TEX_SCALE
 const E_HP_TEX_H := 32.0
 const E_TILE_CENTER := Vector2(47.0 / TEX_SCALE, 40.0 / TEX_SCALE)
 
+const HudDigitAtlas = preload("res://Components/health_bar/hud_digit_atlas.gd")
 var _font: Font = preload("res://UI/theme/fonts/display.tres")
+var _atlas: ImageTexture
+var _atlas_scale := -1.0
+var _atlas_generation := 0
 var states: Dictionary = {}
 var _active_ids: Dictionary = {}
 var _visible_ids: Dictionary = {}
-var _sparse_updates := "--sparse-hud" in OS.get_cmdline_user_args()
+var _sparse_updates := CombatRuntime.has(&"sparse-hud")
 var _dirty_ids: Dictionary = {}
 var _coalesce_hud := "--legacy-unit-hud" not in OS.get_cmdline_user_args()
 ## Backward-compatible alias for tests inspecting registered unit IDs.
@@ -55,9 +61,16 @@ var _hovered_id: int = -1
 var _ally_group: int = 0
 var _bound_pc: PlayerController = null
 var _compact_enemy_numbers: bool = false
-var _native_hud := "--native-hud" in OS.get_cmdline_user_args()
+var _native_hud := CombatRuntime.has(&"native-hud")
 var _hud_geometry: RefCounted
+var _world: RefCounted
+var _world_hovered := 0
+var _world_selected := PackedInt64Array()
+var _world_anchors := PackedFloat32Array()
+var _world_delta := 0.0
+var _world_visible := 0
 var _digit_offsets: Dictionary = {}
+var _friendly_ids: Array = []
 var _enemy_draws: Array[UnitHudState] = []
 var _friendly_draws: Array[Dictionary] = []
 var _cap_lines: Array[Dictionary] = []
@@ -73,6 +86,9 @@ class UnitHudState:
 	var hp_y: float
 	var bar_w: float
 	var hp_h: float
+	# Low four bits are visible, friendly, focused and priority. The
+	# remaining bits store the numeric badge for native projection.
+	var draw_flags := 0
 	var id: int = 0
 	var unit_ref: WeakRef = null
 	var legacy_nodes: Array = []
@@ -146,15 +162,79 @@ class UnitHudState:
 		visible_in_hud = alive and in_tree and (is_friendly or is_damaged or is_selected or is_hovered)
 		# 友方悬停或单选时显数；敌方显示 HUD 时即同时显示内部数值
 		show_numbers = (not is_friendly) or is_hovered or (is_selected and selected_count <= 1)
+		draw_flags = int(visible_in_hud) | (int(is_friendly) << 1) | (int(is_selected or is_hovered) << 2) | (int(is_priority_enemy) << 3)
+		draw_flags |= level << 4
 		if level != _last_level:
 			_last_level = level
 			level_text = str(level)
 
 
 
+func _prepare_geometry() -> void:
+	if (_native_hud or _world != null) and _hud_geometry == null and ClassDB.class_exists(&"TDHudGeometry"):
+		_hud_geometry = ClassDB.instantiate(&"TDHudGeometry")
+		_font_changed()
+
+
+func _font_changed() -> void:
+	_digit_offsets.clear()
+	_atlas_scale = -1.0
+	if _hud_geometry != null:
+		_hud_geometry.reset_font()
+		_prepare_digits()
+
+
+func _prepare_digits() -> void:
+	if _hud_geometry == null or not is_inside_tree():
+		return
+	var sample := HudDigitAtlas.sample_factor(get_viewport(), _font)
+	if sample == _atlas_scale:
+		return
+	_atlas_scale = sample
+	_atlas_generation += 1
+	_atlas = null
+	if _hud_geometry.has_method(&"install_atlas") and DisplayServer.get_name() != "headless":
+		_bake_digits.call_deferred(_atlas_generation)
+
+
+func _bake_digits(generation: int) -> void:
+	if generation != _atlas_generation or not is_inside_tree() or _hud_geometry == null:
+		return
+	# A font/scale change while baking must not overwrite the current
+	# geometry or pair new glyph coordinates with an old texture.
+	var baked := await HudDigitAtlas.bake(self, _font, _atlas_scale)
+	if generation == _atlas_generation and is_inside_tree() and _hud_geometry != null and not baked.is_empty():
+		_atlas = HudDigitAtlas.install(_hud_geometry, baked[0], baked[1], baked[2], baked[3])
+		queue_redraw()
+
+
+func set_world_focus(hovered_handle: int, selected_handles: PackedInt64Array) -> void:
+	_world_hovered = hovered_handle
+	_world_selected = selected_handles
+	queue_redraw()
+
+
+func set_world_anchors(spec_heights: PackedFloat32Array) -> void:
+	# Indexed by the compiled enemy spec ID minus one.
+	_world_anchors = spec_heights
+	queue_redraw()
+
+
+func set_world_level(handle: int, value: int) -> bool:
+	if _hud_geometry == null or not _hud_geometry.set_world_level(_world, handle, value):
+		return false
+	queue_redraw()
+	return true
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font.changed.connect(func(): _digit_offsets.clear())
+	var scene := get_parent().get_parent()
+	if scene is Level and scene.combat_context != null:
+		_world = scene.combat_context.world
+	_font.changed.connect(_font_changed)
+	get_viewport().size_changed.connect(_prepare_digits)
+	_prepare_geometry()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_to_group("screen_health_bars")
 
@@ -195,7 +275,7 @@ func _on_tree_node_added(node: Node) -> void:
 
 
 func register_unit(unit: BaseUnit) -> void:
-	if not is_instance_valid(unit) or (_coalesce_hud and not unit.is_alive()):
+	if not is_instance_valid(unit) or unit.has_meta(&"_world_proxy") or (_coalesce_hud and not unit.is_alive()):
 		return
 	_bind_player_controller()
 	var id := unit.get_instance_id()
@@ -225,7 +305,7 @@ func register_unit(unit: BaseUnit) -> void:
 func _connect_unit_events(unit: BaseUnit, id: int) -> void:
 	var on_hud_changed := _on_unit_hud_state_changed.bind(id)
 	if not unit.hud_state_changed.is_connected(on_hud_changed) and not unit._system_vitals_changed.is_connected(on_hud_changed):
-		unit.system_vitals_signal().connect(on_hud_changed)
+		unit.watch_vitals(unit.system_vitals_signal(), on_hud_changed)
 
 	var on_lvl_changed := _on_unit_level_changed.bind(id)
 	if not unit.level_changed.is_connected(on_lvl_changed):
@@ -396,7 +476,9 @@ func _process_profiled(delta: float) -> void:
 		state.mp_smooth = move_toward(state.mp_smooth, state.mp_ratio, delta * 1.4)
 		if _coalesce_hud and (_sparse_updates or not state.visible_in_hud) and state.trail_ratio == state.hp_ratio and state.mp_smooth == state.mp_ratio:
 			_active_ids.erase(id)
-	if has_visible:
+	if _world != null:
+		_world_delta += delta
+	if has_visible or _world != null:
 		queue_redraw()
 
 
@@ -428,8 +510,7 @@ func _submit_geometry(data: Array, texture: RID) -> void:
 
 
 func _draw_bars() -> void:
-	if _native_hud and _hud_geometry == null and ClassDB.class_exists(&"TDHudGeometry"):
-		_hud_geometry = ClassDB.instantiate(&"TDHudGeometry")
+	_prepare_geometry()
 	if _hud_geometry != null:
 		_hud_geometry.reset()
 	var viewport := get_viewport()
@@ -440,12 +521,25 @@ func _draw_bars() -> void:
 		return
 
 	_enemy_draws.clear()
+	_world_visible = 0
 	_friendly_draws.clear()
 	_cap_lines.clear()
 
 	var view_rect := get_viewport_rect().grow(60.0)
 	var cam_pos := camera.global_position
-	for id in states:
+	var to_draw: Variant = states
+	if _hud_geometry != null:
+		var spatial: Object
+		if is_instance_valid(SystemUtil.skill_system) and SystemUtil.skill_system.spatial_index != null:
+			spatial = SystemUtil.skill_system.spatial_index._native_query
+		_friendly_ids.clear()
+		_hud_geometry.project(camera, view_rect, states, spatial, _enemy_draws, _friendly_ids)
+		if _world != null:
+			_world_visible = _hud_geometry.project_world(_world, camera, view_rect, _world_delta,
+				_world_hovered, _world_selected, _world_anchors)
+			_world_delta = 0.0
+		to_draw = _friendly_ids
+	for id in to_draw:
 		var state: UnitHudState = states[id]
 		if not state.visible_in_hud:
 			continue
@@ -482,8 +576,6 @@ func _draw_bars() -> void:
 		else:
 			var hud_size := E_LOGICAL_SIZE * hud_scale
 			var origin := (screen - Vector2(hud_size.x * 0.5, hud_size.y)).round()
-			if _hud_geometry != null:
-				_hud_geometry.add_bar(origin, hud_scale, tint, state.hp_ratio, state.trail_ratio)
 			state.origin = origin
 			state.hud_size = hud_size
 			state.hud_scale = hud_scale
@@ -494,7 +586,7 @@ func _draw_bars() -> void:
 			state.hp_h = E_HP_H * hud_scale
 			_enemy_draws.append(state)
 
-	var visible_enemy_count := _enemy_draws.size()
+	var visible_enemy_count := _enemy_draws.size() + _world_visible
 	if not _compact_enemy_numbers and visible_enemy_count > 36:
 		_compact_enemy_numbers = true
 	elif _compact_enemy_numbers and visible_enemy_count < 30:
@@ -565,13 +657,18 @@ func _draw_bars() -> void:
 		draw_line(Vector2(x, y + 0.5), Vector2(x, y + h - 0.5), Color(0.02, 0.04, 0.03, 0.72), bw)
 
 	# Pass 11: Text (Level badges & HP/MP numbers)
-	for item in _enemy_draws:
-		var st := item
-		var hs: float = item.hud_scale
-		_draw_level_badge(item.origin, E_TILE_CENTER * hs, st.level_text, maxi(8, roundi(10.8 * hs)))
-		if st.show_numbers and (not _compact_enemy_numbers or st.is_priority_enemy or st.is_hovered or st.is_selected):
-			var hp_font := maxi(7, roundi(7.2 * hs))
-			_draw_bar_text(st.hp_text, item.bar_x, item.hp_y, item.bar_w, item.hp_h, hp_font)
+	if _hud_geometry != null and _atlas != null:
+		_submit_geometry(_hud_geometry.label_geometry(states, _compact_enemy_numbers), _atlas.get_rid())
+	elif _hud_geometry != null:
+		_hud_geometry.draw_labels(get_canvas_item(), _font, states, _compact_enemy_numbers)
+	else:
+		for item in _enemy_draws:
+			var st := item
+			var hs: float = item.hud_scale
+			_draw_level_badge(item.origin, E_TILE_CENTER * hs, st.level_text, maxi(8, roundi(10.8 * hs)))
+			if st.show_numbers and (not _compact_enemy_numbers or st.is_priority_enemy or st.is_hovered or st.is_selected):
+				var hp_font := maxi(7, roundi(7.2 * hs))
+				_draw_bar_text(st.hp_text, item.bar_x, item.hp_y, item.bar_w, item.hp_h, hp_font)
 
 	for item in _friendly_draws:
 		var st: UnitHudState = item["state"]

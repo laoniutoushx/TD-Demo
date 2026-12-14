@@ -41,6 +41,13 @@ func _init() -> void:
 	var curb_count := 0
 	for child in road.get_children():
 		if child is MeshInstance3D:
+			assert(child.mesh.get_surface_count() == 1)
+			assert(child.material_override in road.mats)
+			var arrays: Array = child.mesh.surface_get_arrays(0)
+			var vertices: int = arrays[Mesh.ARRAY_VERTEX].size()
+			assert(vertices > 0 and arrays[Mesh.ARRAY_NORMAL].size() == vertices)
+			assert(arrays[Mesh.ARRAY_TANGENT].size() == 4 * vertices)
+			assert(arrays[Mesh.ARRAY_TEX_UV].size() == vertices)
 			if child.name.begins_with("RoadSlab"):
 				slab_count += 1
 				assert((child.layers & 262144) != 0, "RoadSlab must include Layer 19 (262144)")
@@ -50,6 +57,7 @@ func _init() -> void:
 				assert((child.layers & 262144) != 0, "Curb must include Layer 19 (262144)")
 				assert((child.layers & 1) != 0, "Curb must include Layer 1 (1)")
 	
+	assert(slab_count <= road.mats.size() and curb_count <= road.mats.size())
 	assert(slab_count > 0, "Road should generate slabs")
 	assert(curb_count > 0, "Road should generate curbs")
 	

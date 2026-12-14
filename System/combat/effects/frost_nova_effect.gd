@@ -113,7 +113,28 @@ class _FrostNovaRuntime extends EffectRuntime:
 		var attack_value := _source.attack_value
 		var r_sq := _def.radius * _def.radius
 
-		for node in SkillSystem.query_enemies_or_all(_target_pos, _def.radius, true):
+		var index := SkillSystem.mixed_enemy_index(_def.radius) if _source.player_group == 0 else null
+		var primary := int(_primary_target.get_meta(&"_world_proxy", 0)) if is_instance_valid(_primary_target) else 0
+		var batch: Variant
+		for member in SkillSystem.sweep_members(index, _target_pos, _def.radius):
+			var node: Variant = member
+			if member is int:
+				if not index._world.alive(member):
+					continue
+				var delta: Vector3 = index.handle_position(member) - _target_pos
+				if Vector2(delta.x, delta.z).length_squared() > r_sq:
+					continue
+				if member != primary:
+					if batch == null:
+						batch = load("res://System/combat/observed_skill_batch.gd").new()
+					var hit := DamageCtx.new(_source, null, _def.aoe_damage + attack_value * _def.aoe_attack_multiplier,
+						DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+					if _ctx != null:
+						_ctx.apply_lineage_to_damage(hit)
+					resolver.apply_combat_context_defaults(hit, _source)
+					if batch.wave_hit(index, member, hit, buff_svc, _def.impact_buff):
+						continue
+				node = index.resolve_member(member, &"nova_hit")
 			if not is_instance_valid(node) or not (node is BaseUnit):
 				continue
 			var enemy := node as BaseUnit

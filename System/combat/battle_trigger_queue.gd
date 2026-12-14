@@ -25,6 +25,16 @@ var _seen_roots: Dictionary[String, int] = {}
 var _tick_counts: Dictionary[StringName, int] = {}
 
 
+# Counts include already consumed entries until advance finishes. Never
+# predict the limit across a deferred step boundary.
+var _front_counts: Dictionary[StringName, int] = {}
+
+
+func guaranteed_rejection(root: String, subscription: StringName, depth: int, prior_insertions := 0) -> bool:
+	return depth > MAX_DEPTH or _seen_roots.has("%s/%s" % [root, subscription]) or (
+		_pending.size() + prior_insertions < STEPS_PER_TICK and int(_front_counts.get(subscription, 0)) >= MAX_PER_TICK)
+
+
 func enqueue(root: String, subscription: StringName, depth: int, action: Callable) -> bool:
 	var key := "%s/%s" % [root, subscription]
 	if depth > MAX_DEPTH or _seen_roots.has(key):
@@ -38,6 +48,8 @@ func enqueue(root: String, subscription: StringName, depth: int, action: Callabl
 	trigger.subscription = subscription
 	trigger.depth = depth
 	trigger.action = action
+	if _pending.size() < STEPS_PER_TICK:
+		_front_counts[subscription] = int(_front_counts.get(subscription, 0)) + 1
 	_pending.append(trigger)
 	peak_pending = maxi(peak_pending, _pending.size() - _read_index)
 	return true
@@ -71,15 +83,20 @@ func advance() -> void:
 		trigger.subscription = &""
 		_trigger_pool.append(trigger)
 
+	_front_counts.clear()
 	deferred_steps = _pending.size() - _read_index
 	if deferred_steps == 0:
 		_pending.clear()
 	else:
 		_pending = _pending.slice(_read_index)
+		for i in mini(STEPS_PER_TICK, _pending.size()):
+			var sub := _pending[i].subscription
+			_front_counts[sub] = int(_front_counts.get(sub, 0)) + 1
 	_read_index = 0
 
 
 func clear() -> void:
+	_front_counts.clear()
 	_pending.clear()
 	_read_index = 0
 	_seen_roots.clear()

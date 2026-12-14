@@ -40,10 +40,10 @@ class SupportRuntime extends EffectRuntime:
 				unit.mana = minf(unit.max_mana, unit.mana + unit.max_mana * amount)
 			elif mode == &"shield":
 				var key := get_instance_id()
-				unit.runtime.temporary_shields[key] = unit.max_health * amount * unit.wood_support_multiplier()
+				unit.runtime.set_temporary_shield(key, unit.max_health * amount * unit.wood_support_multiplier())
 				var ref: WeakRef = weakref(unit)
 				unit.get_tree().create_timer(float(definition.get(&"duration")), false).timeout.connect(func():
 					var receiver = ref.get_ref()
 					if is_instance_valid(receiver):
-						receiver.runtime.temporary_shields.erase(key)
+						receiver.runtime.remove_temporary_shield(key)
 				)

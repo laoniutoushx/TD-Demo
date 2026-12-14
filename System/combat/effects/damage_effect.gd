@@ -82,37 +82,59 @@ class _DamageRuntime extends EffectRuntime:
 		if target.has_method(&"apply_snapshot_damage"):
 			target.call(&"apply_snapshot_damage", base_dmg)
 		elif target.has_method(&"take_damage"):
-			if _dmg_ctx_cls == null:
-				_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
-			if _base_unit_cls == null:
-				_base_unit_cls = load("res://Scripts/base/BaseUnit.gd")
-			if _dmg_resolver_cls == null:
-				_dmg_resolver_cls = load("res://System/damage_system/damage_resolver.gd")
-			var dmg_ctx_cls := _dmg_ctx_cls
-			var src_type: int = dmg_ctx_cls.DamageSourceType.SKILL if _def.force_skill_source else dmg_ctx_cls.DamageSourceType.UNIT
-			var valid_src: Variant = source if (is_instance_valid(source) and is_instance_of(source, _base_unit_cls)) else null
-			var dmg_ctx: Variant = dmg_ctx_cls.new(valid_src, target, base_dmg, dmg_ctx_cls.DamageType.NORMAL, src_type)
-			dmg_ctx.shell_multiplier = _def.shell_multiplier
-			dmg_ctx.is_secondary = _def.is_secondary
-			dmg_ctx.ignore_defense = _def.ignore_defense
-			dmg_ctx.damage_category = int(_def.damage_category)
-			dmg_ctx.can_crit = _def.can_crit
-			dmg_ctx.can_spell_crit = _def.can_spell_crit
-			dmg_ctx.pierces_magic_immune = _def.pierces_magic_immune
-			if _def.hit_role != &"":
-				dmg_ctx.hit_role = _def.hit_role
-			if _def.attack_element_override >= 0:
-				dmg_ctx.attack_element_type = _def.attack_element_override
-			elif ctx.source_snapshot.has("attack_element_type"):
-				dmg_ctx.attack_element_type = int(ctx.source_snapshot.get("attack_element_type", 0))
-			ctx.apply_lineage_to_damage(dmg_ctx)
+			var dmg_ctx: Variant = _make_context(ctx, source, target, base_dmg)
 			if not _def.apply_source_modifiers and target.has_method(&"receive_damage"):
-				dmg_ctx.damage_source_type = dmg_ctx_cls.DamageSourceType.SKILL
+				dmg_ctx.damage_source_type = _dmg_ctx_cls.DamageSourceType.SKILL
 				_dmg_resolver_cls.apply_combat_context_defaults(dmg_ctx, source)
 				target.call(&"receive_damage", dmg_ctx, false, true)
 			else:
 				_dmg_resolver_cls.apply_combat_context_defaults(dmg_ctx, source)
 				target.call(&"take_damage", dmg_ctx)
+
+	func periodic_template() -> Variant:
+		var source := _ctx.get_source()
+		if not is_instance_valid(source) or not _def.force_skill_source or not _def.apply_source_modifiers:
+			return null
+		if (_def.shielded_damage_multiplier >= 0.0 or _def.target_max_hp_ratio > 0.0
+				or _def.target_missing_hp_ratio > 0.0 or _def.scale_by_buff_stacks_group != &""):
+			return null
+		var damage := float(_ctx.source_snapshot.get("base_damage", 0.0)) * _def.damage_multiplier \
+			+ _def.flat_bonus + _def.anchor_hp_ratio * ANCHOR_UNIT_HP
+		damage *= float(_ctx.source_snapshot.get(&"periodic_damage_scale", 1.0))
+		var template: Variant = _make_context(_ctx, source, null, damage)
+		if template.source == null:
+			return null
+		_dmg_resolver_cls.apply_combat_context_defaults(template, source)
+		return template
+
+
+	func _make_context(ctx: ExecutionContext, source: Object, target: Object, base_dmg: float) -> Variant:
+		if _dmg_ctx_cls == null:
+			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
+		if _base_unit_cls == null:
+			_base_unit_cls = load("res://Scripts/base/BaseUnit.gd")
+		if _dmg_resolver_cls == null:
+			_dmg_resolver_cls = load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := _dmg_ctx_cls
+		var src_type: int = dmg_ctx_cls.DamageSourceType.SKILL if _def.force_skill_source else dmg_ctx_cls.DamageSourceType.UNIT
+		var valid_src: Variant = source if (is_instance_valid(source) and is_instance_of(source, _base_unit_cls)) else null
+		var dmg_ctx: Variant = dmg_ctx_cls.new(valid_src, target, base_dmg, dmg_ctx_cls.DamageType.NORMAL, src_type)
+		dmg_ctx.shell_multiplier = _def.shell_multiplier
+		dmg_ctx.is_secondary = _def.is_secondary
+		dmg_ctx.ignore_defense = _def.ignore_defense
+		dmg_ctx.damage_category = int(_def.damage_category)
+		dmg_ctx.can_crit = _def.can_crit
+		dmg_ctx.can_spell_crit = _def.can_spell_crit
+		dmg_ctx.pierces_magic_immune = _def.pierces_magic_immune
+		if _def.hit_role != &"":
+			dmg_ctx.hit_role = _def.hit_role
+		if _def.attack_element_override >= 0:
+			dmg_ctx.attack_element_type = _def.attack_element_override
+		elif ctx.source_snapshot.has("attack_element_type"):
+			dmg_ctx.attack_element_type = int(ctx.source_snapshot.get("attack_element_type", 0))
+		ctx.apply_lineage_to_damage(dmg_ctx)
+		return dmg_ctx
+
 
 	func _resolve_buff_service(ctx: ExecutionContext) -> BuffService:
 		var bctx: Variant = ctx.params.get(&"battle_context")

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 signal blessing_draft_requested(trigger_kind: StringName, pick_count: int, min_rarity: int)
 
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
@@ -15,8 +17,11 @@ const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 var _event_serial := 0
 var session_id: int = 0
+# Created once for the owning level. No global World survives session reset.
+var world: Variant
+var combat_specs: Variant
 var accepting_events := true
-static var _flat_unit_control := "--flat-unit-control" in OS.get_cmdline_user_args()
+static var _flat_unit_control := CombatRuntime.has(&"flat-unit-control")
 var use_rule_event_shortcut := "--no-rule-event-shortcut" not in OS.get_cmdline_user_args()
 var session_seed: int = 0
 var rng := RandomNumberGenerator.new()
@@ -26,6 +31,8 @@ var rules := RuleService.new()
 var synergies := SynergyService.new()
 var draft := CardDraftService.new(rng)
 var _scoped_bundles: Dictionary = {}
+var _mounted_units := {}
+var _self_reference: WeakRef
 var _unit_bundles: Dictionary = {}  # unit_id -> Array[{bundle, key, scope}]
 var _persistent_scopes: Array[CombatTypes.LeaseScope] = []
 var _synergy_global_stats: Dictionary = {}  # synergy_id -> Dictionary[StringName, float]
@@ -84,6 +91,30 @@ func _init(id: int, seed_value: int = 0, attr_svc: AttributeService = null, ctrl
 	_attribute_service = attr_svc
 	_control_service = ctrl_svc
 	rules.set_battle_context(self)
+
+
+func open_world() -> void:
+	if world != null or not CombatRuntime.has(&"native-vitals"):
+		return
+	var instance: Variant = ClassDB.instantiate(&"TDCombatWorld")
+	if instance != null and instance.start_session(session_id, 2048):
+		world = instance
+	else:
+		push_error("TDCombatWorld session creation failed")
+
+
+func register_wave_specs(waves: Array, extra_roots: Array = []) -> bool:
+	if world == null:
+		return true
+	var catalog: Variant = load("res://System/combat/combat_spec_registry.gd").new()
+	if not catalog.compile_waves(waves, extra_roots):
+		push_error("Campaign specification errors " + str(catalog.errors))
+		return false
+	if not world.register_specs(catalog.SCHEMA, catalog.enemy_rows, catalog.buff_rows, catalog.modifier_rows):
+		push_error("Campaign specification ABI mismatch")
+		return false
+	combat_specs = catalog
+	return true
 
 
 func set_economy_port(port: Object) -> void:
@@ -201,14 +232,16 @@ func register_unit(unit: BaseUnit) -> void:
 	var id := unit.get_instance_id()
 	if _units.has(id):
 		return
-	_units[id] = weakref(unit)
+	_units[id] = preload("res://System/combat/unit_reference.gd").of(unit)
 	var is_illu: bool = unit.get(&"is_illusion") == true
 	if unit.player_group == 0 and not is_illu:
-		_ally_units[id] = weakref(unit)
+		_ally_units[id] = _units[id]
 		_allies_cache_dirty = true
 	unit.runtime.session_id = session_id
 	unit.runtime.instance_id = id
-	unit.set_meta(&"_combat_context_ref", weakref(self))
+	if _self_reference == null:
+		_self_reference = weakref(self)
+	unit.set_meta(&"_combat_context_ref", _self_reference)
 	if _flat_unit_control:
 		var control := _get_control_service()
 		if control != null:
@@ -216,7 +249,7 @@ func register_unit(unit: BaseUnit) -> void:
 		var buffs := resolve_buff_service()
 		if buffs != null and buffs.control_service != control:
 			buffs.control_service.register_unit_target(unit, unit.update_control_block_mask, unit._on_control_state_changed)
-	unit.logical_death.connect(_on_unit_left.bind(id), CONNECT_ONE_SHOT)
+	unit.logical_death.connect(_on_unit_left, CONNECT_ONE_SHOT)
 	unit.tree_exiting.connect(_on_unit_tree_exiting.bind(id), CONNECT_ONE_SHOT)
 	if unit.player_group == 0 and not is_illu:
 		var attr_svc := _get_attribute_service()
@@ -269,7 +302,8 @@ func _release_unit_bundles(id: int) -> void:
 	_unit_bundles.erase(id)
 
 
-func _on_unit_left(unit: BaseUnit, id: int) -> void:
+func _on_unit_left(unit: BaseUnit) -> void:
+	var id := unit.get_instance_id()
 	const DeathMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
 	var timing := DeathMetrics.sample_damage_sources and DeathMetrics.death_depth > 0
 	var started := DeathMetrics.death_clock() if timing else -1
@@ -293,6 +327,11 @@ func _unregister_unit(id: int, unit: BaseUnit) -> void:
 	if is_instance_valid(unit) and unit.has_method(&"on_removed_from_battle_context"):
 		unit.call(&"on_removed_from_battle_context")
 	_release_unit_bundles(id)
+	# Ordinary enemies have no scoped mounts. Record actual recipients
+	# since an explicit element refresh can also mount a non-ally.
+	var had_mount := _mounted_units.erase(id)
+	if not was_ally and not had_mount:
+		return
 	for subscription in _scoped_bundles.values():
 		var mounts: Dictionary = subscription.mounts
 		if mounts.has(id):
@@ -312,6 +351,23 @@ func apply_unit_bundle(bundle: ModifierBundle, target: Object, key: String = "")
 		_unit_bundles[tid] = []
 	(_unit_bundles[tid] as Array).append({"bundle": bundle, "key": key, "scope": scope})
 	return scope
+
+
+func release_unit_bundle(id: int, scope: CombatTypes.LeaseScope) -> bool:
+	if scope == null or not _unit_bundles.has(id):
+		return false
+	var entries: Array = _unit_bundles[id]
+	for i in entries.size():
+		if entries[i].get("scope") != scope:
+			continue
+		# Stop tracking this exact scope before any synchronous release
+		# observer can install a new bundle or remove the unit.
+		entries.remove_at(i)
+		if entries.is_empty():
+			_unit_bundles.erase(id)
+		scope.release_all()
+		return true
+	return false
 
 
 func unit_card_level(unit: BaseUnit, key: String) -> int:
@@ -566,10 +622,28 @@ func _mount_scoped_bundle(subscription: Dictionary, unit: BaseUnit) -> void:
 	unit_bundle.control_locks = bundle.control_locks
 	unit_bundle.item_slot_unlock_bonus = bundle.item_slot_unlock_bonus
 	unit_bundle.unlock_all_item_slots = bundle.unlock_all_item_slots
-	subscription.mounts[unit.get_instance_id()] = apply_bundle(unit_bundle, unit)
+	var id := unit.get_instance_id()
+	subscription.mounts[id] = apply_bundle(unit_bundle, unit)
+	_mounted_units[id] = true
 
 
-static var _cooling_rules := "--cooling-rules" in OS.get_cmdline_user_args()
+# A captured command verified the global and per-target rule filters.
+# Reserve the exact same serial range before the next external callback.
+func reserve_unobserved_damage(count: int) -> void:
+	_event_serial += count
+
+
+func publish_filtered_critical(source: Object, handle: int, parent: int) -> void:
+	_event_serial += 1
+	if not rules.has_listeners(&"on_damage_dealt", source, null):
+		return
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	if Pressure.profile_scale_work:
+		Pressure.count_work(&"rule_events_emitted", 1)
+	if rules.presentation_port == null:
+		rules.presentation_port = _get_presentation_port()
+	if Pressure.proof != null:
+		Pressure.proof.world_event(&"on_damage_dealt", _event_serial, parent, source, handle)
 
 
 func prepare_rule_only_event(event_name: StringName, source: Object, target: Object, normal_damage := false) -> bool:
@@ -581,11 +655,8 @@ func prepare_rule_only_event(event_name: StringName, source: Object, target: Obj
 		if rules.observes_normal_damage(source, target):
 			return true
 	elif rules.has_listeners(event_name, source, target):
-		if not _cooling_rules or event_name != &"on_damage_dealt" or not rules.all_damage_rules_cooling(source, target):
-			return true
-		const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
-		if Pressure.profile_scale_work:
-			Pressure.count_work(&"cooldown_payloads_elided", 1)
+		# A cooldown affects trigger eligibility, never event publication.
+		return true
 	# Preserve event IDs and generated root IDs for subsequent events.
 	_event_serial += 1
 	return false
@@ -606,6 +677,8 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 	_event_serial += 1
 	payload.event_id = _event_serial
 	payload.session_id = session_id
+	if Pressure.proof != null:
+		Pressure.proof.event(event_name, payload)
 	if payload.root_id.is_empty():
 		payload.root_id = "%d:event:%d" % [session_id, _event_serial]
 	if event_name == &"on_enemy_leaked" and leak_monitor.is_valid():
@@ -614,10 +687,28 @@ func emit_combat_event(event_name: StringName, payload: CombatEventPayload) -> i
 	return rules.dispatch(payload, triggers)
 
 
-func record_kill(payload: CombatEventPayload) -> void:
+# Called only after confirming that no rule needs the dead unit object.
+# The handle is used for ordering/proof only and is never dereferenced.
+func _record_handle_event(name: StringName, payload: CombatEventPayload, handle: int) -> void:
+	if not accepting_events:
+		return
+	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
+	_event_serial += 1
+	if rules.presentation_port == null:
+		rules.presentation_port = _get_presentation_port()
+	if Pressure.profile_scale_work:
+		Pressure.count_work(&"rule_events_emitted", 1)
+	if Pressure.proof != null:
+		Pressure.proof.world_event(name, _event_serial, payload.parent_event_id, payload.source, handle)
+
+
+func record_kill(payload: CombatEventPayload, handle := 0) -> void:
 	if not accepting_events or (is_instance_valid(payload.target) and payload.target.has_meta(&"resource_enemy")):
 		return
-	emit_combat_event(&"on_unit_killed", payload)
+	if handle:
+		_record_handle_event(&"on_unit_killed", payload, handle)
+	else:
+		emit_combat_event(&"on_unit_killed", payload)
 	total_kills += 1
 	var kill_mult := float(global_stats.get(&"kill_count_mult", 0.0))
 	effective_kill_progress += 1.0 + kill_mult
@@ -684,7 +775,10 @@ func record_kill(payload: CombatEventPayload) -> void:
 				{"streak": milestone}
 			)
 			streak_payload.position = payload.position
-			emit_combat_event(&"on_kill_streak", streak_payload)
+			if handle:
+				_record_handle_event(&"on_kill_streak", streak_payload, handle)
+			else:
+				emit_combat_event(&"on_kill_streak", streak_payload)
 
 
 var _tree_block_spent := 0
@@ -767,6 +861,8 @@ func advance(delta: float, ticker: CombatTicker, statuses: BuffService) -> void:
 	if ticker != null:
 		ticker.advance(delta)
 	var after_skills := Time.get_ticks_usec() if performance_sampling else 0
+	if world != null:
+		world.advance_status(delta)
 	if statuses != null:
 		statuses.advance(delta)
 	var after_buffs := Time.get_ticks_usec() if performance_sampling else 0
@@ -821,6 +917,7 @@ func clear() -> void:
 		for scope in subscription.mounts.values():
 			scope.release_all()
 	_scoped_bundles.clear()
+	_mounted_units.clear()
 	for scope in _persistent_scopes:
 		if scope != null:
 			scope.release_all()

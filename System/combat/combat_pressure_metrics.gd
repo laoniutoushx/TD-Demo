@@ -1,6 +1,7 @@
 extends RefCounted
 
 static var enabled := false
+static var proof: RefCounted # non-null only during a fixed-clock proof
 static var profile_pulse := "--profile-pulse" in OS.get_cmdline_user_args()
 static var profile_strike := "--profile-strike" in OS.get_cmdline_user_args()
 static var strike_usec := {}
@@ -104,9 +105,28 @@ static func end(segment: String, started: int) -> void:
 		step_usec[segment] = int(step_usec.get(segment, 0)) + Time.get_ticks_usec() - started
 
 
+static func add_usec(segment: StringName, elapsed: int) -> void:
+	if enabled and elapsed > 0:
+		step_usec[segment] = int(step_usec.get(segment, 0)) + elapsed
+
+
 static func count(event: String) -> void:
 	if enabled:
 		counts[event] = int(counts.get(event, 0)) + 1
+
+
+# Distinguish submitted spans from rows actually consumed by native code.
+static func record_batch(consumed: int, size: int, start: int) -> void:
+	if consumed <= 0:
+		count("native_batch_boundary")
+		return
+	count_work(&"native_batch_rows", consumed)
+	peak("native_batch_max", consumed)
+	if consumed == 1:
+		count("single_input" if size == 1 else "single_tail" if start + 1 == size else "single_prefix")
+	elif consumed >= 8:
+		count_work(&"native_rows_8_plus", consumed)
+	count("native_batch_single" if consumed == 1 else ("native_batch_2_7" if consumed < 8 else "native_batch_8_plus"))
 
 
 static func count_work(event: StringName, amount: int) -> void:

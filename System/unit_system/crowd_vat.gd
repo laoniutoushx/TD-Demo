@@ -1,16 +1,30 @@
 extends MultiMeshInstance3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const PoseStore = preload("res://System/unit_system/enemy_pose_store.gd")
 var poses: PoseStore
-var _authority := "--pose-authority" in OS.get_cmdline_user_args()
-var _regen_ranges := "--regen-ranges" in OS.get_cmdline_user_args() and "--range-effects" in OS.get_cmdline_user_args()
+var _authority := CombatRuntime.has(&"pose-authority")
+var _regen_ranges := CombatRuntime.has(&"regen-ranges") and CombatRuntime.has(&"range-effects")
 var _handles := {}
 var _controlled := {}
 var _native_clips := false
 var _control_duration := 0.0
 var _hold_last := false
 var _control_clip: StringName
-var _control_enabled := "--vat-controls" in OS.get_cmdline_user_args()
+var _death_clip: StringName
+var _death_length := 0.0
+var _instant_death := false
+var _death_rows: Object
+var _death_visual: MultiMeshInstance3D
+# One model bank has exactly one death duration. FIFO order therefore
+# defines both the deadline queue and the next free render slot.
+var _death_actors: Array[Enemy] = []
+var _death_due := PackedFloat64Array()
+var _death_count := 0
+var _death_cursor := 0
+var _vat_deaths := CombatRuntime.has(&"vat-deaths")
+var _control_enabled := CombatRuntime.has(&"vat-controls")
 
 ## A single MultiMesh can only contain instances of one registered model.
 ## Register additional compatible single-surface rigs before setup.
@@ -38,7 +52,7 @@ var units: Array[Node3D] = []
 var buffer := PackedFloat32Array()
 var _camera: Camera3D
 var _large := {}
-var _packed_tiers := "--packed-vat-tiers" in OS.get_cmdline_user_args()
+var _packed_tiers := CombatRuntime.has(&"packed-vat-tiers")
 var _tier_diagnostics := "--vat-tier-diagnostics" in OS.get_cmdline_user_args()
 var tier_measurements: Array = []
 var _native_tiers := "--native-vat-tiers" in OS.get_cmdline_user_args()
@@ -110,7 +124,7 @@ func setup(group: Array[Node3D], camera: Camera3D, player_controller: Node = nul
 		_camera = camera
 		units = ordered
 		multimesh.instance_count = units.size()
-		if _instance_flash and "--native-crowd-buffer" in OS.get_cmdline_user_args() and ClassDB.class_exists(&"TDCrowdBuffer"):
+		if _instance_flash and CombatRuntime.has(&"native-crowd-buffer") and ClassDB.class_exists(&"TDCrowdBuffer"):
 			native_rows = ClassDB.instantiate(&"TDCrowdBuffer")
 			native_rows.allocate(units.size())
 			_native_clips = native_rows.has_method(&"set_clip")
@@ -185,6 +199,23 @@ func _bake(visual: Node, skeleton_path: NodePath, body_path: NodePath, idle: Str
 			if safe:
 				clips.append(_control_clip)
 				_control_duration = animation.length
+	# Death is a separate non-looping bank. Only accept bone tracks, never
+	# discard an audio/event track or a transform track on the actor.
+	# BaseUnit.death_effect hides a model without a configured clip at once.
+	_instant_death = _death_clip == &"" or not player.has_animation(_death_clip)
+	if _vat_deaths and clips.size() == 2 and _death_clip != &"" and player.has_animation(_death_clip):
+		var death := player.get_animation(_death_clip)
+		var safe := death.loop_mode == Animation.LOOP_NONE and death.length > 0.0 and death.get_track_count() > 0
+		for track in death.get_track_count():
+			var path := death.track_get_path(track)
+			if (death.track_get_type(track) not in [Animation.TYPE_POSITION_3D, Animation.TYPE_ROTATION_3D, Animation.TYPE_SCALE_3D]
+					or path.get_subname_count() != 1 or skeleton.find_bone(path.get_subname(0)) < 0
+					or player.get_node(player.root_node).get_node_or_null(NodePath(path.get_concatenated_names())) != skeleton):
+				safe = false
+				break
+		if safe:
+			clips.append(_death_clip)
+			_death_length = death.length
 	var atlas := Image.create(count, FRAMES * 2 * clips.size(), false, Image.FORMAT_RGBAF)
 	var bounds := mesh.get_aabb()
 	var duration := player.get_animation(clips[0]).length
@@ -196,7 +227,7 @@ func _bake(visual: Node, skeleton_path: NodePath, body_path: NodePath, idle: Str
 		player.play(clips[clip_index])
 		var clip_duration := player.current_animation_length
 		for f in FRAMES:
-			player.seek(clip_duration * f / (FRAMES - 1 if clip_index == 1 and _hold_last else FRAMES), true)
+			player.seek(clip_duration * f / (FRAMES - 1 if clip_index == 2 or (clip_index == 1 and _hold_last) else FRAMES), true)
 			skeleton.force_update_all_bone_transforms()
 			var palette: Array[Transform3D] = []
 			for b in skin.get_bind_count():
@@ -234,7 +265,7 @@ void vertex() {
 	flash = INSTANCE_CUSTOM.w;
 	int frames = 24;
 	float t = fract(TIME / duration * INSTANCE_CUSTOM.y + INSTANCE_CUSTOM.x) * float(frames);
-	if (hold_last && INSTANCE_CUSTOM.z > 0.5) t = clamp(INSTANCE_CUSTOM.x, 0.0, 1.0) * float(frames - 1);
+	if (INSTANCE_CUSTOM.z > 1.5 || (hold_last && INSTANCE_CUSTOM.z > 0.5)) t = clamp(INSTANCE_CUSTOM.x, 0.0, 1.0) * float(frames - 1);
 	int a = int(t);
 	int b = (a + 1) % frames;
 	int base = int(INSTANCE_CUSTOM.z) * frames * 2;
@@ -283,9 +314,140 @@ void fragment() {
 
 # Session groups bake once before gameplay. Each live enemy keeps its original
 # animation subtree for priority restoration, death and selection.
-var _available: Array[int] = []
+var _available := PackedInt32Array()
+var _free_count := 0
 var _session := false
 var _capacity := 0
+var _standard_heading := false
+var _root_scale := Vector3.ONE
+var _stride_scale := 1.0
+var handle_count := 0
+var _unit_pool := CombatRuntime.has(&"unit-pool")
+var _model: PackedScene
+var _shell: PackedScene
+var _rigs: Array[Node3D] = []
+var _rig_count := 0
+var _bone_path: NodePath
+var _original_pose: Array[Transform3D] = []
+var _body_path: NodePath
+var _original_shadow := 0
+var _initial_mode: AnimationMixer.AnimationCallbackModeProcess
+var _initial_active := true
+var _initial_root: Transform3D
+var _initial_body: Transform3D
+var _initial_armature: Transform3D
+var _initial_skeleton: Transform3D
+var _original_mesh: Mesh
+var _rig_index := 0
+var pool_hits := 0
+
+
+# Build the shell once, from the scene after the VAT baker detached its rig.
+# The fresh root keeps old projectiles, callbacks and WeakRefs on the old life.
+func _prepare_pool(actor: Node, model: PackedScene, capacity: int) -> void:
+	if not _unit_pool or _original_pose.is_empty() or not is_inside_tree() or actor.get_script() != Enemy:
+		return
+	var factory = SystemUtil.unit_system
+	if not is_instance_valid(factory) or factory._unit_banks.has(model):
+		return
+	# Release packing interns equal empty arrays even if their element types
+	# differ. Never repack script defaults. Only plain, unmodified roots
+	# can recreate their script after the native children are instantiated.
+	var state := model.get_state()
+	if state.get_node_type(0) != &"Node3D" or state.get_connection_count() != 0:
+		return
+	for property in state.get_node_property_count(0):
+		if state.get_node_property_name(0, property) not in [&"script", &"transform"]:
+			return
+	actor.set_script(null)
+	var shell := PackedScene.new()
+	if shell.pack(actor) != OK:
+		return
+	_model = model
+	_shell = shell
+	_rigs.resize(capacity)
+	factory._unit_banks[model] = self
+
+
+func rent_unit() -> Enemy:
+	if _rig_count == 0:
+		return null
+	_rig_count -= 1
+	var visual := _rigs[_rig_count]
+	_rigs[_rig_count] = null
+	if not is_instance_valid(visual) or visual.is_queued_for_deletion():
+		return null
+	var root := _shell.instantiate()
+	if root == null:
+		visual.free()
+		return null
+	root.set_script(Enemy)
+	var actor := root as Enemy
+	if actor == null:
+		root.free()
+		visual.free()
+		return null
+	actor.scene_file_path = _model.resource_path
+	actor.add_child(visual)
+	actor.move_child(visual, _rig_index)
+	visual.owner = actor
+	pool_hits += 1
+	preload("res://System/combat/combat_pressure_metrics.gd").count("unit_rig_reuses")
+	return actor
+
+
+func _return_rig(actor: Enemy, visual: Node3D) -> bool:
+	if _shell == null or not actor.crowd_death_finish.is_valid() or _rig_count >= _rigs.size() or visual.is_queued_for_deletion():
+		return false
+	var player := visual.get_node_or_null(_player_path) as AnimationPlayer
+	var skeleton := visual.get_node_or_null(_bone_path) as Skeleton3D
+	var body := visual.get_node_or_null(_body_path) as MeshInstance3D
+	if (player == null or skeleton == null or body == null or body.mesh != _original_mesh
+			or skeleton.get_bone_count() != _original_pose.size() or player.animation_finished.has_connections()
+			or player.animation_started.has_connections() or body.material_override != null
+			or body.material_overlay != null or visual.get_parent() != null
+			or visual.get_child_count(true) != 2 or skeleton.get_parent().get_child_count(true) != 1
+			or skeleton.get_child_count() != 1 or player.get_child_count(true) != 0
+			or body.get_child_count(true) != 0 or visual.get_script() != null
+			or skeleton.get_parent().get_script() != null or skeleton.get_script() != null
+			or body.get_script() != null or player.get_script() != null):
+		return false
+	for surface in body.get_surface_override_material_count():
+		if body.get_surface_override_material(surface) != null:
+			return false
+	actor.invalidate_outline_cache()
+	actor._cached_body_meshes.clear()
+	actor._body_meshes_cached = false
+	player.stop()
+	player.clear_queue()
+	player.callback_mode_process = _initial_mode
+	player.active = _initial_active
+	player.speed_scale = 1.0
+	visual.transform = _initial_root
+	body.transform = _initial_body
+	skeleton.get_parent().transform = _initial_armature
+	skeleton.transform = _initial_skeleton
+	player.clear_caches()
+	body.cast_shadow = _original_shadow
+	for bone in _original_pose.size():
+		skeleton.set_bone_pose(bone, _original_pose[bone])
+	_rigs[_rig_count] = visual
+	_rig_count += 1
+	return true
+
+
+func _close_pool() -> void:
+	if _shell == null:
+		return
+	var factory = SystemUtil.unit_system
+	if is_instance_valid(factory) and factory._unit_banks.get(_model) == self:
+		factory._unit_banks.erase(_model)
+	_shell = null
+	for index in _rig_count:
+		if is_instance_valid(_rigs[index]):
+			_rigs[index].free()
+	_rigs.clear()
+	_rig_count = 0
 
 
 func prepare_model(definition: EnemyResource, controller: Node, capacity: int) -> bool:
@@ -294,7 +456,14 @@ func prepare_model(definition: EnemyResource, controller: Node, capacity: int) -
 	var actor := definition.model_path.instantiate()
 	if actor == null:
 		return false
+	if actor.get_script() == Enemy and actor is Node3D:
+		var enemy := (actor as Variant) as Enemy
+		_standard_heading = enemy.use_model_front and enemy.look_ahead_distance == 1.6 and enemy.default_turn_speed == 9.0
+		_root_scale = actor.scale
+	_death_clip = StringName(definition.anim_death) if definition.anim_death != null else &""
 	var ok := _prepare_visual(actor, definition)
+	if ok:
+		_prepare_pool(actor, definition.model_path, capacity)
 	actor.free()
 	if not ok:
 		return false
@@ -303,12 +472,39 @@ func prepare_model(definition: EnemyResource, controller: Node, capacity: int) -
 	_session = true
 	_dynamic = true
 	_capacity = capacity
+	units.resize(capacity)
+	_available.resize(capacity)
+	_free_count = capacity
+	for index in capacity:
+		_available[index] = capacity - 1 - index
 	poses = PoseStore.new()
+	poses.reserve(capacity)
 	native_rows = ClassDB.instantiate(&"TDCrowdBuffer")
 	native_rows.allocate(capacity)
 	_native_clips = native_rows.has_method(&"set_clip")
+	if _standard_heading and native_rows.has_method(&"reserve_visuals"):
+		native_rows.reserve_visuals(_control_duration, _hold_last, false)
+	else:
+		_standard_heading = false
 	multimesh.instance_count = capacity
 	multimesh.visible_instance_count = 0
+	if _death_length > 0.0 and _native_clips:
+		_death_rows = ClassDB.instantiate(&"TDCrowdBuffer")
+		_death_rows.allocate(capacity)
+		if _standard_heading:
+			_death_rows.reserve_visuals(0.0, false, true)
+		_death_visual = MultiMeshInstance3D.new()
+		_death_visual.cast_shadow = cast_shadow
+		var bank := MultiMesh.new()
+		bank.transform_format = MultiMesh.TRANSFORM_3D
+		bank.use_custom_data = true
+		bank.mesh = multimesh.mesh
+		bank.instance_count = capacity
+		bank.visible_instance_count = 0
+		_death_visual.multimesh = bank
+		add_child(_death_visual)
+		_death_actors.resize(capacity)
+		_death_due.resize(capacity)
 	return true
 
 
@@ -405,7 +601,7 @@ func _prepare_visual(actor: Node, definition: EnemyResource) -> bool:
 		return false
 	var merged := []
 	if meshes.size() != 1 or body.mesh.get_surface_count() != 1 or material.albedo_texture == null:
-		if "--merge-vat-surfaces" not in OS.get_cmdline_user_args():
+		if not CombatRuntime.has(&"merge-vat-surfaces"):
 			return false
 		merged = _merge_surfaces(meshes, body, material)
 		if merged.is_empty():
@@ -420,14 +616,110 @@ func _prepare_visual(actor: Node, definition: EnemyResource) -> bool:
 	var visual := player.get_parent()
 	if visual.get_parent() != actor or not visual.is_ancestor_of(skeleton):
 		return false
+	if visual is Node3D:
+		var s := (visual as Node3D).scale
+		_stride_scale = maxf(.01, (absf(s.x) + absf(s.z)) * (absf(_root_scale.x) + absf(_root_scale.z)) * .25)
 	_visual_path = actor.get_path_to(visual)
 	_player_path = visual.get_path_to(player)
+	if (_unit_pool and meshes.size() == 1 and player.speed_scale == 1.0 and body.material_overlay == null
+			and visual.get_script() == null and visual.find_children("*", "Node", true, false).size() == 4
+			and skeleton.get_child_count() == 1 and skeleton.get_parent() is Node3D and skeleton.get_parent().get_parent() == visual
+			and skeleton.get_parent().get_script() == null and skeleton.get_script() == null
+			and body.get_script() == null and player.get_script() == null):
+		_rig_index = visual.get_index()
+		_body_path = visual.get_path_to(body)
+		_bone_path = visual.get_path_to(skeleton)
+		_original_mesh = body.mesh
+		_original_shadow = body.cast_shadow
+		_initial_mode = player.callback_mode_process
+		_initial_active = player.active
+		_initial_root = visual.transform
+		_initial_body = body.transform
+		_initial_armature = skeleton.get_parent().transform
+		_initial_skeleton = skeleton.transform
+		for bone in skeleton.get_bone_count():
+			_original_pose.append(skeleton.get_bone_pose(bone))
 	visual.owner = null
 	actor.remove_child(visual)
 	add_child(visual)
 	var ready := _bake(visual, visual.get_path_to(skeleton), skeleton.get_path_to(body), StringName(definition.anim_idle), merged)
 	visual.free()
 	return ready
+
+
+func can_render_handle(definition: EnemyResource) -> bool:
+	var death := StringName(definition.anim_death) if definition.anim_death != null else &""
+	return _session and _standard_heading and _control_duration > 0.0 and (_instant_death or _death_rows != null) \
+		and _free_count > 0 and not definition.is_boss and StringName(definition.anim_walk) == _walk_clip \
+		and StringName(definition.anim_idle) == _control_clip and death == _death_clip
+
+
+func register_handle(world: RefCounted, handle: int, definition: EnemyResource, scale_multiplier := 1.0) -> bool:
+	if _slots.has(handle) or not can_render_handle(definition) or not is_finite(scale_multiplier) or scale_multiplier <= 0.0:
+		return false
+	var slot := _available[_free_count - 1]
+	var stride := _stride_scale * scale_multiplier if definition.locomotion_scale_compensate else 1.0
+	var speed := maxf(.01, definition.anim_speed_factor) / stride
+	if definition.walk_ref_speed > 0.0:
+		speed *= definition.move_speed / definition.walk_ref_speed
+	elif definition.run_ref_speed > 0.0:
+		speed *= definition.move_speed / definition.run_ref_speed
+	var minimum := maxf(.05, definition.min_loco_speed_scale)
+	speed = clampf(speed, minimum, maxf(minimum, definition.max_loco_speed_scale)) if definition.max_loco_speed_scale > 0 else maxf(minimum, speed)
+	if not native_rows.register_handle(slot, world, handle, _root_scale * scale_multiplier, _clock, speed / _duration):
+		return false
+	_free_count -= 1
+	_slots[handle] = slot
+	handle_count += 1
+	return true
+
+
+# A burst may replace the same model more than once before its first
+# death clip ends. Preserve the FIFO, including any actor-backed entries.
+func _grow_death_bank() -> bool:
+	var count := _death_actors.size()
+	if not _death_rows.grow(count * 2, _death_cursor):
+		return false
+	var actors: Array[Enemy] = []
+	var due := PackedFloat64Array()
+	actors.resize(count * 2)
+	due.resize(count * 2)
+	for i in count:
+		var old := (_death_cursor + i) % count
+		if is_instance_valid(_death_actors[old]):
+			actors[i] = _death_actors[old]
+		due[i] = _death_due[old]
+	_death_actors = actors
+	_death_due = due
+	_death_cursor = 0
+	_death_visual.multimesh.instance_count = count * 2
+	_death_visual.multimesh.visible_instance_count = 0
+	return true
+
+
+func retire_handle(handle: int, play_death := true, facade: Enemy = null) -> bool:
+	var slot: int = _slots.get(handle, -1)
+	if slot < 0:
+		return false
+	var captured := not play_death or _instant_death
+	if not captured and (_death_count < _death_actors.size() or _grow_death_bank()):
+		var dst := (_death_cursor + _death_count) % _death_actors.size()
+		captured = native_rows.snapshot_death(slot, handle, _death_rows, dst, _clock, _death_length)
+		if captured:
+			_death_due[dst] = _clock + _death_length
+			# Preserve only the detached script identity until the same
+			# physical deadline as a parked actor. Never replay its clip.
+			if is_instance_valid(facade):
+				facade.set_meta(&"_world_vat_retire", true)
+				_death_actors[dst] = facade
+			_death_count += 1
+	if not native_rows.retire_handle(slot, handle):
+		return false
+	_slots.erase(handle)
+	_available[_free_count] = slot
+	_free_count += 1
+	handle_count -= 1
+	return captured
 
 
 func attach_actor(enemy: Enemy) -> bool:
@@ -437,16 +729,23 @@ func attach_actor(enemy: Enemy) -> bool:
 		return false
 	if enemy.get_node(_visual_path).get_node_or_null(_player_path) != enemy._ap:
 		return false
-	var index := units.size()
-	if not _available.is_empty():
-		index = _available.pop_back()
-	elif index < _capacity:
-		units.append(null)
-	else:
+	if _free_count == 0:
 		return false
+	_free_count -= 1
+	var index := _available[_free_count]
 	units[index] = (enemy as Variant) as Node3D
 	_bind_actor(enemy, index)
 	return true
+
+
+# During level teardown it is the level, not necessarily the immediate
+# path parent, that is queued. Never restore animated rigs into a dying tree.
+static func _branch_queued(node: Node) -> bool:
+	while node != null:
+		if node.is_queued_for_deletion():
+			return true
+		node = node.get_parent()
+	return false
 
 
 func release_actor(enemy: Enemy) -> void:
@@ -454,8 +753,72 @@ func release_actor(enemy: Enemy) -> void:
 		return
 	if enemy.tree_exiting.is_connected(_leaving.bind(enemy)):
 		enemy.tree_exiting.disconnect(_leaving.bind(enemy))
-	_restore(enemy)
+	if not enemy.crowd_death_finish.is_valid() and not _branch_queued(enemy):
+		_restore(enemy)
 	_leaving(enemy)
+
+
+# Reserve before logical_death so the director can retire the living slot.
+# Synchronize the actor before loot, death effects or other observers run.
+func _begin_death(enemy: Enemy) -> bool:
+	if (_death_rows == null or _death_count == _death_actors.size() or not _parked.has(enemy)
+			or enemy.anim_death != _death_clip or enemy._ap != null or enemy._at != null
+			or enemy.get_script() != Enemy or enemy._selection_local_aabb.size.length_squared() < 0.001
+			or enemy == _hover or (is_instance_valid(enemy._selected_circle_node) and enemy._selected_circle_node.visible)):
+		return false
+	var ap := (_parked[enemy] as Node).get_node_or_null(_player_path) as AnimationPlayer
+	if (ap == null or not ap.has_animation(_death_clip) or ap.animation_finished.has_connections()
+			or ap.animation_started.has_connections() or ap.get_animation(_death_clip).length != _death_length):
+		return false
+	_detach_pose(enemy)
+	var slot := (_death_cursor + _death_count) % _death_actors.size()
+	_death_rows.update(slot, enemy.get_instance_id(), 0.0, 0.0, false)
+	_death_rows.set_clip(slot, 3, -_clock / _death_length, 1.0 / _death_length)
+	_death_due[slot] = _clock + _death_length
+	_death_actors[slot] = enemy
+	_death_count += 1
+	enemy.crowd_death_finish = _finish_death
+	preload("res://System/combat/combat_pressure_metrics.gd").count("vat_deaths")
+	return true
+
+
+func _finish_death(enemy: Enemy) -> void:
+	enemy.crowd_death_finish = Callable()
+	enemy.get_animation_controller()._on_ap_animation_finished(_death_clip)
+
+
+func _advance_deaths() -> void:
+	if _death_count == 0:
+		return
+	var retire_timer: SceneTreeTimer
+	while _death_count > 0 and _death_due[_death_cursor] <= _clock:
+		var slot := _death_cursor
+		# An unobserved compatibility facade may have been released after
+		# its callbacks. The native snapshot remains valid independently.
+		var actor: Variant = _death_actors[slot]
+		_death_actors[slot] = null
+		_death_cursor = (slot + 1) % _death_actors.size()
+		_death_count -= 1
+		_death_rows.update(slot, 0, 0.0, 0.0, false)
+		# The completion callback can synchronously reserve this slot.
+		if is_instance_valid(actor) and actor.is_inside_tree():
+			# All completions in this sweep have the same physics deadline.
+			var facade: bool = actor.has_meta(&"_world_vat_retire")
+			if _unit_pool or facade:
+				if retire_timer == null:
+					retire_timer = get_tree().create_timer(0.25, true, true)
+				if facade:
+					actor.remove_meta(&"_world_vat_retire")
+					actor.set_meta(&"_world_physical_grace", true)
+					retire_timer.timeout.connect(actor.queue_free, CONNECT_ONE_SHOT)
+					continue
+				actor._crowd_retire_timer = retire_timer
+			_finish_death(actor)
+			if is_instance_valid(actor):
+				actor._crowd_retire_timer = null
+	var bank := _death_visual.multimesh
+	RenderingServer.multimesh_set_buffer(bank.get_rid(), _death_rows.pack(_clock))
+	bank.visible_instance_count = _death_rows.count()
 
 
 func park_actor(enemy: Enemy) -> bool:
@@ -578,14 +941,16 @@ func _refresh_pose_consumers(enemy: Enemy) -> void:
 func _leaving(enemy: Enemy) -> void:
 	_detach_pose(enemy)
 	if _parked.has(enemy):
-		_parked[enemy].queue_free()
+		if not _return_rig(enemy, _parked[enemy]):
+			_parked[enemy].queue_free()
 		_parked.erase(enemy)
 	_rates.erase(enemy)
 	_sync_row(enemy)
 	if _session and _slots.has(enemy):
 		var slot: int = _slots[enemy]
 		units[slot] = null
-		_available.append(slot)
+		_available[_free_count] = slot
+		_free_count += 1
 	_slots.erase(enemy)
 	_controlled.erase(enemy)
 	enemy.crowd_control_transition = Callable()
@@ -595,6 +960,7 @@ func _leaving(enemy: Enemy) -> void:
 
 
 func _exit_tree() -> void:
+	_close_pool()
 	if is_instance_valid(_controller) and _controller.is_connected(&"hovered_target_changed", _on_hover):
 		_controller.disconnect(&"hovered_target_changed", _on_hover)
 	if not _dynamic:
@@ -607,7 +973,7 @@ func _exit_tree() -> void:
 			continue
 		if enemy.tree_exiting.is_connected(_leaving.bind(enemy)):
 			enemy.tree_exiting.disconnect(_leaving.bind(enemy))
-		if enemy.is_queued_for_deletion() or enemy.get_parent().is_queued_for_deletion():
+		if _branch_queued(enemy):
 			_leaving(enemy)
 		else:
 			_restore(enemy)
@@ -703,6 +1069,7 @@ func _sync_row(enemy: Enemy) -> void:
 	if poses != null:
 		var mover := enemy._mover
 		if not _handles.has(enemy):
+			mover.release_scene_sample()
 			mover.pose_slot = poses.attach((enemy as Variant) as Node3D, mover.progress)
 			mover.pose_store = poses
 			mover.pose_authority = _authority and enemy._sim_active and (enemy._enemy_flags == 0
@@ -729,11 +1096,13 @@ func _process(delta: float) -> void:
 
 func _update_instances(delta: float) -> void:
 	_clock += delta
+	if _death_rows != null:
+		_advance_deaths()
 	_tick += 1
 	if _dynamic and _tick % 15 == 0 and is_instance_valid(_camera) and (
 			_tick % 60 == 0 or _camera.global_position.distance_squared_to(_last_eye) > 0.25):
 		_update_tiers(false)
-	if _session and _parked.is_empty():
+	if _session and _parked.is_empty() and handle_count == 0:
 		multimesh.visible_instance_count = 0
 		return
 	if native_rows != null:

@@ -22,8 +22,8 @@ class _ExtraAttackRuntime extends EffectRuntime:
 	func start(ctx: ExecutionContext) -> void:
 		var source := ctx.get_source()
 		var primary_target := ctx.get_target()
-		var resolver := load("res://System/damage_system/damage_resolver.gd")
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+		var resolver := preload("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 
 		if _def.ally_search_radius <= 0.0:
 			if not is_instance_valid(source):
@@ -80,6 +80,9 @@ class _ExtraAttackRuntime extends EffectRuntime:
 	func _pick_enemy_for_attacker(attacker: Object, excluded: Object) -> Object:
 		var origin: Vector3 = (attacker as Node3D).global_position if (attacker is Node3D and (attacker as Node3D).is_inside_tree()) else Vector3.ZERO
 		var atk_range: float = float(attacker.get(&"attack_range")) if attacker.get(&"attack_range") != null else 18.0
+		var index := SkillSystem.mixed_enemy_index(atk_range)
+		if index != null:
+			return index.nearest_planar_enemy(origin, atk_range, SpatialUnitIndex.ANY_TEAM, excluded)
 		var range_sq := atk_range * atk_range
 		var best: Object = null
 		var best_dist_sq := INF

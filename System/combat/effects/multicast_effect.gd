@@ -176,6 +176,9 @@ class _MulticastRepeatZone extends RefCounted:
 
 	static func _find_nearest_enemy(origin: Vector3, radius: float, source: Object) -> Object:
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else 0
+		var index := SkillSystem.mixed_enemy_index(radius)
+		if index != null:
+			return index.nearest_planar_enemy(origin, radius, int(src_group) if src_group != null else SpatialUnitIndex.ANY_TEAM)
 		var r_sq := radius * radius
 		var best: Object = null
 		var best_dsq := INF

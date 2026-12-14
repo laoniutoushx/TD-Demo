@@ -12,13 +12,13 @@ var source: Object:
 	get:
 		return _source_ref.get_ref() as Object if _source_ref != null else null
 	set(value):
-		_source_ref = weakref(value) if is_instance_valid(value) else null
+		_source_ref = preload("res://System/combat/unit_reference.gd").of(value) if value != null else null
 var _target_ref: WeakRef
 var target: Object:
 	get:
 		return _target_ref.get_ref() as Object if _target_ref != null else null
 	set(value):
-		_target_ref = weakref(value) if is_instance_valid(value) else null
+		_target_ref = preload("res://System/combat/unit_reference.gd").of(value) if value != null else null
 var position: Vector3 = Vector3.ZERO
 var damage_ctx: RefCounted = null
 var damage_result: RefCounted = null

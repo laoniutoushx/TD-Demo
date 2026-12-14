@@ -1,6 +1,7 @@
 extends EffectDefinition
 
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
+const UnitReference = preload("res://System/combat/unit_reference.gd")
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 
@@ -53,8 +54,14 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		var dmg_sys: Object = sys_util.get(&"damage_system") if is_instance_valid(sys_util) else null
 
 		var match_rng: float = float(ctx.source_snapshot.get("skill_match_range", skill.match_range if is_instance_valid(skill) else 10.0))
-		var candidates: Array = unit_sys.call(&"get_units_in_range", source_unit, match_rng, BaseUnit.ARMOR_TYPE_ENUM.ENEMY) if is_instance_valid(unit_sys) else []
-		var hit_targets: Array = select_fork_targets(source_unit, primary_target, candidates, eff_max_targets, eff_cone_deg)
+		var index := SkillSystem.mixed_enemy_index(match_rng)
+		var candidates: Array = []
+		if is_instance_valid(unit_sys) and eff_max_targets > 1:
+			if index != null:
+				candidates = index.targetable_enemy_members(source_unit.global_position, match_rng, SOS.main.player_controller.player_group_idx)
+			else:
+				candidates = unit_sys.call(&"get_units_in_range", source_unit, match_rng, BaseUnit.ARMOR_TYPE_ENUM.ENEMY)
+		var hit_targets: Array = select_fork_targets(source_unit, primary_target, candidates, eff_max_targets, eff_cone_deg, index)
 		if hit_targets.is_empty():
 			return
 
@@ -68,8 +75,8 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		if is_instance_valid(vfx_sys):
 			vfx = vfx_sys.call(&"create_vfx", eff_vfx_name, VFXSystem.VFX_TYPE.RUNNING, true)
 			if vfx != null:
-				if not eff_preset.is_empty() and vfx.has_method("apply_preset") and ResourceLoader.exists(eff_preset):
-					var preset_res = ResourceLoader.load(eff_preset)
+				if not eff_preset.is_empty() and vfx.has_method("apply_preset"):
+					var preset_res := SkillSystem.lightning_preset(eff_preset)
 					if preset_res != null:
 						vfx.call("apply_preset", preset_res)
 				if vfx.has_method("set_targets"):
@@ -102,7 +109,8 @@ class _ForkedLightningRuntime extends EffectRuntime:
 			if is_instance_valid(vfx_sys) and vfx_sys.has_method(&"schedule_recycle"):
 				vfx_sys.call(&"schedule_recycle", vfx, wait_dur)
 
-	static func select_fork_targets(source_unit: Node, primary_target: Node, candidates: Array, max_targets: int, cone_angle_deg: float) -> Array:
+	static func select_fork_targets(source_unit: Node, primary_target: Node, candidates: Array, max_targets: int,
+			cone_angle_deg: float, index: SpatialUnitIndex = null) -> Array:
 		var result: Array = []
 		if not is_instance_valid(primary_target):
 			return result
@@ -116,15 +124,15 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		var cos_half := cos(deg_to_rad(clampf(cone_angle_deg, 10.0, 360.0) * 0.5))
 		var in_cone: Array[Dictionary] = []
 		var out_cone: Array[Dictionary] = []
-		var seen_ids := {primary_target.get_instance_id(): true}
+		var seen_ids := {UnitReference.hit_key(primary_target): true}
 		for c in candidates:
-			if not is_instance_valid(c):
+			if not c is int and not is_instance_valid(c):
 				continue
-			var cid: int = c.get_instance_id()
-			if seen_ids.has(cid) or (c.has_method("is_alive") and not c.is_alive()):
+			var cid: int = -c if c is int else UnitReference.hit_key(c)
+			if seen_ids.has(cid) or (not c is int and c.has_method("is_alive") and not c.is_alive()):
 				continue
 			seen_ids[cid] = true
-			var c_pos: Vector3 = WorldPose.position_of(c)
+			var c_pos: Vector3 = index.handle_position(c) if c is int else WorldPose.position_of(c)
 			var dir_2d := Vector2(c_pos.x - s_pos.x, c_pos.z - s_pos.z)
 			var entry := {"unit": c, "dist_sq": p_pos.distance_squared_to(c_pos)}
 			if dir_2d.length_squared() < 1e-6 or dir_2d.normalized().dot(fwd_2d) >= cos_half:
@@ -136,11 +144,11 @@ class _ForkedLightningRuntime extends EffectRuntime:
 		for item in in_cone:
 			if result.size() >= max_targets:
 				break
-			result.append(item["unit"])
+			result.append(index.resolve_member(item.unit, &"forked_lightning") if item.unit is int else item.unit)
 		for item in out_cone:
 			if result.size() >= max_targets:
 				break
-			result.append(item["unit"])
+			result.append(index.resolve_member(item.unit, &"forked_lightning") if item.unit is int else item.unit)
 		return result
 
 static func select_fork_targets(source_unit: Node, primary_target: Node, candidates: Array, max_targets: int, cone_angle_deg: float) -> Array:

@@ -1,23 +1,44 @@
 extends RefCounted
 
+const Specs = preload("res://System/combat/combat_spec_registry.gd")
+
 var models := {}
 var errors := []
 var references := 0
 var waves := 0
 var inject := false
+var inject_loop := false
 
 
 func scan(negative_test: bool) -> Dictionary:
 	inject = negative_test
+	inject_loop = negative_test
 	errors = ContentValidator.scan_project().errors.duplicate()
 	var files: Array[String] = []
 	ContentValidator._collect_tres("res://Content", files)
 	ContentValidator._collect_tres("res://Unit/enemy/resources", files)
+	for folder in ["res://System/combat", "res://System/skill_system/resources", "res://System/buff_system/resources",
+			"res://System/talent_system/resources", "res://Unit/turret/resources"]:
+		ContentValidator._collect_tres(folder, files)
 	files.sort()
+	var roots: Array[Resource] = []
+	var tower_templates: Array[String] = []
 	for path in files:
 		var resource := load(path)
+		# Older tower templates use EnemyResource as their serialization
+		# schema. Audit their skills and dependencies but don't require
+		# walking animations. Spawners always check the referenced actor.
+		if resource is EnemyResource and path.begins_with("res://Unit/turret/resources/"):
+			tower_templates.append(path)
+			roots.append_array(resource.skill_metas)
+			roots.append_array(resource.initial_buffs)
+			continue
+		if resource != null:
+			roots.append(resource)
 		if resource == null:
 			errors.append({"path": path, "message": "resource failed to load"})
+		elif resource is ModifierBundle and path.begins_with("res://Content/buffs/enemy_auras/"):
+			_check_aura_ring(resource, path)
 		elif resource is WaveResource:
 			waves += 1
 			for i in resource.enemy_spawner_resource.size():
@@ -32,7 +53,13 @@ func scan(negative_test: bool) -> Dictionary:
 			errors.append({"path": path, "message": "item missing runtime effect"})
 		elif resource is EnemyResource:
 			_check(resource, path)
-	var dependencies := _dependencies(files)
+	var specs := Specs.new()
+	if not specs.compile_resources(roots):
+		for error in specs.errors:
+			errors.append({"path": "combat_specs", "message": error})
+	var inputs := files.duplicate()
+	inputs.append_array(specs.dynamic_paths)
+	var dependencies := _dependencies(inputs)
 	var terrain_uids := {}
 	for path in dependencies:
 		if not path.ends_with(".hterrain"):
@@ -42,10 +69,11 @@ func scan(negative_test: bool) -> Dictionary:
 			errors.append({"path": path, "message": "terrain UID mismatch"})
 		else:
 			terrain_uids[path] = str(uid)
-	if waves == 0 or models.is_empty() or inject:
+	if waves == 0 or models.is_empty() or inject or inject_loop:
 		errors.append({"message": "incomplete inventory"})
 	return {"errors": errors, "files": files.size(), "waves": waves, "references": references, "models": models,
-		"dependencies": dependencies, "terrain_uids": terrain_uids}
+		"legacy_tower_templates": tower_templates,
+		"dependencies": dependencies, "terrain_uids": terrain_uids, "combat_specs": specs.inventory()}
 
 
 func _collect_scene_roots(folder: String, pending: Array[String]) -> void:
@@ -95,6 +123,21 @@ func _dependencies(roots: Array[String]) -> Array[String]:
 	return paths
 
 
+func _check_aura_ring(bundle: ModifierBundle, path: String) -> void:
+	if not load("res://System/combat/world_enemy_auras.gd").supports_ring(bundle):
+		errors.append({"path": path, "message": "enemy aura needs a reviewed batch renderer and one origin ring"})
+		return
+	var root: Variant = bundle.cues[0].vfx.instantiate()
+	var shape := root.get_node_or_null("Mesh") as MeshInstance3D
+	if (root.get_script() != load("res://Content/vfx/procedural_vfx_node.gd")
+			or root.transform != Transform3D.IDENTITY or root.auto_free_seconds != 0.0
+			or root.rise_speed != 0.0 or not root.visible or shape == null or not shape.visible
+			or shape.get_script() != null or shape.mesh == null or shape.mesh.get_surface_count() != 1
+			or shape.material_override == null or shape.material_override.next_pass != null):
+		errors.append({"path": path, "message": "unsupported ring motion, hierarchy or material passes"})
+	root.free()
+
+
 func _check(unit: EnemyResource, path: String) -> void:
 	if unit == null or unit.model_path == null:
 		errors.append({"path": path, "message": "missing enemy or model"})
@@ -134,7 +177,12 @@ func _check(unit: EnemyResource, path: String) -> void:
 					"binds": mesh.skin.get_bind_count() if mesh.skin else 0})
 		for skeleton in actor.find_children("*", "Skeleton3D", true, false):
 			bones += skeleton.get_bone_count()
-		models[key] = {"surfaces": surfaces, "bones": bones, "meshes": meshes,
+		var lifecycle := {}
+		if ap != null:
+			for name in ap.get_animation_list():
+				var animation := ap.get_animation(name)
+				lifecycle[name] = {"seconds": animation.length, "loop": animation.loop_mode}
+		models[key] = {"lifecycle": lifecycle, "surfaces": surfaces, "bones": bones, "meshes": meshes,
 			"vertices": vertex_count, "triangles": triangles, "albedo_textures": textures,
 			"player": str(actor.get_path_to(ap)) if ap else "", "motion_pairs": [],
 			"clips": Array(ap.get_animation_list()) if ap else []}
@@ -152,3 +200,11 @@ func _check(unit: EnemyResource, path: String) -> void:
 			inject = false
 		if not clip.is_empty() and clip not in clips:
 			errors.append({"path": path, "model": key, "message": "%s missing %s" % [prop, clip]})
+		elif prop == &"anim_death" and not clip.is_empty():
+			var death: Dictionary = models[key].lifecycle[clip]
+			if inject_loop:
+				death = death.duplicate()
+				death.loop = Animation.LOOP_LINEAR
+				inject_loop = false
+			if death.loop != Animation.LOOP_NONE or not is_finite(death.seconds) or death.seconds <= 0.0:
+				errors.append({"path": path, "model": key, "message": "death must finish once: " + clip})

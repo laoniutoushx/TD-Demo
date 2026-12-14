@@ -155,6 +155,31 @@ def model_changes(previous, current):
     return changes
 
 
+def spec_violations(root, report):
+    """Include unused effect scripts so adding an unclassified one fails before release."""
+    catalog = report.get("combat_specs", {})
+    if catalog.get("schema") != 1 or not all(catalog.get(k, 0) > 0 for k in ("enemies", "buffs", "groups", "modifiers")):
+        return ["missing or incomplete combat spec catalog"]
+    actual = {"res://" + p.relative_to(root).as_posix()
+              for p in (root / "System/combat/effects").rglob("*.gd")}
+    families = catalog.get("effect_families", {})
+    if not actual or not isinstance(families, dict):
+        return ["missing effect registry or effect directory"]
+    errors = [f"{path} missing execution family" for path in sorted(actual - families.keys())]
+    errors.extend(f"{path} registered effect missing" for path in sorted(families.keys() - actual))
+    errors.extend(f"{path} invalid execution family" for path, family in families.items()
+                  if family not in {"hit", "pulse", "sequence", "status", "area", "motion", "script"})
+    instances = catalog.get("effect_instances", {})
+    if not instances:
+        errors.append("no static effect instances found")
+    errors.extend(f"{path} unknown or empty effect instance" for path, count in instances.items()
+                  if path not in families or count <= 0)
+    script_paths = set(catalog.get("script_buffs", []))
+    errors.extend(f"{path} legacy shield lacks script ownership" for path in catalog.get("legacy_shields", [])
+                  if path not in script_paths)
+    return errors
+
+
 def check(godot, directory, negative, baseline=None):
     directory.mkdir(parents=True, exist_ok=False)
     command = [str(godot), "--headless", "--path", str(ROOT), "--log-file",
@@ -172,11 +197,15 @@ def check(godot, directory, negative, baseline=None):
     errors = report.get("errors", [])
     runtime = [s for s in lines if s.startswith(("SCRIPT ERROR:", "ERROR:", "SHADER ERROR:"))]
     pose_errors = pose_violations(ROOT)
+    spec_errors = spec_violations(ROOT, report)
+    report["spec_errors"] = spec_errors
     uid_errors = uid_violations(ROOT, lines)
-    passed = (not uid_errors and not pose_errors and result.returncode == int(negative) and not runtime and bool(report.get("models"))
+    passed = (not uid_errors and not pose_errors and not spec_errors and result.returncode == int(negative) and not runtime and bool(report.get("models"))
               and report.get("references", 0) > 0 and report.get("waves", 0) > 0
-              and "errors" in report and len(errors) == int(negative)
-              and (not negative or errors[0]["message"] == "anim_walk missing __invalid_walk__"))
+              and "errors" in report and len(errors) == 2 * int(negative)
+              and (not negative or (
+                  any(e["message"] == "anim_walk missing __invalid_walk__" for e in errors)
+                  and any(e["message"].startswith("death must finish once: ") for e in errors))))
     dependencies = report.get("dependencies", [])
     inputs = runtime_inputs(ROOT)
     report["runtime_inputs"] = inputs

@@ -1,6 +1,8 @@
 class_name EnemyPoseStore
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 ## Stable handles survive simulation swap-removal. The actor remains authoritative
 ## in shadow mode, including direct transform writes outside the mover.
 var native: Variant
@@ -12,7 +14,8 @@ var velocities := PackedVector3Array()
 var distances := PackedFloat64Array()
 var cells: Array[Vector2i] = []
 var generations := PackedInt64Array()
-var _free: Array[int] = []
+var _free := PackedInt32Array()
+var _free_count := 0
 var _owners := PackedInt64Array()
 
 
@@ -21,12 +24,33 @@ func _init() -> void:
 		native = ClassDB.instantiate(&"TDEnemyPoses")
 		_position_column = native.has_method(&"position_at")
 		_native_columns = native.has_method(&"write_pose")
-		direct = native.has_method(&"direction") and "--pose-authority" in OS.get_cmdline_user_args()
+		direct = native.has_method(&"direction") and CombatRuntime.has(&"pose-authority")
+
+
+# Called once before any actor is exposed. Preserve the dynamic path for
+# non-campaign users and overflow. Reused slots never shrink the free list.
+func reserve(capacity: int) -> void:
+	if capacity <= 0 or not transforms.is_empty():
+		return
+	transforms.resize(capacity)
+	velocities.resize(capacity)
+	distances.resize(capacity)
+	cells.resize(capacity)
+	generations.resize(capacity)
+	generations.fill(1)
+	_owners.resize(capacity)
+	_free.resize(capacity)
+	_free_count = capacity
+	for index in capacity:
+		_free[index] = capacity - index - 1
+	if native != null:
+		native.publish(capacity - 1, 0, Transform3D.IDENTITY)
 
 
 func attach(actor: Node3D, progress: float) -> int:
 	var slot := transforms.size()
-	if _free.is_empty():
+	if _free_count == 0:
+		_free.append(0)
 		transforms.append(Transform3D.IDENTITY)
 		velocities.append(Vector3.ZERO)
 		distances.append(0.0)
@@ -34,7 +58,8 @@ func attach(actor: Node3D, progress: float) -> int:
 		generations.append(1)
 		_owners.append(0)
 	else:
-		slot = _free.pop_back()
+		_free_count -= 1
+		slot = _free[_free_count]
 	_owners[slot] = actor.get_instance_id()
 	publish(slot, actor.global_transform, progress, 0.0)
 	return slot
@@ -57,7 +82,8 @@ func release(slot: int, generation: int) -> void:
 		return
 	_owners[slot] = 0
 	generations[slot] += 1
-	_free.append(slot)
+	_free[_free_count] = slot
+	_free_count += 1
 	if native != null:
 		native.publish(slot, 0, Transform3D.IDENTITY)
 

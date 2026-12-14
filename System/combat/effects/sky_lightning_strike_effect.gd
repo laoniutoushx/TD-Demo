@@ -1,6 +1,8 @@
 class_name SkyLightningStrikeEffect
 extends EffectDefinition
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
@@ -73,15 +75,15 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 		var runtime := self
 		var args := OS.get_cmdline_user_args()
 		var use_batch := bool(_def.batch_override) if _def.batch_override != null else (
-			"--batch-sky-lightning" in args and "--legacy-sky-lightning" not in args)
+			CombatRuntime.has(&"batch-sky-lightning") and "--legacy-sky-lightning" not in args)
 		var play_queued_strike: Callable
 		if use_batch and _def.strike_mode == StrikeMode.ALL_ENEMIES:
 			play_queued_strike = func(target_id: int, ground: Vector3, sky: Vector3, impact: Vector3) -> void:
 				runtime._play_strike_cue(vfx_sys, instance_from_id(target_id) as Node3D, ground, sky, true, impact)
 		var hits: PreparedHits
 		var prepared_source: BuffService.PreparedSource
-		if _def.strike_mode == StrikeMode.ALL_ENEMIES and (_def.batch_override == true or "--prepare-strike-hits" in args and _def.batch_override == null):
-			if use_batch and "--combat-batch" in args:
+		if _def.strike_mode == StrikeMode.ALL_ENEMIES and (_def.batch_override == true or CombatRuntime.has(&"prepare-strike-hits") and _def.batch_override == null):
+			if use_batch and CombatRuntime.has(&"combat-batch"):
 				hits = BatchHits.new(ctx, source, dmg_val, buff_svc)
 			else:
 				hits = PreparedHits.new(ctx, source, dmg_val, buff_svc)
@@ -108,7 +110,7 @@ class _SkyLightningStrikeRuntime extends EffectRuntime:
 
 		if hits is BatchHits:
 			var kernel := hits as BatchHits
-			if "--packed-strike-cues" in args and play_queued_strike.is_valid():
+			if CombatRuntime.has(&"packed-strike-cues") and play_queued_strike.is_valid():
 				kernel.strike_system = vfx_sys
 				kernel.strike_play = play_queued_strike
 				kernel.strike_definition = _def

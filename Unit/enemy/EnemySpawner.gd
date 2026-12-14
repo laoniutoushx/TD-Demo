@@ -63,6 +63,20 @@ func start():
 		# generate enemy instance
 		const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
 		var spawn_started := Metrics.begin() if Metrics.profile_scale_work else -1
+		# The lane draw precedes _ready's attribute rolls on both routes.
+		var lane_offset := 0.0
+		if baked_path != null and is_instance_valid(container) and is_instance_valid(_start_node):
+			lane_offset = _compute_lane_offset(i, _enemy_spawner_res.enemy_amount)
+			var level := get_parent().get_parent() as Level
+			if level != null and level.native_enemies != null and level.wave_manager == get_parent():
+				var height := _start_node.global_position.y - baked_path.start_y
+				if level.native_enemies.try_spawn(enemy_resource, wave_index, baked_path, lane_offset, height):
+					if spawn_started >= 0:
+						Metrics.end("spawn_total", spawn_started)
+					await CommonUtil.await_timer(_enemy_spawner_res.spawn_interval)
+					if not is_inside_tree() or is_game_over:
+						return
+					continue
 		var enemy_instance: Enemy = SystemUtil.unit_system.create_unit(enemy_resource, 1)
 		enemy_instance.wave_index = wave_index
 		if wave_index == -1 or wave_index == -2:
@@ -76,7 +90,6 @@ func start():
 			return
 
 		if baked_path != null and is_instance_valid(container):
-			var lane_offset := _compute_lane_offset(i, _enemy_spawner_res.enemy_amount)
 			enemy_instance.set_baked_path(baked_path, lane_offset)
 			var ready_started := Metrics.begin() if spawn_started >= 0 else -1
 			container.add_child(enemy_instance)

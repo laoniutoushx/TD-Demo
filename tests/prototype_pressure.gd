@@ -604,7 +604,7 @@ func _run() -> void:
 		var now := Time.get_ticks_usec()
 		var cur_phys_frame := Engine.get_physics_frames()
 		if trace != null:
-			trace.frame(now, cur_phys_frame, level.get_node("EnemySimulationManager")._enemies.size(),
+			trace.frame(now, cur_phys_frame, level.get_node("EnemySimulationManager").live_count,
 				main.vfx_system._cue_write_index - main.vfx_system._cue_read_index)
 		render_samples.append(float(now - previous["time"]) / 1000.0)
 		process_samples.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
@@ -750,6 +750,7 @@ func _run() -> void:
 
 	print("COMBAT_PRESSURE ", JSON.stringify({
 		"scenario": scenario_name,
+		"runtime": preload("res://System/combat/combat_runtime.gd").snapshot(),
 		"seconds": float(SAMPLE_TICKS) / Engine.physics_ticks_per_second if fixed else duration,
 		"wall_seconds": elapsed_seconds, "mode": "fixed_ticks" if fixed else "wall_clock",
 		"seed": SEED, "valid": sample_valid, "timed_out": timed_out, "warmup_ticks": warmup_elapsed,
@@ -777,6 +778,7 @@ func _run() -> void:
 			"optimized_indices": vat.optimized_indices if vat != null else 0,
 			"stream_bursts": main.vfx_system.streamed_bursts,
 			"stream_particles": main.vfx_system.streamed_particles,
+			"native_particles": main.vfx_system.native_particles,
 			"stream_pages": main.vfx_system.stream_pages,
 			"strike_usec": Pressure.strike_usec,
 			"vat_tiers": vat.tier_measurements if vat != null else [],
@@ -866,6 +868,7 @@ func _run() -> void:
 				"recycled_total": recycled_bolts[0], "max_per_frame": per_frame[1],
 				"stream_bursts": main.vfx_system.streamed_bursts,
 				"stream_particles": main.vfx_system.streamed_particles,
+				"native_particles": main.vfx_system.native_particles,
 				"started_total": actual_bolts[0], "last_bolt_frame": last_bolt_frame[0],
 				"all_cues_played": actual_bolts[0] == enqueued_cues,
 				"first_cast_last_cue_wait_frames": first_cast_last_bolt_frame[0] - first_cast_frame[0] if first_cast_last_bolt_frame[0] >= 0 else -1,

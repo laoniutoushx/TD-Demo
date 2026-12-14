@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const RTS_CTRL = preload("res://Scripts/controller/RTSController.gd")
 const BURN_DECAL_PATH = "res://VFX/scorch/vfx_burn_decal.tscn"
 const CombatRng = preload("res://System/combat/combat_rng.gd")
@@ -34,7 +36,7 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _MeteorBarrageRuntime extends EffectRuntime:
-	static var _batch_impacts := "--batch-impacts" in OS.get_cmdline_user_args()
+	static var _batch_impacts := CombatRuntime.has(&"batch-impacts")
 	var _def: EffectDefinition
 	var _skill: Skill
 	var _source: BaseUnit
@@ -256,7 +258,11 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 
 		RTS_CTRL.add_trauma(float(_def.get(&"trauma")), point)
 		var elem_ov := int(_def.get(&"attack_element_override"))
-		var hit_units: Array = dmg_sys.call(&"skill_range_damage", _skill, _source, point, _snap_damage_range, _snap_value, elem_ov) if is_instance_valid(dmg_sys) else []
+		var hit_units: Array = []
+		if _batch_impacts and dmg_sys is DamageSystem and dmg_sys.get_script() == DamageSystem:
+			hit_units = dmg_sys.skill_range_damage(_skill, _source, point, _snap_damage_range, _snap_value, elem_ov, true)
+		elif is_instance_valid(dmg_sys):
+			hit_units = dmg_sys.call(&"skill_range_damage", _skill, _source, point, _snap_damage_range, _snap_value, elem_ov)
 		if not bool(_def.get(&"impact_only_first_audio")) or idx == 0:
 			CommonUtil.play_audio(_source, str(_def.get(&"audio_impact")), float(_def.get(&"audio_impact_vol")))
 
@@ -268,7 +274,7 @@ class _MeteorBarrageRuntime extends EffectRuntime:
 				if slow_def == null:
 					slow_def = _get_cached_slow_def(_snap_slow_ratio, _snap_slow_duration)
 				if _batch_impacts:
-					buff_svc.acquire_impact_batch(slow_def, _source, hit_units)
+					buff_svc.acquire_impact_batch(slow_def, _source, hit_units, SkillSystem.mixed_enemy_index(_snap_damage_range))
 				else:
 					for au in hit_units:
 						if is_instance_valid(au):

@@ -134,7 +134,19 @@ var buff_map: Dictionary = {}
 
 
 # Timer
-var cool_down_timer: Timer
+var cool_down_timer: Timer:
+    get:
+        # Passive skills and unused actors need no physics timer. Keep the
+        # same Timer API for HUD bindings, charge restoration and awaiters.
+        if cool_down_timer == null and is_inside_tree():
+            cool_down_timer = Timer.new()
+            cool_down_timer.process_callback = Timer.TIMER_PROCESS_PHYSICS
+            cool_down_timer.one_shot = true
+            cool_down_timer.wait_time = maxf(cooldown, 0.001)
+            add_child(cool_down_timer)
+            if charge_capacity > 0:
+                cool_down_timer.timeout.connect(restore_charge)
+        return cool_down_timer
 var charges_remaining := 0
 var charge_capacity := 0
 signal charges_changed
@@ -188,17 +200,8 @@ func _ready() -> void:
     current_state = SKILL_STATE.Idle
     set_process_unhandled_input(false)
 
-    # cool_down_timer 配置
-    cool_down_timer = Timer.new()
-    cool_down_timer.process_callback = Timer.TIMER_PROCESS_PHYSICS
-    cool_down_timer.one_shot = true
-    cool_down_timer.autostart = false
-    cool_down_timer.wait_time = maxf(cooldown, 0.001)
-    add_child(cool_down_timer)
     charge_capacity = skill_meta_res.max_charges if skill_meta_res != null else 0
     charges_remaining = charge_capacity
-    if charge_capacity > 0:
-        cool_down_timer.timeout.connect(restore_charge)
 
     # player 监听技能释放
     skill_released.connect(SOS.main.player_controller._on_skill_released)

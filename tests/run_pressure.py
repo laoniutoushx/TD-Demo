@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from m4_trace import startup_failures
 
 ROOT = Path(__file__).resolve().parents[1]
 GODOT = Path(r"H:\Godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe")
@@ -87,9 +88,38 @@ def strike_failures(visual, pressure, variant):
         if (visual.get("stream_bursts") != expected * (3 if contacts else 2)
                 or visual.get("stream_particles") != expected * (66 if contacts else 56)):
             invalid.append("incomplete streamed strike particles")
+        if "--native-stream" in variant and visual.get("native_particles") != visual.get("stream_particles"):
+            invalid.append("missing native particle submissions")
     if visual.get("post_drain_queue_depth") != 0:
         invalid.append("strike queue did not drain")
     return invalid
+
+
+def joint_profile_flags(base, profile):
+    # The two VAT flags construct the same prototype scene as A. Neither
+    # selects a combat implementation. No feature overrides on B.
+    fixture = ("--ghost-vat-probe", "--dynamic-vat", "--vat-tier-diagnostics")
+    return base + fixture + (("--combat-profile=candidate",) if profile == "candidate" else ())
+
+
+def joint_profile_failures(sample, profile, scenario):
+    pressure = sample.get("pressure", {})
+    failures = startup_failures(pressure, profile)
+    if failures:
+        return failures
+    if pressure.get("configured_enemies") != 1000 or pressure.get("physics_hz") != 60:
+        failures.append("incorrect M3 joint load or physics rate")
+    variants = pressure.get("phase2_variants", {})
+    if not variants.get("native_vat_peak"):
+        failures.append("native crowd buffer not exercised")
+    if scenario == "scale-fullscreen-skill":
+        flags = list(sample.get("command", ()))
+        # Preserve all existing playback checks without enabling the
+        # production code paths through command-line experiment flags.
+        flags.extend("--" + name for name in pressure["runtime"].get("features", []))
+        visual = sample.get("steps", {}).get("scale", {}).get("staggered_vfx", {})
+        failures.extend(strike_failures(visual, pressure, flags))
+    return failures
 
 
 def run_sample(args, name, scenario, variant=(), remote_debug=None, project=ROOT):
@@ -474,6 +504,8 @@ def main():
     parser.add_argument("--scale-clock", choices=("free", "single-step"))
     parser.add_argument("--m4-cohorts", action="store_true", help="exercise packed tiers, FIRST and batched lightning in M4 joint B")
     parser.add_argument("--m4-candidate", action="store_true", help="apply campaign candidate to M3 joint B samples")
+    parser.add_argument("--m4-profile", choices=("candidate", "default"),
+                        help="M3 joint B uses the same runtime as the M4 campaign")
     parser.add_argument("--m3-ab", choices=("poses", "effects", "ranges", "control", "damage", "vat", "joint"))
     parser.add_argument("--pose-shadow-ab", action="store_true")
     parser.add_argument("--frame-trace", action="store_true")
@@ -528,6 +560,8 @@ def main():
         parser.error("--m4-cohorts requires --m4-candidate")
     if args.m4_candidate and (not ladder or args.m3_ab != "joint"):
         parser.error("--m4-candidate requires scale-ladder --m3-ab joint")
+    if args.m4_profile and (not ladder or args.m3_ab != "joint" or args.m4_candidate or args.m4_ab):
+        parser.error("--m4-profile requires scale-ladder --m3-ab joint without manual M4 switches")
     args.output.mkdir(parents=True, exist_ok=True)
     if ladder:
         results = {}
@@ -604,14 +638,18 @@ def main():
                                         "--compact-damage-tags", "--preserve-ranges", "--indexed-loot",
                                         "--cache-enemy-layout", "--merge-vat-surfaces")
                         if args.m4_cohorts:
-                            variant += ("--packed-vat-tiers", "--vat-tier-diagnostics", "--split-vitals")
+                            variant += ("--packed-vat-tiers", "--vat-tier-diagnostics", "--split-vitals", "--unit-pool", "--native-vitals")
                             if scenario == "scale-combat":
                                 variant += ("--native-first",)
                             if fullscreen:
                                 variant += ("--cohort-stuns", "--quiet-strikes", "--quiet-near-strikes",
                                             "--native-stun-resume", "--native-stun-insert", "--watch-vfx-lights",
                                             "--sleep-cold-bolts", "--stream-strikes", "--stream-strike-contacts",
-                                            "--mesh-strikes")
+                                            "--mesh-strikes", "--packed-holds", "--group-deadlines", "--packed-strike-cues",
+                                            "--joined-holds", "--native-stream", "--timed-scorch")
+                        common += ("--combat-profile=manual",)
+                        variant = (joint_profile_flags(base, args.m4_profile) if args.m4_profile
+                                   else variant + ("--combat-profile=manual",))
                         name += "-" + args.m3_ab
                         results[name] = compare(args, scenario, name, variant, baseline=common, callback_gate=True,
                                                 segment="fullscreen_cast" if fullscreen else "enemy_simulation",
@@ -623,6 +661,11 @@ def main():
                             results[repeated] = run_sample(args, repeated, scenario, flags + variant + ("--repeat-interval=120",))
                             checks.append(results[repeated])
                         results[name]["release_failures"] = m3_failures(results[name]["pairs"], checks, fullscreen)
+                        if args.m4_profile:
+                            results[name]["profile"] = args.m4_profile
+                            for i, sample in enumerate(checks, 1):
+                                for reason in joint_profile_failures(sample, args.m4_profile, scenario):
+                                    results[name]["release_failures"].append(f"sample {i} {reason}")
                         results[name]["release_passed"] = not results[name]["release_failures"]
                     elif args.pose_shadow_ab:
                         if count != 1000:

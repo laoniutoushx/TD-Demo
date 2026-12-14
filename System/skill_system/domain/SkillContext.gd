@@ -11,7 +11,7 @@ var target: BaseUnit:
 	get:
 		return _target_ref.get_ref() as BaseUnit if _target_ref != null else null
 	set(value):
-		_target_ref = weakref(value) if is_instance_valid(value) else null
+		_target_ref = preload("res://System/combat/unit_reference.gd").retain(value) if is_instance_valid(value) else null
 var _source_ref: WeakRef
 var source: BaseUnit:
 	get:

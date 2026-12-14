@@ -51,7 +51,7 @@ class _ForceFieldRuntime extends EffectRuntime:
 		var cleanup := func() -> void:
 			var u := unit_ref.get_ref() as BaseUnit
 			if is_instance_valid(u) and int(u.get_meta(token_meta_key, -1)) == cast_token:
-				u.runtime.temporary_shields.erase(key)
+				u.runtime.remove_temporary_shield(key)
 				u.runtime.shield_expiry.erase(key)
 			if not vfx_holder.is_empty() and is_instance_valid(vfx_holder[0]):
 				if is_instance_valid(SystemUtil.vfx_system):
@@ -61,7 +61,7 @@ class _ForceFieldRuntime extends EffectRuntime:
 				vfx_holder.clear()
 
 		var shield_val: float = float(ctx.source_snapshot.get("skill_value", skill.value))
-		source_unit.runtime.temporary_shields[key] = maxf(shield_val, 0.0)
+		source_unit.runtime.set_temporary_shield(key, maxf(shield_val, 0.0))
 		source_unit.runtime.shield_expiry[key] = func() -> void:
 			var u := unit_ref.get_ref() as BaseUnit
 			if is_instance_valid(u):

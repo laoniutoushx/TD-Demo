@@ -10,14 +10,114 @@ from tempfile import TemporaryDirectory
 
 from check_m4_content import STALE_TARGET, excluded_dependencies, runtime_inputs, pose_violations, uid_violations, model_changes, fingerprint_assets, asset_changes
 
-from run_m4_campaign import evaluate, main, native_failures, verify_export
-from export_m4_windows import sha256
+from run_m4_campaign import (evaluate, main, native_failures, verify_export, ROSTERS, REGULAR,
+                             EXTREME, world_coverage, parity_failures)
+from export_m4_windows import sha256, restore_terrain_cache
+from run_m4_round import commands, joint_passed, gates, eligible, proof_references
 from m4_pack import verify_pack
-from m4_trace import compare_state_proofs
-from run_pressure import pair_differences, strike_failures
+from m4_trace import WORLD_ABI, compare_state_proofs, compare_campaign_proofs
+from run_pressure import pair_differences, strike_failures, joint_profile_flags, joint_profile_failures
+
+
+def joint_fixture(profile="candidate"):
+    data = {}
+    for mode in ("move", "combat", "fullscreen-skill"):
+        for clock in ("free", "single-step"):
+            name = f"scale-{mode}-1000-{clock}-joint"
+            pairs = [dict(pair=i, order=order, comparable=True)
+                     for i, order in enumerate(("AB", "BA", "AB"), 1)]
+            data[name] = dict(release_passed=True, pairs=pairs, profile=profile)
+            if mode == "fullscreen-skill":
+                data[name + "-repeat"] = dict(valid=True, phase3_passed=True)
+    return data
 
 
 class ResourceGate(unittest.TestCase):
+    def test_contracts_before_export(self):
+        stages = dict(commands(Path("candidate")))
+        self.assertEqual(list(stages)[:2], ["contracts", "export"])
+        self.assertEqual(stages["contracts"][0], "run_m4_contracts.py")
+
+    def test_pool_evidence_is_required(self):
+        flags = ["--unit-pool"]
+        report = dict(movement_pool_growths=0, vital_pool_growths=0,
+                      visual_roster_growths=0, roster_growths=0, control_pool_growths=0, cleanup_pool_growths=0, movement_row_delta=0,
+                      workload={"unit_rig_reuses": 1})
+        self.assertFalse(native_failures(report, flags))
+        spatial_flags = flags + ["--native-spatial"]
+        spatial = dict(report, native_classes=["TDSpatialQuery"])
+        self.assertTrue(native_failures(spatial, spatial_flags))
+        self.assertFalse(native_failures(dict(spatial, spatial_pool_growths=0), spatial_flags))
+        self.assertTrue(native_failures(dict(spatial, spatial_pool_growths=1), spatial_flags))
+        for key in report:
+            missing = report.copy()
+            del missing[key]
+            self.assertTrue(native_failures(missing, flags), key)
+            if key != "workload":
+                self.assertTrue(native_failures(dict(report, **{key: 1}), flags), key)
+        self.assertTrue(native_failures(dict(report, workload={"unit_rig_reuses": 0}), flags))
+
+    def test_terrain_restore(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "uid_cache.bin"
+            existing = b"res://tower.tres"
+            raw = struct.pack("<IQI", 1, 42, len(existing)) + existing
+            path.write_bytes(raw)
+            key = "res://terrain/data.hterrain"
+            self.assertEqual(restore_terrain_cache(path, {key: "87"}), [key])
+            repaired = path.read_bytes()
+            self.assertEqual(repaired, struct.pack("<I", 2) + raw[4:] +
+                             struct.pack("<QI", 87, len(key)) + key.encode())
+            self.assertEqual(restore_terrain_cache(path, {key: 87}), [])
+            with self.assertRaises(ValueError):
+                restore_terrain_cache(path, {key: 42})
+            self.assertEqual(repaired, path.read_bytes())
+
+    def test_joint_requires_all_pairs_and_repeats(self):
+        data = joint_fixture()
+        self.assertTrue(joint_passed(data))
+        self.assertFalse(joint_passed(data, "default"))
+        name = "scale-fullscreen-skill-1000-free-joint-repeat"
+        repeat = data.pop(name)
+        self.assertFalse(joint_passed(data))
+        data[name] = dict(repeat, phase3_passed=False)
+        self.assertFalse(joint_passed(data))
+        data[name] = repeat
+        data["scale-move-1000-free-joint"]["pairs"].pop()
+        self.assertFalse(joint_passed(data))
+
+    def test_production_reaches_contracts_and_joint_B(self):
+        full = dict(commands(Path("out"), True, dict(regular="left", extreme="right")))
+        self.assertIn("--production", full["contracts"])
+        for args in full.values():
+            self.assertNotIn("--combat-profile=candidate", args)
+            self.assertNotIn("--m4-candidate", args)
+        self.assertEqual(full["joint"][full["joint"].index("--m4-profile") + 1], "default")
+        fields = joint_profile_flags(("--enemy-count=1000",), "default")
+        self.assertNotIn("--movement-kernel", fields)
+        self.assertFalse(any(f.startswith("--combat-profile=") for f in fields))
+        self.assertIn("--combat-profile=candidate", joint_profile_flags((), "candidate"))
+        policy = dict(abi=WORLD_ABI, profile="default", native_failure="")
+        sample = dict(pressure=dict(runtime=policy, physics_hz=60, configured_enemies=1000,
+                                    phase2_variants=dict(native_vat_peak=904)))
+        self.assertFalse(joint_profile_failures(sample, "default", "scale-move"))
+        self.assertTrue(joint_profile_failures(sample, "candidate", "scale-move"))
+        self.assertTrue(joint_profile_failures(sample, "default", "scale-fullscreen-skill"))
+
+    def test_frozen_proof_references(self):
+        files = {f".godot/{label}/arbitrary.bin{suffix}": "sha"
+                 for label in ("regular", "extreme") for suffix in (".events", ".events.jsonl", ".proof")}
+        refs = proof_references(files)
+        self.assertEqual(refs["regular"].name, "arbitrary.bin")
+        files[".godot/regular/second.bin.proof"] = "sha"
+        with self.assertRaisesRegex(ValueError, "unique"):
+            proof_references(files)
+        self.assertEqual(refs, proof_references(files, refs["regular"]))
+        del files[".godot/extreme/arbitrary.bin.events"]
+        with self.assertRaisesRegex(ValueError, "Missing frozen"):
+            proof_references(files, refs["regular"])
+
+
     def test_indirect_runtime_inputs(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -94,6 +194,8 @@ class ResourceGate(unittest.TestCase):
 class CampaignGate(unittest.TestCase):
     def setUp(self):
         self.report = dict(reason="finished", trace_error=0, release=True, display="windows",
+                           scenario=EXTREME, roster=ROSTERS[EXTREME], refill_limit=64, seed=20260401,
+                           tower_activity=[dict(tower=name, actions={"scheduled": 1}) for name in list(ROSTERS[EXTREME]) * 3],
                            renderer="forward_plus", quality="high", size="(1920, 1080)", vsync=False,
                            physics_hz=60, arch="x86_64", adapter="NVIDIA GeForce RTX 3060", target=1000,
                            towers=30, tower_types=10, ticks=36000, kills=500, peak_leases=1200,
@@ -122,6 +224,123 @@ class CampaignGate(unittest.TestCase):
         self.assertIn("B did not play all configured strikes", pair_differences("scale-fullscreen-skill", records))
         b["steps"]["scale"]["event_state_sha256"] = "different"
         self.assertIn("event_state_sha256", pair_differences("scale-fullscreen-skill", records))
+
+    def test_tiers_are_independent(self):
+        plan = dict(commands(Path("candidate"), references=dict(regular="a", extreme="b")))
+        results = {name: {"passed": not name.startswith("extreme-")} for name in plan}
+        self.assertFalse(eligible("extreme-development-soak", results))
+        self.assertTrue(eligible("regular-development-soak", results))
+        joint = joint_fixture()
+        self.assertEqual(gates(results, joint), dict(motion=True, campaign=True, regular=True, extreme=False,
+                                                  lightning=True, content_ready=True, all_tiers=False))
+        results["regular-parity"]["passed"] = False
+        self.assertFalse(gates(results, joint)["content_ready"])
+        results["regular-parity"]["passed"] = True
+        del joint["scale-fullscreen-skill-1000-free-joint-repeat"]
+        self.assertFalse(gates(results, joint)["content_ready"])
+        self.assertTrue(gates(results, joint)["motion"])
+        joint = joint_fixture()
+        results["regular-development-soak"]["passed"] = False
+        self.assertFalse(gates(results, joint)["content_ready"])
+        self.assertTrue(gates(results, joint)["motion"])
+        results["story2-release"]["passed"] = False
+        self.assertFalse(gates(results, joint)["campaign"])
+        for name, args in commands(Path("default"), production=True):
+            if name.startswith(("regular-", "extreme-", "story")):
+                self.assertNotIn("--combat-profile=candidate", args)
+
+    def test_world_coverage_excludes_warmup_and_rejects_partial_migration(self):
+        roster = dict(members=1000, actors_live=100, handles_live=900, actor_admissions=200,
+                      ordinary_actor_admissions=0, actor_retirements=100, handle_admissions=1500,
+                      handle_retirements=600)
+        proxies = dict(created=500, parked=0, same_life_reuses=0, acquire_reasons={"radius": 500}, released=480, active=20, nodes=30, held_by_script=10,
+                       released_vat=100, observed_vat=30, weak_vat=80,
+                       pending={"vat": 6, "grace": 2, "queued": 1, "unknown": 0, "other": 1},
+                       vat_observers={"combat_reference": 30}, other_children={"VFX": 1},
+                       owners={"no_script_state": 10, "target/slow": 10, "scope/area": 15},
+                       retained=0, retained_owners={}, orphan_control_targets=0,
+                       peak_active=20, peak_nodes=30)
+        before = dict(live=1000, node_free=900, ordinary=900, spawned=1700, retired=700, reused=200,
+                      roster=roster, proxies=proxies, fallback_counts={"actor_hooks": 200},
+                      free_rows=500, slot_count=1500, script_hits=10, rejected=0,
+                      hits=1000, kills=400, leases=100, expirations=30, growths=2, fallbacks=0)
+        after = dict(before, spawned=2200, retired=1200, reused=700, hits=8000, kills=900, leases=2200,
+                     roster=dict(roster, actor_admissions=210, actor_retirements=110,
+                                 handle_admissions=1990, handle_retirements=1090),
+                     proxies=dict(proxies, created=610, acquire_reasons={"radius": 550, "terminal": 60}, released=590, released_vat=120, peak_active=105, peak_nodes=120,
+                                  observed_vat=36, vat_observers={"combat_reference": 32, "scope/legacy": 4},
+                                  retained=8, retained_owners={"target/slow": 5, "scope/area": 8}),
+                     fallback_counts={"actor_hooks": 208, "special_tick": 2},
+                     expirations=1330)
+        report = dict(self.report, world_start=before, world=after, native_classes=["TDCombatWorld"],
+                      initial_live=1000, live=1000, runtime=dict(profile="default", abi=WORLD_ABI, native_failure=""))
+        flags = ["--", "--m4-tick-trace"]
+        self.assertFalse(native_failures(report, flags))
+        coverage = world_coverage(report)
+        self.assertEqual(coverage["delta"]["hits"], 7000)
+        self.assertEqual(coverage["roster"]["handle_admissions"], 490)
+        self.assertEqual(coverage["proxies"]["created"], 110)
+        self.assertEqual(coverage["proxies"]["acquire_reasons"], {"radius": 50, "terminal": 60})
+        self.assertEqual(coverage["proxies"]["peak_nodes"], 120)
+        self.assertEqual(coverage["proxies"]["released_vat"], 20)
+        self.assertEqual(coverage["proxies"]["pending"]["grace"], 2)
+        self.assertEqual(coverage["proxies"]["vat_observers"], {"combat_reference": 2, "scope/legacy": 4})
+        self.assertEqual(coverage["proxies"]["retained_owners_top_groups"], {"target/slow": 5})
+        self.assertEqual(coverage["proxies"]["retained_owners"], {"scope/area": 8})
+        self.assertTrue(native_failures(dict(report, world=dict(after, proxies=dict(
+            after["proxies"], orphan_control_targets=1))), flags))
+        self.assertTrue(native_failures(dict(report, world=dict(after, proxies=dict(
+            after["proxies"], pending=dict(proxies["pending"], grace=1, unknown=1)))), flags))
+        self.assertEqual(coverage["freelist"], dict(slots=1500, free=500, reused=500, new_rows=0))
+        self.assertEqual(coverage["fallback_counts"], {"actor_hooks": 8, "special_tick": 2})
+        self.assertEqual(coverage["native_hit_fraction"], 1.0)
+        self.assertEqual(coverage["handle_admission_fraction"], 0.98)
+        story = dict(world=dict(after, script_hits=0), battle_kills=900)
+        self.assertFalse(world_coverage(story, story=True)["failures"])
+        self.assertTrue(native_failures(dict(report, runtime=dict(report["runtime"], abi=WORLD_ABI - 1)), flags))
+        self.assertTrue(native_failures(report, ["--combat-profile=candidate"]))
+        for key in before:
+            broken = after.copy()
+            del broken[key]
+            self.assertTrue(native_failures(dict(report, world=broken), flags), key)
+        for key, value in dict(spawned=1200, retired=900, hits=8001, kills=899, ordinary=-1,
+                               node_free=1, reused=200, leases=100, expirations=1300,
+                               free_rows=501, slot_count=1499, script_hits=11, rejected=1,
+                               roster=dict(after["roster"], ordinary_actor_admissions=1),
+                               proxies=dict(after["proxies"], peak_nodes=20),
+                               fallback_counts={"actor_hooks": 199},
+                               growths=3, fallbacks=1, live=True).items():
+            self.assertTrue(native_failures(dict(report, world=dict(after, **{key: value})), flags), key)
+        for section in ("roster", "proxies"):
+            broken = {**after, section: {**after[section]}}
+            broken[section]["handle_retirements" if section == "roster" else "released"] += 1
+            self.assertTrue(native_failures(dict(report, world=broken), flags))
+
+    def test_fixed_parity_never_certifies_a_short_or_different_replay(self):
+        report = dict(self.report, ticks=600, display="headless", runtime=dict(profile="candidate", abi=WORLD_ABI,
+                                                                                 native_failure=""))
+        trace = dict(parity=dict(passed=True), physics=dict(ticks=600), ticks=600)
+        self.assertFalse(parity_failures(report, trace, EXTREME, "candidate"))
+        self.assertTrue(parity_failures(report, trace, REGULAR, "candidate"))
+        self.assertTrue(parity_failures(report, trace, EXTREME, "default"))
+        self.assertTrue(parity_failures(dict(report, ticks=1), trace, EXTREME, "candidate"))
+        self.assertTrue(parity_failures(report, dict(trace, parity={}), EXTREME, "candidate"))
+
+    def test_ordered_events_cannot_be_replaced_by_equal_counts(self):
+        with TemporaryDirectory() as folder:
+            a, b = Path(folder) / "previous", Path(folder) / "current"
+            for base in (a, b):
+                for ext in (".proof", ".events"):
+                    Path(str(base) + ext).write_bytes(b"a" * 64)
+                Path(str(base) + ".events.jsonl").write_text('[]\n[["hit",1],["hit",2]]\n')
+            self.assertTrue(compare_campaign_proofs(a, b, 2)["passed"])
+            Path(str(b) + ".events.jsonl").write_text('[]\n[["hit",2],["hit",1]]\n')
+            report = compare_campaign_proofs(a, b, 2)
+            self.assertFalse(report["passed"])
+            self.assertEqual(report["first_event_fields"]["tick"], 2)
+            Path(str(a) + ".events").write_bytes(b"b")
+            with self.assertRaises(ValueError):
+                compare_campaign_proofs(a, b, 2)
 
     def test_state_proof_boundary(self):
         with TemporaryDirectory() as directory:
@@ -279,6 +498,16 @@ class CampaignGate(unittest.TestCase):
         self.trace["timing_failures"] = ["max", "p95", "incomplete_soak"]
         self.assertEqual(evaluate(self.report, self.trace, False, True), ["max", "p95"])
         self.assertIn("incomplete_soak", evaluate(self.report, self.trace, True, True))
+
+    def test_regular_is_a_separate_workload(self):
+        regular = dict(self.report, scenario=REGULAR, roster=ROSTERS[REGULAR], tower_types=6, refill_limit=8,
+                       tower_activity=[dict(tower=name, actions={"scheduled": 1}) for name in list(ROSTERS[REGULAR]) * 5])
+        regular["workload"].update(splash_queries=8, splash_candidates=820, area_entries=45)
+        self.assertFalse(evaluate(regular, self.trace, True, True, REGULAR))
+        self.assertTrue(evaluate(regular, self.trace, True, True, EXTREME))
+        self.assertTrue(evaluate(dict(regular, roster={"one": 30}), self.trace, True, True, REGULAR))
+        regular["workload"]["splash_queries"] = 0
+        self.assertTrue(evaluate(regular, self.trace, True, True, REGULAR))
 
 
 if __name__ == "__main__":

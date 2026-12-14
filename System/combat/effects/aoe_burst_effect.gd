@@ -1,5 +1,7 @@
 extends EffectDefinition
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
 const DamageCtxScript = preload("res://System/damage_system/damage_ctx.gd")
@@ -30,8 +32,9 @@ func create_runtime(_ctx: ExecutionContext) -> EffectRuntime:
 
 
 class _AoeBurstRuntime extends EffectRuntime:
+	static var _pure_span := CombatRuntime.has(&"pure-span")
 	static var _native_bursts := "--native-bursts" in OS.get_cmdline_user_args()
-	static var _skip_resolved := "--skip-resolved-bursts" in OS.get_cmdline_user_args()
+	static var _skip_resolved := CombatRuntime.has(&"skip-resolved-bursts")
 	const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 	var _def: EffectDefinition
 
@@ -66,7 +69,19 @@ class _AoeBurstRuntime extends EffectRuntime:
 		var targets: Array = []
 		var rad := float(_def.get(&"radius")) * float(ctx.source_snapshot.get("element_area_multiplier", 1.0))
 		var src_group: Variant = source.get(&"player_group") if is_instance_valid(source) else null
-		if origin != Vector3.ZERO:
+		var index := SkillSystem.mixed_enemy_index(rad)
+		var capture: bool = (index != null and origin != Vector3.ZERO and source is BaseUnit and src_group == 0
+			and _def.get(&"target_selector") == null and not _def.get(&"exclude_bosses")
+			and _def.get(&"scale_by_buff_stacks_group") == &"" and _def.get(&"spread_buff_group") == &""
+			and _def.get(&"apply_source_modifiers") == true and _def.get(&"target_max_hp_ratio") >= 0.0)
+		if capture:
+			for member in index.query_radius_members(&"enemy", origin, rad, false):
+				if member is int:
+					if index._world.is_node_free(member) and index.handle_position(member).distance_to(origin) <= rad:
+						targets.append(member)
+				elif is_instance_valid(member) and member is BaseUnit and member.is_alive() and member.is_inside_tree() and member.player_group != src_group and WorldPose.position_of(member).distance_to(origin) <= rad:
+					targets.append(member)
+		elif origin != Vector3.ZERO:
 			var sampling := Pressure.sample_damage_sources and Pressure.death_depth > 0
 			var query_start := Pressure.death_clock() if sampling else -1
 			var candidates := SkillSystem.query_enemies_or_all(origin, rad, false)
@@ -77,9 +92,9 @@ class _AoeBurstRuntime extends EffectRuntime:
 				var loop := Engine.get_main_loop() as SceneTree
 				var su := loop.root.get_node_or_null(^"SystemUtil") if loop != null else null
 				var ss: Object = su.get(&"skill_system") if su != null else null
-				var index: Variant = ss.get(&"spatial_index") if is_instance_valid(ss) else null
-				if index is SpatialUnitIndex and index._native_query != null and index._native_query.has_method(&"burst_targets"):
-					filtered = index._native_query.burst_targets(candidates, origin, rad, src_group, Enemy)
+				var native_index: Variant = ss.get(&"spatial_index") if is_instance_valid(ss) else null
+				if native_index is SpatialUnitIndex and native_index._native_query != null and native_index._native_query.has_method(&"burst_targets"):
+					filtered = native_index._native_query.burst_targets(candidates, origin, rad, src_group, Enemy)
 			if filtered is Array:
 				targets = filtered
 				if Pressure.enabled:
@@ -94,7 +109,7 @@ class _AoeBurstRuntime extends EffectRuntime:
 			if sampling:
 				Pressure.death_mark(&"burst_filter", query_start)
 		if targets.is_empty() and is_instance_valid(target) and target != source:
-			var tgt_is_enemy: bool = target.is_in_group(&"enemy") or (target.get_script() != null and String(target.get_script().resource_path).ends_with("/enemy.gd"))
+			var tgt_is_enemy: bool = target is Enemy or target.is_in_group(&"enemy") or (target.get_script() != null and String(target.get_script().resource_path).ends_with("/enemy.gd"))
 			var is_same_ally: bool = (not tgt_is_enemy) and src_group != null and target.get(&"player_group") == src_group
 			if not is_same_ally:
 				targets.append(target)
@@ -129,7 +144,53 @@ class _AoeBurstRuntime extends EffectRuntime:
 		var resolver = load("res://System/damage_system/damage_resolver.gd")
 		var can_skip := _skip_resolved and buff_def == null and bs_scale_grp == &""
 		var skipped := 0
-		for e in targets:
+		var batch: Variant
+		var direct: Variant
+		var cursor := 0
+		var attempt := 0
+		var system: DamageSystem
+		if _pure_span and can_skip and ign_def and max_hp_r >= 0.0 and dmg_val > 0.0 and targets.size() >= 4:
+			system = SystemUtil.damage_system as DamageSystem
+		while cursor < targets.size():
+			var e: Variant = targets[cursor]
+			cursor += 1
+			if e is int and is_instance_valid(source) and (dmg_val > 0.0 or (dmg_val == 0.0 and max_hp_r > 0.0)):
+				if batch == null:
+					batch = load("res://System/combat/observed_skill_batch.gd").new()
+				# Retain one template only across the existing no-callback run.
+				if not CombatRuntime.native_emission_trial or direct == null or not batch._reuse_effect or buff_def == null:
+					direct = DamageCtxScript.new(source, null, dmg_val, DamageCtxScript.DamageType.NORMAL, DamageCtxScript.DamageSourceType.SKILL)
+					direct.shell_multiplier = sh_mult
+					if elem_ov >= 0:
+						direct.attack_element_type = elem_ov
+					direct.is_secondary = true
+					direct.ignore_defense = ign_def
+					direct.damage_category = int(_def.get(&"damage_category")) as DamageCtxScript.DamageCategory
+					direct.can_crit = bool(_def.get(&"can_crit"))
+					direct.can_spell_crit = bool(_def.get(&"can_spell_crit"))
+					direct.pierces_magic_immune = bool(_def.get(&"pierces_magic_immune"))
+					direct.hit_role = role_name
+					ctx.apply_lineage_to_damage(direct)
+					resolver.apply_combat_context_defaults(direct, source)
+				# A status belongs immediately after its own hit, including
+				# misses. Do not batch the next target across that boundary.
+				var n: int
+				if buff_def == null:
+					n = batch.effect_hits(direct, targets, cursor - 1, max_hp_r, dmg_val)
+				else:
+					n = batch.effect_hits(direct, targets, cursor - 1, max_hp_r, dmg_val, true)
+					if n and bs != null and index._world.alive(e):
+						if bs.try_handle_status(e, buff_def, source, ctx.source_snapshot) == null:
+							batch = null # an observable status may change the source or listeners
+							var view := index.resolve_member(e, &"burst_status")
+							if is_instance_valid(view):
+								bs.acquire(buff_def, source if is_instance_valid(source) else self, view, ctx.source_snapshot)
+				if n > 0:
+					cursor += n - 1
+					continue
+			batch = null # scalar dispatch invalidates the compiled session
+			if e is int:
+				e = index.resolve_member(e, &"burst_observer")
 			if not is_instance_valid(e):
 				continue
 			# An earlier hit can trigger another burst and kill later targets.
@@ -138,6 +199,19 @@ class _AoeBurstRuntime extends EffectRuntime:
 					and (not e.is_alive() or e.is_queued_for_deletion()) and not resolver.damage_trace.is_valid()):
 				skipped += 1
 				continue
+			# Earlier deaths may have changed modifiers, observers or another
+			# target. Only coalesce nonlethal hits before the next such boundary.
+			if (system != null and cursor >= attempt and targets.size() - cursor >= 3
+					and is_instance_valid(source) and source is BaseUnit and e is Enemy and e.is_alive()
+					and _def.get(&"apply_source_modifiers") and _def.get(&"damage_category") in [0, 3]):
+				var started := Pressure.begin() if Pressure.damage_depth == 0 else -1
+				var count := system._commit_spell_prefix(null, null, source, targets, cursor - 1,
+					false, Vector3.ZERO, 0.0, {}, dmg_val, elem_ov, max_hp_r)
+				Pressure.end("damage_resolution", started)
+				attempt = cursor + count + (2 if count else 5)
+				if count > 0:
+					cursor += count - 1
+					continue
 			if _def.get(&"exclude_bosses") and e.clazz != null and e.clazz.get(&"is_boss") == true:
 				continue
 			var per_target_dmg := dmg_val

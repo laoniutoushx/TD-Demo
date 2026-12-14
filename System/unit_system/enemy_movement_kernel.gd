@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
 var distances := PackedFloat64Array()
 var cursors := PackedInt32Array()
@@ -13,11 +15,28 @@ var speeds := PackedFloat64Array()
 var lanes := PackedFloat64Array()
 var looks := PackedFloat64Array()
 var valid := PackedByteArray()
+var _rows := 0
+var capacity_growths := 0
 var revision := 0
 var direct := false
 var ranges := false
-var preserve_ranges := "--preserve-ranges" in OS.get_cmdline_user_args()
-var actor_indices := {}
+var preserve_ranges := CombatRuntime.has(&"preserve-ranges")
+var vitals: Object
+const Bars = preload("res://Components/health_bar/screen_health_bars.gd")
+
+
+func _regen_hud() -> Object:
+	var links := SignalBus.unit_take_damage.get_connections()
+	if links.size() != 1:
+		return null
+	var cb: Callable = links[0].callable
+	var bar := cb.get_object()
+	if (links[0].flags != 0 or not is_instance_valid(bar) or bar.get_script() != Bars
+			or not bar._coalesce_hud or cb != Callable(bar, &"_on_unit_take_damage")):
+		return null
+	return bar
+
+
 var range_effects := false
 var regen_ranges := false
 var _range_owner: WeakRef
@@ -25,24 +44,69 @@ var incremental := false
 var _advancing := false
 var _pruning := -1
 var corridor_builds := 0
-var sparse := "--sparse-effects" in OS.get_cmdline_user_args()
+var sparse := CombatRuntime.has(&"sparse-effects")
+
+# Mutually exclusive routing buckets. A row with several flags is charged
+# once to the first condition that actually prevents contiguous submission.
+enum Route { RANGE, REVISION, CROSSING, SPEED, FINISH, GLOBAL, INACTIVE, SPECIAL, HELD, NEAR, EFFECT, REBIND, OTHER }
+const ROUTES := ["range", "revision", "crossing", "speed", "finish", "global", "inactive", "special", "held", "near", "effect", "rebind", "other"]
+var route_samples := {}
+var route_totals := PackedInt64Array()
+var route_cost := PackedInt64Array()
+var _route_rows := PackedInt64Array()
+var _route_us := PackedInt64Array()
+
+
+func _begin_routes() -> void:
+	if route_totals.is_empty():
+		for array in [route_totals, route_cost, _route_rows, _route_us]:
+			array.resize(ROUTES.size())
+	_route_rows.fill(0)
+	_route_us.fill(0)
+
+
+func _end_routes() -> void:
+	var tick := Engine.get_physics_frames()
+	var sample := {}
+	for i in ROUTES.size():
+		route_totals[i] += _route_rows[i]
+		route_cost[i] += _route_us[i]
+		if _route_rows[i] or _route_us[i]:
+			sample[ROUTES[i]] = [_route_rows[i], _route_us[i]]
+	route_samples[tick] = sample
+
+
+func route_report() -> Dictionary:
+	var cost := {}
+	for i in route_totals.size():
+		cost[ROUTES[i]] = {"rows": route_totals[i], "us": route_cost[i]}
+	return {"totals": cost, "ticks": route_samples}
+
+
+
 var _effects_slots := {}
+const PoseStore = preload("res://System/unit_system/enemy_pose_store.gd")
+var _scene_samples: PoseStore
+# Priority rendering of an elite does not imply a gameplay callback.
+const PASSIVE_FLAGS := Enemy.FLAG_IS_ELITE | Enemy.FLAG_REGEN_AFFIX
+
 
 
 func watch_effects(unit: Enemy) -> void:
 	if sparse:
 		unit.effects_changed = refresh_effects
-		unit.system_vitals_signal().connect(refresh_vitals)
+		unit.watch_vitals(unit.system_vitals_signal(), refresh_vitals)
 		refresh_effects(unit)
 
 
 func unwatch_effects(unit: Enemy) -> void:
+	unit._mover.release_scene_sample()
 	if sparse:
 		unit.effects_changed = Callable()
 		if unit._system_vitals_changed.is_connected(refresh_vitals):
 			unit._system_vitals_changed.disconnect(refresh_vitals)
 		if unit.hud_state_changed.is_connected(refresh_vitals):
-			unit.hud_state_changed.disconnect(refresh_vitals)
+			unit.watch_vitals(unit.hud_state_changed, refresh_vitals, false)
 		_effects_slots.erase(unit)
 
 
@@ -54,24 +118,40 @@ func refresh_effects(unit: BaseUnit) -> void:
 
 
 # Regeneration and identical speed writes do not change a movement row.
-# While held there is no displacement. Update its resume speed in place
-# between sweeps, preserving the live pose and original callback order.
+# Between sweeps the current native progress is authoritative. Replacing
+# speed there keeps prediction and pose bound, even for a whole aura exit.
+# Mid-sweep edits must invalidate the pending prediction immediately.
 func _preserve_prediction(unit: Enemy) -> bool:
 	if corridor == null:
 		return false
-	var i: int = actor_indices.get(unit.get_instance_id(), -1)
-	if i < 0 or i >= speeds.size() or not valid[i]:
+	var i: int = unit._sim_row
+	if i < 0 or i >= _rows or not valid[i]:
 		return false
+	# Compare the raw values before the locomotion floor is applied. A
+	# change to base speed alone can cross the pantheon threshold.
+	_sync_slow_status(i, unit)
 	var speed := maxf(unit.move_speed, unit.base_move_speed * 0.35)
 	if speeds[i] == speed:
 		return true
 	var mover := unit._mover
-	if _advancing or not mover._held_in_range or speed < 0.0:
+	if _advancing or speed < 0.0:
+		return false
+	if not mover._held_in_range and (not mover.pose_authority or unit._ap != null
+			or not mover.native_holds or unit.get_script() != Enemy or mover.locomotion_updated.has_connections()
+			or mover.animation_sink != unit._on_locomotion_updated):
 		return false
 	speeds[i] = speed
 	distances[i] = mover.pose_store.native.distance_at(mover.pose_slot)
 	native.sync_row(i, distances[i], speed, lanes[i], looks[i])
 	return true
+
+
+func _sync_slow_status(i: int, unit: Enemy) -> void:
+	if vitals == null or unit.runtime.vitals != vitals:
+		return
+	var h: int = unit.runtime.vitals_handle
+	native.bind_actor(i, h)
+	vitals.sync_speed(h, unit.move_speed, unit.base_move_speed)
 
 
 func refresh_vitals(unit: BaseUnit) -> void:
@@ -80,7 +160,7 @@ func refresh_vitals(unit: BaseUnit) -> void:
 			or (unit.health < unit.max_health and (unit.health_recove_rate_factor > 0.0 or unit.health_regen_pct > 0.0)))
 	# The affix only heals missing HP. Burn and dispel are still checked on every
 	# wounded tick, including the first tick after an arbitrarily small hit.
-	if regen_ranges and unit is Enemy and unit._enemy_flags == Enemy.FLAG_REGEN_AFFIX and unit.health < unit.max_health:
+	if regen_ranges and unit is Enemy and unit._enemy_flags & Enemy.FLAG_REGEN_AFFIX and unit.health < unit.max_health:
 		active = true
 	if active == _effects_slots.has(unit):
 		return
@@ -102,37 +182,59 @@ func _mark_effects(mover: PathCorridorMover, active: bool) -> bool:
 
 
 func _init() -> void:
-	if "--native-corridor" in OS.get_cmdline_user_args():
-		var descriptor := OS.get_executable_path().get_base_dir().path_join("native-flight/flight_step.gdextension") if not OS.has_feature("editor") else ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension")
-		if "--stage" in OS.get_cmdline_user_args():
-			descriptor = descriptor.replace("native-flight/", "native-flight-stage/")
-		if FileAccess.file_exists(descriptor):
-			GDExtensionManager.load_extension(descriptor)
-			if ClassDB.class_exists(&"TDCorridor"):
-				native = ClassDB.instantiate(&"TDCorridor")
-				direct = native.has_method(&"advance_sparse") and "--pose-authority" in OS.get_cmdline_user_args()
-				incremental = direct and native.has_method(&"append_row") and "--incremental-corridor" in OS.get_cmdline_user_args()
-				ranges = direct and sparse and native.has_method(&"commit_range") and "--native-ranges" in OS.get_cmdline_user_args()
-				range_effects = ranges and native.has_method(&"commit_after_effects") and "--range-effects" in OS.get_cmdline_user_args()
-				regen_ranges = range_effects and "--regen-ranges" in OS.get_cmdline_user_args()
+	if not CombatRuntime.has(&"native-corridor"):
+		return
+	native = ClassDB.instantiate(&"TDCorridor")
+	direct = CombatRuntime.has(&"pose-authority")
+	incremental = direct and CombatRuntime.has(&"incremental-corridor")
+	ranges = direct and sparse and CombatRuntime.has(&"native-ranges")
+	range_effects = ranges and CombatRuntime.has(&"range-effects")
+	regen_ranges = range_effects and CombatRuntime.has(&"regen-ranges")
+
+
+# Keep the allocated capacity independent of the dense live prefix.
+# Swapping the tail out must not resize ten PackedArrays during a kill chain.
+func reserve_rows(capacity: int) -> void:
+	if capacity <= distances.size():
+		return
+	distances.resize(capacity)
+	cursors.resize(capacity)
+	positions.resize(capacity)
+	ahead_cursors.resize(capacity)
+	directions.resize(capacity)
+	active_effects.resize(capacity)
+	speeds.resize(capacity)
+	lanes.resize(capacity)
+	looks.resize(capacity)
+	valid.resize(capacity)
+	if incremental and native.has_method(&"reserve_rows"):
+		native.reserve_rows(capacity)
 
 
 func add(mover: PathCorridorMover) -> void:
-	revision += 1
-	if incremental and not _advancing and corridor != null and native.append_row(distances.size()):
-		speeds.append(0.0)
-		lanes.append(0.0)
-		looks.append(0.0)
-		valid.append(0)
-		Pressure.count("corridor_append")
+	var row := _rows
+	if row == distances.size():
+		capacity_growths += 1
+		reserve_rows(maxi(64, row * 2))
+	# A boss can summon during the reverse sweep. The snapshot ends at
+	# the old tail, so appending changes none of the pending indices or
+	# their predictions. The new unit first advances on the next tick.
+	if incremental and corridor != null and native.append_row(row):
+		Pressure.count("corridor_in_tick_append" if _advancing else "corridor_append")
 	else:
+		revision += 1
 		corridor = null
-	distances.append(mover.progress)
-	cursors.append(mover._seg_cursor)
-	positions.append(mover._sampled_pos)
-	ahead_cursors.append(mover._seg_cursor)
-	directions.append(mover._sampled_steer)
-	active_effects.append(1)
+	_rows += 1
+	valid[row] = 0
+	speeds[row] = 0.0
+	lanes[row] = 0.0
+	looks[row] = 0.0
+	distances[row] = mover.progress
+	cursors[row] = mover._seg_cursor
+	positions[row] = mover._sampled_pos
+	ahead_cursors[row] = mover._seg_cursor
+	directions[row] = mover._sampled_steer
+	active_effects[row] = 1
 
 
 func remove(i: int, last: int) -> void:
@@ -147,10 +249,6 @@ func remove(i: int, last: int) -> void:
 		lanes[i] = lanes[last]
 		looks[i] = looks[last]
 		valid[i] = valid[last]
-		speeds.resize(last)
-		lanes.resize(last)
-		looks.resize(last)
-		valid.resize(last)
 		Pressure.count("corridor_remove")
 		if last == 0:
 			corridor = null
@@ -164,12 +262,8 @@ func remove(i: int, last: int) -> void:
 	ahead_cursors[i] = ahead_cursors[last]
 	directions[i] = directions[last]
 	active_effects[i] = active_effects[last]
-	ahead_cursors.resize(last)
-	directions.resize(last)
-	active_effects.resize(last)
-	distances.resize(last)
-	cursors.resize(last)
-	positions.resize(last)
+	valid[last] = 0
+	_rows = last
 
 
 func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
@@ -188,18 +282,15 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 	var global_effects := false
 	if native != null:
 		if corridor == null:
-			for actor in units:
+			for index in _rows:
+				var actor := units[index]
 				if is_instance_valid(actor) and actor._mover._baked_path != null:
 					var p: BakedPathData = actor._mover._baked_path
-					if p.is_valid_path() and native.configure(p.points, p.rights, p.tangents, p.cum_lengths, p.total_length, units.size()):
+					if p.is_valid_path() and native.configure(p.points, p.rights, p.tangents, p.cum_lengths, p.total_length, _rows):
 						corridor_builds += 1
 						Pressure.count("corridor_configure")
 						corridor = p
 						_range_owner = weakref(actor._get_combat_context()) if ranges and actor._get_combat_context() != null else null
-						speeds.resize(units.size())
-						lanes.resize(units.size())
-						looks.resize(units.size())
-						valid.resize(units.size())
 						valid.fill(0)
 					break
 		if corridor != null:
@@ -209,7 +300,7 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 			else:
 				predicted = native.advance(delta)
 	var predictions_ready := corridor != null and (direct or not predicted.is_empty())
-	var remaining := units.size()
+	var remaining := _rows
 	var in_ranges := 0
 	var flagged := 0
 	var stopped := 0
@@ -217,28 +308,93 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 	var unbound := 0
 	var serviced_ticks := 0
 	var allow_range := false
+	var erosion := 0.0
+	var crisis_active := false
+	var empty_hud := {}
 	var range_version := -1
+	var healed := 0
+	var hud: Object
+	var can_heal: bool = vitals != null and range_effects and vitals.has_method(&"commit_motion")
+	var frame_hud := _regen_hud() if can_heal else null
+	var profile := Pressure.sample_damage_sources
+	var routed := -1
+	var route_time := 0
+	if profile:
+		_begin_routes()
 	while remaining > 0:
+		if profile:
+			if routed >= 0:
+				_route_us[routed] += Time.get_ticks_usec() - route_time
+				routed = -1
+			route_time = Time.get_ticks_usec()
 		if ranges and predictions_ready and epoch == revision:
 			if range_version != PathCorridorMover.callback_revision:
 				range_version = PathCorridorMover.callback_revision
 				var owner: Object = _range_owner.get_ref() if _range_owner != null else null
 				allow_range = _range_owner == null or owner != null
+				hud = frame_hud if _range_owner == null else null
 				if owner != null:
 					var values: Dictionary = owner.global_stats
-					allow_range = values.get(&"slow_armor_erode", 0.0) <= 0.0 and values.get(&"crisis_slow_boost", 0.0) <= 0.0
+					var erode := float(values.get(&"slow_armor_erode", 0.0))
+					var crisis := float(values.get(&"crisis_slow_boost", 0.0))
+					erosion = erode * (1.0 + float(values.get(&"slow_armor_erode_bonus", 0.0))) * delta
+					crisis_active = crisis > 0.0 and owner.is_population_crisis(0.60)
+					allow_range = can_heal or (erode <= 0.0 and crisis <= 0.0)
+					if (allow_range and can_heal and values.get(&"burn_blocks_regen", 0.0) <= 0.0):
+						hud = frame_hud
 			var first := events[next_event] + 1 if next_event >= 0 else 0
 			if allow_range and remaining > first:
-				var left: int = native.commit_range(remaining - 1, first) + 1
+				var left: int
+				if can_heal:
+					var heal := is_instance_valid(hud)
+					var span: Vector2i = vitals.commit_motion(native, remaining - 1, first, units,
+						hud.states if heal else empty_hud, hud._dirty_ids if heal else empty_hud,
+						Enemy, heal, erosion, crisis_active)
+					left = span.x + 1
+					healed += span.y
+					effects += span.y
+					serviced_ticks += span.y
+				else:
+					left = native.commit_range(remaining - 1, first) + 1
 				in_ranges += remaining - left
+				if profile:
+					_route_rows[Route.RANGE] += remaining - left
+					_route_us[Route.RANGE] += Time.get_ticks_usec() - route_time
 				remaining = left
 				if remaining == 0:
 					break
 		remaining -= 1
 		var i := remaining
-		if i >= units.size():
+		if i >= _rows:
 			continue
 		var unit := units[i]
+		if profile:
+			if not is_instance_valid(unit) or not unit._sim_active or not unit.is_alive():
+				routed = Route.INACTIVE
+			elif epoch != revision or not predictions_ready:
+				routed = Route.REVISION
+			elif not allow_range:
+				routed = Route.GLOBAL
+			elif unit._enemy_flags & ~PASSIVE_FLAGS or (not regen_ranges and unit._enemy_flags & Enemy.FLAG_REGEN_AFFIX):
+				routed = Route.SPECIAL
+			elif unit.current_state != Enemy.EnemyState.WALKING:
+				routed = Route.HELD
+			elif not unit._mover.pose_authority and not unit._mover.range_bound:
+				routed = Route.NEAR
+			elif not unit._mover.range_bound:
+				routed = Route.REBIND
+			elif next_event >= 0 and events[next_event] == i:
+				match native.event_reason(i):
+					1: routed = Route.FINISH
+					2: routed = Route.CROSSING
+					3: routed = Route.SPEED
+					_: routed = Route.REBIND
+			elif _effects_slots.has(unit):
+				routed = Route.EFFECT
+			else:
+				routed = Route.OTHER
+			_route_rows[routed] += 1
+			route_time = Time.get_ticks_usec()
 		if not is_instance_valid(unit) or not unit.is_inside_tree() or not unit.is_alive():
 			if next_event >= 0 and events[next_event] == i:
 				next_event -= 1
@@ -251,7 +407,8 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 		var serviced := false
 		if (range_effects and allow_range and predictions_ready and revision == epoch and unit._mover.range_bound
 				and unit._sim_active and _effects_slots.has(unit)
-				and (unit._enemy_flags == 0 or (regen_ranges and unit._enemy_flags == Enemy.FLAG_REGEN_AFFIX))
+				and (unit._enemy_flags & ~PASSIVE_FLAGS) == 0
+				and (regen_ranges or (unit._enemy_flags & Enemy.FLAG_REGEN_AFFIX) == 0)
 				and (next_event < 0 or events[next_event] != i)):
 			var tick_start := Pressure.begin()
 			unit._tick_enemy_effects(delta)
@@ -261,7 +418,7 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 			effects += 1
 			serviced = true
 			serviced_ticks += 1
-			if i >= units.size() or units[i] != unit or not is_instance_valid(unit) or not unit.is_inside_tree():
+			if i >= _rows or units[i] != unit or not is_instance_valid(unit) or not unit.is_inside_tree():
 				continue
 			if revision == epoch and unit._mover.range_bound and native.commit_after_effects(i):
 				in_ranges += 1
@@ -277,8 +434,9 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 			valid[i] = 0
 		if not unit._sim_active:
 			continue
-		var regen_row := regen_ranges and unit._enemy_flags == Enemy.FLAG_REGEN_AFFIX and unit._mover.pose_authority
-		if (unit._enemy_flags != 0 and not regen_row) or unit.current_state != Enemy.EnemyState.WALKING:
+		var flags := unit._enemy_flags & ~Enemy.FLAG_IS_ELITE
+		var regen_row := regen_ranges and flags == Enemy.FLAG_REGEN_AFFIX
+		if (flags != 0 and not regen_row) or unit.current_state != Enemy.EnemyState.WALKING:
 			if Pressure.sample_damage_sources:
 				flagged += int(unit._enemy_flags != 0)
 				stopped += int(unit.current_state != Enemy.EnemyState.WALKING)
@@ -331,7 +489,7 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 				effects += 1
 				unit._tick_enemy_effects(delta)
 			Pressure.end("enemy_effects_tick", started)
-		if i >= units.size() or units[i] != unit or not is_instance_valid(unit) or not unit.is_inside_tree():
+		if i >= _rows or units[i] != unit or not is_instance_valid(unit) or not unit.is_inside_tree():
 			continue
 		if unit.current_state != Enemy.EnemyState.WALKING:
 			unit.step_managed_motion(delta)
@@ -370,8 +528,13 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 						mover._sampled_pos = predicted[i * 3]
 						mover._sampled_steer = predicted[i * 3 + 1]
 						mover._seg_cursor = int(predicted[i * 3 + 2].x)
-					mover.commit_sample(delta, speed, speed, mover._sampled_pos + Vector3.UP * mover.v_offset)
-					if direct and revision == epoch and mover.pose_authority and mover.progress == distances[i]:
+					var point := mover._sampled_pos
+					if unit._enemy_flags & Enemy.FLAG_IS_ELITE or (unit._enemy_flags != 0 and not mover.pose_authority):
+						point.y += mover.v_offset
+					else:
+						point += Vector3.UP * mover.v_offset
+					mover.commit_sample(delta, speed, speed, point)
+					if direct and revision == epoch and mover.progress == distances[i]:
 						_bind_motion(i, mover, unit)
 				used += 1
 				moved += 1
@@ -384,7 +547,7 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 					looks[i] = mover.look_ahead_distance
 					native.sync_row(i, distances[i], speed, lanes[i], looks[i])
 					valid[i] = 1
-					if direct and mover.pose_authority:
+					if direct:
 						_bind_motion(i, mover, unit)
 		else:
 			# External snaps and path changes take effect before sampling.
@@ -421,6 +584,10 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 			moved += 1
 		if started >= 0:
 			Pressure.end("enemy_mover_step", started)
+	if profile:
+		if routed >= 0:
+			_route_us[routed] += Time.get_ticks_usec() - route_time
+		_end_routes()
 	if direct:
 		Pressure.peak("native_quiet_rows", quiet_count + in_ranges)
 		Pressure.peak("native_range_rows", in_ranges)
@@ -430,7 +597,7 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 	Pressure.peak("native_corridor_rows", used)
 	Pressure.peak("kernel_effect_ticks", effects)
 	if Pressure.sample_damage_sources:
-		Pressure.count_work(&"motion_rows", units.size())
+		Pressure.count_work(&"motion_rows", _rows)
 		Pressure.count_work(&"motion_flags", flagged)
 		Pressure.count_work(&"motion_stopped", stopped)
 		Pressure.count_work(&"motion_global", global_ticks)
@@ -440,11 +607,26 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 		Pressure.count_work(&"motion_serviced", serviced_ticks)
 		Pressure.count_work(&"motion_ranges", in_ranges)
 		Pressure.count_work(&"motion_quiet", quiet_count)
+	if healed > 0 and Pressure.enabled:
+		Pressure.count_work(&"native_regen_ticks", healed)
 	PathCorridorMover.advancing_ranges -= 1
 	_advancing = false
 
 
 func _bind_motion(i: int, mover: PathCorridorMover, unit: Enemy) -> void:
+	if not mover.pose_authority:
+		var body := (unit as Variant) as Node3D
+		if (not ranges or not preserve_ranges or not sparse or not direct or unit.get_script() != Enemy
+				or mover.get_script() != PathCorridorMover or (mover.pose_store != null and not mover.scene_sample)
+				or body == null or body.is_local_transform_notification_enabled()):
+			return
+		if not mover.scene_sample:
+			if _scene_samples == null:
+				_scene_samples = PoseStore.new()
+				_scene_samples.reserve(256)
+			mover.pose_store = _scene_samples
+			mover.pose_slot = _scene_samples.attach(body, mover.progress)
+			mover.scene_sample = true
 	var turn := mover.turn_speed if mover.turn_speed > 0.0 else PathCorridorMover.DEFAULT_TURN_SPEED
 	var params := PackedFloat64Array([mover.v_offset, turn, mover.finish_ratio,
 		mover._last_emitted_speed, mover._cached_yaw, mover._smoothed_speed])
@@ -455,9 +637,13 @@ func _bind_motion(i: int, mover: PathCorridorMover, unit: Enemy) -> void:
 			and lanes[i] == mover.lane_offset and looks[i] == mover.look_ahead_distance):
 		var dir := mover.get_move_direction()
 		params.append_array(PackedFloat64Array([mover._seg_cursor, dir.x, dir.y, dir.z]))
+	var silent: bool = (params.size() == 10 and mover.pose_authority and mover.native_holds and unit._ap == null
+		and unit.get_script() == Enemy and mover.animation_sink == unit._on_locomotion_updated)
 	mover.native_revision = native.bind_motion(i, mover.pose_store.native, mover.pose_slot,
-		mover._cached_scale, params, mover.use_model_front)
+		mover._cached_scale, params, mover.use_model_front, mover if silent else null, unit if mover.scene_sample else null)
 	mover.range_bound = params.size() == 10 and mover.native_revision >= 0
+	if mover.range_bound:
+		_sync_slow_status(i, unit)
 	if range_effects and mover.range_bound and not _mark_effects(mover, _effects_slots.has(unit)):
 		mover.restore_motion()
 

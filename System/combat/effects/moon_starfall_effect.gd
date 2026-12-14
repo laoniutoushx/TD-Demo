@@ -112,22 +112,10 @@ class _MoonStarfallRuntime extends EffectRuntime:
 	func _try_spawn_random_strike() -> void:
 		if not is_instance_valid(_source):
 			return
-		var center: Vector3 = _source.global_position
-		var r_sq := _def.radius * _def.radius
-		var candidates: Array[BaseUnit] = []
-		for node in SkillSystem.query_enemies_or_all(center, _def.radius, true):
-			if not is_instance_valid(node) or not (node is BaseUnit):
-				continue
-			var enemy := node as BaseUnit
-			if not enemy.is_alive() or enemy.player_group == _source.player_group:
-				continue
-			var pos: Vector3 = WorldPose.position_of(enemy)
-			if Vector2(pos.x - center.x, pos.z - center.z).length_squared() <= r_sq:
-				candidates.append(enemy)
-		if candidates.is_empty():
+		var chosen := SkillSystem.pick_planar_enemy(_source.global_position, _def.radius, _source.player_group, false, _rng)
+		if chosen == null:
 			return
 
-		var chosen: BaseUnit = candidates[_rng.randi_range(0, candidates.size() - 1)]
 		var svfx: Node3D = null
 		var sys_util := _get_autoload(^"SystemUtil")
 		var vfx_sys: Object = sys_util.get(&"vfx_system") if is_instance_valid(sys_util) else null
@@ -147,7 +135,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 					svfx.call(&"reset_effect")
 
 		_active_strikes.append({
-			"target_ref": weakref(chosen),
+			"target_ref": preload("res://System/combat/unit_reference.gd").retain(chosen),
 			"vfx": svfx,
 			"elapsed": 0.0,
 			"hit_done": false,
@@ -156,7 +144,7 @@ class _MoonStarfallRuntime extends EffectRuntime:
 
 	func _deal_single_target_hit(target: BaseUnit, impact_pos: Vector3) -> void:
 		if is_instance_valid(_source) and is_instance_valid(target) and target.is_alive():
-			var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
+			var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
 			var dctx: Variant = dmg_ctx_cls.new(_source, target, _def.strike_damage, dmg_ctx_cls.DamageType.NORMAL, dmg_ctx_cls.DamageSourceType.SKILL)
 			if _ctx != null:
 				_ctx.apply_lineage_to_damage(dctx)

@@ -1,8 +1,9 @@
 extends Node3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 @onready var bolt_mesh: MeshInstance3D = $BoltMesh
 @onready var ground_scorch: MeshInstance3D = $GroundScorch
-@onready var impact_light: OmniLight3D = $ImpactLight
 @onready var impact_sparks: GPUParticles3D = $ImpactSparks
 @onready var impact_smoke: GPUParticles3D = $ImpactSmoke
 
@@ -21,7 +22,7 @@ var _use_custom_start: bool = false
 var _local_start: Vector3 = Vector3(0.0, 30.0, 0.0)
 var _elapsed: float = 0.0
 var _total_duration: float = 1.40
-static var _sleep_cold := "--sleep-cold-bolts" in OS.get_cmdline_user_args()
+static var _sleep_cold := CombatRuntime.has(&"sleep-cold-bolts")
 var _cooled := false
 var _playing: bool = false
 var _attached: bool = false
@@ -73,6 +74,7 @@ func _exit_tree() -> void:
 
 func play() -> void:
 	reset_for_pool()
+	set_process(true)
 	_elapsed = 0.0
 	_playing = true
 	_cooled = false
@@ -104,9 +106,7 @@ func play() -> void:
 	if is_instance_valid(ground_scorch):
 		ground_scorch.set_instance_shader_parameter(&"progress", 0.0)
 
-	if is_instance_valid(impact_light):
-		VFXSystem.update_effect_light(impact_light, 1.2)
-		impact_light.omni_range = 20.0 if _is_ultimate else 15.0
+	_flash(1.2)
 
 	for p in [impact_sparks, impact_smoke]:
 		if is_instance_valid(p):
@@ -118,6 +118,8 @@ func _trigger_attachment() -> void:
 	if is_instance_valid(ground_scorch):
 		if _batched:
 			_scorch = SystemUtil.vfx_system.register_strike_mesh(ground_scorch, false, Color.BLACK)
+			if SystemUtil.vfx_system.timed_scorch:
+				_scorch.page.start_scorch(_scorch, _elapsed - LEADER_DURATION)
 		else:
 			ground_scorch.visible = true
 	for p in [impact_sparks, impact_smoke]:
@@ -157,8 +159,7 @@ func _step_effect(delta: float) -> void:
 			bolt_mesh.set_instance_shader_parameter(&"head_progress", head_p)
 			bolt_mesh.set_instance_shader_parameter(&"channel_thickness", lerpf(0.35, 0.55, lead_t))
 			bolt_mesh.set_instance_shader_parameter(&"intensity", 0.85 + 0.35 * sin(_elapsed * 110.0))
-		if is_instance_valid(impact_light):
-			VFXSystem.update_effect_light(impact_light, lerpf(0.8, 3.2, lead_t))
+		_flash(lerpf(0.8, 3.2, lead_t))
 		return
 
 	# Stage 2 -> 4: Circuit attached! Instant blinding Return Stroke -> Restrike -> Cooling
@@ -177,6 +178,9 @@ func _step_effect(delta: float) -> void:
 			if scorch_t >= 1.0:
 				_scorch.release()
 				_scorch = null
+			elif _scorch.until < INF:
+				if _cooled and has_meta(&"vfx_world_pool"):
+					set_process(false)
 			else:
 				_scorch.update(Color(scorch_t, 0.0, 0.0))
 	elif is_instance_valid(ground_scorch):
@@ -225,11 +229,9 @@ func _step_channel(post_t: float) -> void:
 	if not _batched and is_instance_valid(bolt_mesh):
 		bolt_mesh.visible = bolt_intensity > 0.01
 
-	if is_instance_valid(impact_light):
-		var peak := 19.0 if _is_ultimate else 13.5
-		VFXSystem.update_effect_light(impact_light, peak * clampf(bolt_intensity / 2.8, 0.0, 1.15))
-		if impact_light.light_energy < 0.05:
-			VFXSystem.update_effect_light(impact_light, 0.0)
+	var peak := 19.0 if _is_ultimate else 13.5
+	_flash(peak * clampf(bolt_intensity / 2.8, 0.0, 1.15))
+
 
 
 func _rebuild_bolt_mesh() -> void:
@@ -333,3 +335,8 @@ func _add_crossed_ribbon(st: SurfaceTool, pts: Array[Vector3], base_width: float
 			st.add_index(next_vertex + 3)
 			next_vertex += 4
 	return next_vertex
+
+
+func _flash(energy: float) -> void:
+	VFXSystem.effect_light(self, Vector3.UP * 2.4, Color(0.55, 0.85, 1.0),
+		20.0 if _is_ultimate else 15.0, energy if energy >= 0.05 else 0.0, 2, 1.25)

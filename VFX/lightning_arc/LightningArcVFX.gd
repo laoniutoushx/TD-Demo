@@ -10,6 +10,7 @@ signal finished
 const ARC_SHADER := preload("res://VFX/lightning_arc/vfx_lightning_nextgen.gdshader")
 const FLARE_SHADER := preload("res://VFX/lightning_arc/vfx_lightning_flare.gdshader")
 const PresetClass := preload("res://VFX/lightning_arc/LightningArcPreset.gd")
+const UnitReference = preload("res://System/combat/unit_reference.gd")
 
 @export var preset: Resource:
 	set(value):
@@ -132,13 +133,9 @@ const PresetClass := preload("res://VFX/lightning_arc/LightningArcPreset.gd")
 @export var dynamic_light: bool = true:
 	set(value):
 		dynamic_light = value
-		if is_instance_valid(_arc_light):
-			_arc_light.visible = dynamic_light
-@export var light_color: Color = Color(0.45, 0.78, 1.0, 1.0):
-	set(value):
-		light_color = value
-		if is_instance_valid(_arc_light):
-			_arc_light.light_color = light_color
+		if not value and is_inside_tree():
+			VFXSystem.effect_light(self, Vector3.ZERO, light_color, 4.0, 0.0, 2)
+@export var light_color: Color = Color(0.45, 0.78, 1.0, 1.0)
 @export_range(0.0, 12.0, 0.1) var light_energy: float = 2.6
 
 var source_unit: BaseUnit
@@ -153,7 +150,6 @@ var _arc_mesh_node: MeshInstance3D
 var _muzzle_flare: MeshInstance3D
 var _impact_flares: Array[MeshInstance3D] = []
 var _flare_quad: QuadMesh
-var _arc_light: OmniLight3D
 
 var _arc_mesh: ArrayMesh
 const RibbonBuffer = preload("res://VFX/lightning_arc/lightning_ribbon_buffer.gd")
@@ -169,6 +165,7 @@ var _last_end_world: Vector3 = Vector3(2.5, 0.0, 0.0)
 var _start_local: Vector3 = Vector3(-2.5, 0.0, 0.0)
 var _end_local: Vector3 = Vector3(2.5, 0.0, 0.0)
 var _target_entries: Array[Dictionary] = []
+var _proxy_tokens: Array[WeakRef] = []
 var _arc_length: float = 5.0
 var _last_tick: int = -1
 var _mesh_dirty: bool = true
@@ -234,14 +231,6 @@ func _ensure_nodes() -> void:
 
 	_ensure_impact_flare_count(maxi(1, _target_entries.size()))
 
-	_arc_light = get_node_or_null("ArcLight") as OmniLight3D
-	if _arc_light == null:
-		_arc_light = OmniLight3D.new()
-		_arc_light.name = "ArcLight"
-		add_child(_arc_light)
-	_arc_light.light_color = light_color
-	_arc_light.shadow_enabled = false
-	_arc_light.visible = dynamic_light
 
 
 func _ensure_impact_flare_count(needed: int) -> void:
@@ -299,6 +288,18 @@ func apply_preset(p: Resource) -> void:
 	_mesh_dirty = true
 
 
+# Follow only facades already selected by combat. Never acquire candidates
+# on behalf of a visual. Ordinary nodes and position-only arcs need no token.
+func _track_proxy_endpoints() -> void:
+	_proxy_tokens.clear()
+	if is_instance_valid(source_unit) and source_unit.has_meta(&"_world_proxy"):
+		_proxy_tokens.append(UnitReference.retain(source_unit))
+	for entry in _target_entries:
+		var unit: Variant = entry.unit
+		if is_instance_valid(unit) and unit.has_meta(&"_world_proxy"):
+			_proxy_tokens.append(UnitReference.retain(unit))
+
+
 func set_line_by_unit(_s: BaseUnit, _t: BaseUnit, fire_pos: Node3D = null) -> void:
 	_preview_mode = false
 	source_unit = _s
@@ -308,6 +309,7 @@ func set_line_by_unit(_s: BaseUnit, _t: BaseUnit, fire_pos: Node3D = null) -> vo
 	if is_instance_valid(_t):
 		var initial_end := _resolve_unit_center(_t, _last_end_world)
 		_target_entries.append({"unit": _t, "last_world": initial_end, "local": _to_local_safe(initial_end)})
+	_track_proxy_endpoints()
 	_refresh_unit_endpoints()
 
 
@@ -326,6 +328,7 @@ func set_targets(_s: BaseUnit, targets: Array, fire_pos: Node3D = null) -> void:
 	if _target_entries.is_empty():
 		var fallback := _resolve_unit_center(_s, Vector3.ZERO) + Vector3(4.0, 0.0, 0.0)
 		_target_entries.append({"unit": null, "last_world": fallback, "local": _to_local_safe(fallback)})
+	_track_proxy_endpoints()
 	_refresh_unit_endpoints()
 
 
@@ -335,6 +338,8 @@ func set_line(start_world: Vector3, end_world: Vector3) -> void:
 
 
 func set_target_points(start_world: Vector3, end_worlds: Array[Vector3]) -> void:
+	if is_instance_valid(source_unit) or is_instance_valid(source_fire_pos) or is_instance_valid(target_unit) or not _proxy_tokens.is_empty():
+		reset_for_pool()
 	_last_start_world = start_world
 	if end_worlds.size() > 0:
 		_last_end_world = end_worlds[0]
@@ -374,12 +379,9 @@ func set_preview_multi_targets(start_local: Vector3, end_locals: Array[Vector3])
 	if not _continuous_overridden:
 		continuous_mode = true
 		_continuous_overridden = false
-	source_unit = null
-	target_unit = null
-	source_fire_pos = null
+	reset_for_pool()
 	_start_local = start_local
 	_last_start_world = to_global(start_local) if is_inside_tree() else start_local
-	_target_entries.clear()
 	for el in end_locals:
 		var ew := to_global(el) if is_inside_tree() else el
 		_target_entries.append({"unit": null, "last_world": ew, "local": el})
@@ -407,6 +409,8 @@ func _recompute_arc_span() -> void:
 
 
 func play() -> void:
+	if _proxy_tokens.is_empty() and not _preview_mode:
+		_track_proxy_endpoints()
 	age = 0.0
 	_finished_emitted = false
 	_last_tick = -1
@@ -417,18 +421,24 @@ func play() -> void:
 
 
 func stop() -> void:
+	_proxy_tokens.clear()
 	set_process(false)
 	visible = false
 
 
-func reset_effect() -> void:
-	age = 0.0
-	_finished_emitted = false
-	_preview_mode = false
+func reset_for_pool() -> void:
+	_proxy_tokens.clear()
 	source_unit = null
 	target_unit = null
 	source_fire_pos = null
 	_target_entries.clear()
+
+
+func reset_effect() -> void:
+	reset_for_pool()
+	age = 0.0
+	_finished_emitted = false
+	_preview_mode = false
 	_has_line = false
 	_last_tick = -1
 	_mesh_dirty = true
@@ -457,6 +467,7 @@ func _process(delta: float) -> void:
 	if not continuous_mode and not _finished_emitted:
 		if age >= get_total_duration():
 			_finished_emitted = true
+			_proxy_tokens.clear()
 			finished.emit()
 
 
@@ -472,11 +483,10 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_proxy_tokens.clear()
 	if _counted_active:
 		_counted_active = false
 		_active_arc_count = maxi(0, _active_arc_count - 1)
-	if is_instance_valid(_arc_light) and is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
-		SystemUtil.vfx_system.release_light_slot(_arc_light)
 
 
 func seek_preview(seconds: float) -> void:
@@ -608,22 +618,11 @@ func _update_endpoint_decorations(energy: float = 1.0, leader_progress: float = 
 		else:
 			flare.visible = false
 
-	if is_instance_valid(_arc_light):
-		if dynamic_light and energy > 0.02:
-			_arc_light.position = _start_local.lerp(_end_local, 0.65)
-			_arc_light.omni_range = clampf(_arc_length * 0.75 + 2.5, 4.0, 16.0)
-			_arc_light.light_color = light_color
-			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
-				SystemUtil.vfx_system.request_light_slot(_arc_light, light_energy * energy)
-			else:
-				_arc_light.visible = true
-				_arc_light.light_energy = light_energy * energy
-		else:
-			if is_instance_valid(SystemUtil) and is_instance_valid(SystemUtil.vfx_system):
-				SystemUtil.vfx_system.release_light_slot(_arc_light)
-			else:
-				_arc_light.visible = false
-				_arc_light.light_energy = 0.0
+	if dynamic_light and energy > 0.02:
+		VFXSystem.effect_light(self, _start_local.lerp(_end_local, 0.65), light_color,
+			clampf(_arc_length * 0.75 + 2.5, 4.0, 16.0), light_energy * energy, 2)
+	else:
+		VFXSystem.effect_light(self, Vector3.ZERO, light_color, 4.0, 0.0, 2)
 
 
 func _rebuild_geometry(tick: int) -> void:

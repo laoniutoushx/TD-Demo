@@ -40,24 +40,46 @@ static func await_timer(second, callback = func(): pass) -> void:
 ## @param root timer 绑定的节点
 ## @param callback 要执行的回调函数
 static func delay_execution(delay: float, root: Variant, callback: Callable):
-	if delay > 0:
-		# 创建一次性计时器
-		var timer = Timer.new()
-		timer.one_shot = true
-		if not root:
-			# 没有传入 root，直接获取根节点
-			root = await_get_root_node()
+	if delay <= 0:
+		return
+	if not root:
+		root = await_get_root_node()
+	var queue := root.get_node_or_null(^"_DelayedCalls") as DelayQueue
+	if queue == null:
+		queue = DelayQueue.new()
+		queue.name = "_DelayedCalls"
+		root.add_child(queue)
+	queue.remaining.append(delay)
+	queue.callbacks.append(callback)
+	queue.set_process(true)
 
-		root.add_child(timer)
-		
-		# 创建回调包装函数，在执行完回调后清理计时器
-		var callable: Callable = func(root: Node, timer: Timer, callback: Callable):
-			callback.call()
-			timer.queue_free()
 
-		# 连接超时信号，设置为一次性连接
-		timer.timeout.connect(callable.bind(root, timer, callback), CONNECT_ONE_SHOT)
-		timer.start(delay)
+# One idle clock per owner inherits pause, time scale and tree lifetime.
+# Compact before dispatch so callbacks may safely schedule more work.
+class DelayQueue extends Node:
+	var remaining: Array[float] = []
+	var callbacks: Array[Callable] = []
+
+	func _process(delta: float) -> void:
+		var due: Array[Callable] = []
+		var keep := 0
+		for i in callbacks.size():
+			var left := remaining[i] - delta
+			if left < 0.0:
+				due.append(callbacks[i])
+			else:
+				remaining[keep] = left
+				callbacks[keep] = callbacks[i]
+				keep += 1
+		remaining.resize(keep)
+		callbacks.resize(keep)
+		set_process(keep > 0)
+		for callback in due:
+			if callback.is_valid():
+				callback.call()
+			if not is_instance_valid(self):
+				return
+
 
 ## 处理每帧更新
 ## 更新全局计时器变量

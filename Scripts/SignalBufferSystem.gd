@@ -3,28 +3,26 @@ extends Node
 
 var _signal_buffers = {}
 
-func buffer_signal(_signal: Signal, callable: Callable):
-	# 发送信号
-	_signal.emit(callable)
-	
-	# 缓存信号
-	var signal_name = _signal.get_name()
-	if not _signal_buffers.has(signal_name):
-		_signal_buffers[signal_name] = []
-	
-	_signal_buffers[signal_name].append(callable)
+func buffer_signal(source: Signal, payload: Callable) -> void:
+	if source.has_connections():
+		source.emit(payload)
+		return
+	if not _signal_buffers.has(source):
+		_signal_buffers[source] = []
+	_signal_buffers[source].append(payload)
 
-func connect_buffered(_signal: Signal, callable: Callable, cf: ConnectFlags = 0):
-	# 首先正常连接信号
-	_signal.connect(callable, cf)
-	
-	# 检查是否有缓冲的信号
-	var signal_name = _signal.get_name()
 
-	if _signal_buffers.has(signal_name):
-		var buffered_signals = _signal_buffers[signal_name]
-		for args in buffered_signals:
-			_signal.emit(args)
-		
-		# 清除已处理的缓冲信号
-		_signal_buffers[signal_name].clear()
+func connect_buffered(source: Signal, listener: Callable, cf: ConnectFlags = 0) -> void:
+	if source.is_connected(listener) or source.connect(listener, cf) != OK:
+		return
+	var pending: Array = _signal_buffers.get(source, [])
+	_signal_buffers.erase(source)
+	for payload in pending:
+		if not listener.is_valid() or not source.is_connected(listener):
+			break
+		if cf & CONNECT_ONE_SHOT:
+			source.disconnect(listener)
+		if cf & CONNECT_DEFERRED:
+			listener.call_deferred(payload)
+		else:
+			listener.call(payload)

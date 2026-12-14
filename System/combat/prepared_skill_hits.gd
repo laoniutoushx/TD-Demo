@@ -1,8 +1,10 @@
 extends RefCounted
+
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 ## Reuse cast scratch only while it cannot escape to hooks or fatal-hit state.
 const Resolver = preload("res://System/damage_system/damage_resolver.gd")
 const Pressure = preload("res://System/combat/combat_pressure_metrics.gd")
-static var _fast := "--cast-scratch" in OS.get_cmdline_user_args()
+static var _fast := CombatRuntime.has(&"cast-scratch")
 var _ctx: DamageCtx
 var _result: Resolver.DamageResult
 var _busy := false

@@ -23,6 +23,8 @@ const EnemySimulationManagerScript = preload("res://System/unit_system/enemy_sim
 
 @export var enable_pantheon_blessings: bool = false
 var combat_context: BattleContext
+var proxy_pool: Variant
+var native_enemies: Variant
 var draft_overlay: Control = null
 var population_hud: Control = null
 var forge_overlay: Control = null
@@ -42,6 +44,7 @@ var _picker_candidates: Array[Turret]:
 
 func _enter_tree() -> void:
 	combat_context = BattleContext.new(SOS.main.level_controller.session_id)
+	combat_context.open_world()
 	if SOS.main.level_controller._cur_scene == self:
 		load("res://System/damage_system/damage_resolver.gd").set_active_battle(combat_context)
 	if is_instance_valid(SOS.main) and is_instance_valid(SOS.main.level_controller) and SOS.main.level_controller.campaign_active:
@@ -70,8 +73,21 @@ func _physics_process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	# Release the two shared skinned models while their materials are
+	# still valid. Detached levels can be reattached without rebuilding.
+	if is_queued_for_deletion():
+		for actor in [builder, get_node_or_null("InitialBuilderTower")]:
+			if is_instance_valid(actor):
+				var visual := (actor as Node).get_node_or_null(^"Pivot/Visual")
+				if visual != null:
+					for body in visual.find_children("*", "MeshInstance3D", true, false):
+						body.mesh = null
+	if native_enemies != null:
+		native_enemies.close()
 	if combat_context != null:
 		combat_context.clear()
+		if combat_context.world != null:
+			combat_context.world.end_session()
 		load("res://System/damage_system/damage_resolver.gd").clear_active_battle(combat_context)
 
 
@@ -88,6 +104,7 @@ func _ready() -> void:
 	add_child(crowd_director)
 
 	var enemy_sim_mgr := EnemySimulationManagerScript.new()
+	enemy_sim_mgr.battle = combat_context
 	enemy_sim_mgr.name = "EnemySimulationManager"
 	add_child(enemy_sim_mgr)
 
@@ -128,6 +145,16 @@ func _ready() -> void:
 		_campaign_coordinator.setup_campaign(self, modal_layer, active_campaign_id)
 		draft_overlay = _campaign_coordinator.draft_overlay
 		campaign_start_wave_button = _campaign_coordinator.start_wave_button
+
+	if is_instance_valid(wave_manager) and combat_context.world != null:
+		combat_context.register_wave_specs(wave_manager.wave_resources, wave_manager.native_spec_roots())
+		if combat_context.combat_specs != null:
+			proxy_pool = load("res://System/unit_system/combat_proxy_pool.gd").attach_level(self, combat_context)
+			if is_instance_valid(proxy_pool):
+				var director: Variant = load("res://System/combat/native_enemy_director.gd").new()
+				if director.configure(self, crowd_director):
+					native_enemies = director
+					enemy_sim_mgr.native_enemies = director
 
 	if is_instance_valid(wave_manager) and wave_manager.use_population_cap_mode:
 		combat_context.global_stats[&"armor_min_damage_ratio"] = 0.15

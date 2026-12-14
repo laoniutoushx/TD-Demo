@@ -1,5 +1,7 @@
 extends SceneTree
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const CombatRng = preload("res://System/combat/combat_rng.gd")
 
 
@@ -13,7 +15,7 @@ func _run() -> void:
 	await process_frame
 	var level = main.level_controller.start_prototype()
 	await create_timer(0.5).timeout
-	if "--watch-vfx-lights" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"watch-vfx-lights"):
 		_check_light_leases()
 	_check_damage_rules(level.combat_context)
 	var results: Array[Dictionary] = []
@@ -22,13 +24,13 @@ func _run() -> void:
 	for key in results[0]:
 		assert(results[0][key] == results[1][key], "Lightning parity failed for %s" % key)
 	assert(results[0].hits.size() == 26 and results[0].bolts == [12, 12, 2])
-	if "--cast-scratch" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"cast-scratch"):
 		await _check_scratch(main, level)
-	if "--pulse-scratch" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"pulse-scratch"):
 		_check_pulse(main, level)
-	if "--splash-scratch" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"splash-scratch"):
 		_check_splash(main, level)
-	if "--skip-resolved-bursts" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"skip-resolved-bursts"):
 		_check_burst_reentry(main, level)
 	print("SKY_LIGHTNING_BATCH_PARITY_OK")
 	await main.level_controller.return_to_menu()
@@ -247,7 +249,7 @@ func _check_native_prefix(main, level, tower, skill, units: Array, chance := 0.0
 	var texts = root.get_node("SystemUtil").floating_text_system
 	var common = load("res://Scripts/utils/CommonUtil.gd")
 	var saved := [texts._spawn_budget_used, texts._spawn_budget_phys_frame, texts._spawn_budget_proc_frame]
-	var metric := "native_spell_span_hits" if "--spell-prefix" in OS.get_cmdline_user_args() else "native_health_hits"
+	var metric := "native_spell_span_hits" if CombatRuntime.has(&"spell-prefix") else "native_health_hits"
 	var before: int = metrics.counts.get(metric, 0)
 	var expected := []
 	var old_crit: float = tower.spell_crit_chance
@@ -312,6 +314,61 @@ func _check_native_prefix(main, level, tower, skill, units: Array, chance := 0.0
 	print("M4_NATIVE_PREFIX_OK ", chance, " hits ", metrics.counts.get(metric, 0) - before)
 
 
+func _check_pure_span(main, level, tower, units, center) -> void:
+	var metrics = load("res://System/combat/combat_pressure_metrics.gd")
+	var original: bool = metrics.enabled
+	var before: int = metrics.counts.get(&"native_pure_span_hits", 0)
+	var effect = load("res://Content/buffs/plague_blight.tres").on_owner_death_effects[0]
+	var cast = load("res://System/combat/execution_context.gd").create_for_cast(1, 2, tower, units[0], center)
+	cast.target_pos = center
+	var texts = root.get_node("SystemUtil").floating_text_system
+	var saved := [texts._spawn_budget_used, texts._spawn_budget_phys_frame, texts._spawn_budget_proc_frame]
+	var expected := []
+	var original_mult: float = tower.damage_dealt_mult
+	var original_resist: float = units[1].percent_hp_damage_resist
+	units[1].percent_hp_damage_resist = 0.4
+	var observations := []
+	units[3].take_damage_callback_list.append(func(ctx):
+		observations.append(units[0].health)
+		tower.damage_dealt_mult = 1.5
+		return ctx
+	)
+	for enabled in [false, true]:
+		for unit in units:
+			unit.global_position = center
+			main.skill_system.spatial_index.update_unit(&"enemy", unit)
+			unit.health = 10000.0
+		tower.damage_dealt_mult = 1.0
+		var runtime = effect.create_runtime(cast)
+		runtime._pure_span = enabled
+		metrics.enabled = true
+		texts.reset_session()
+		texts._spawn_budget_used = 100
+		texts._spawn_budget_phys_frame = Engine.get_physics_frames()
+		texts._spawn_budget_proc_frame = Engine.get_process_frames()
+		load("res://Scripts/utils/CommonUtil.gd")._sfx_throttle[units[0].DAMAGE_CONTACT_AUDIO] = Time.get_ticks_msec()
+		var serial: int = level.combat_context._event_serial
+		CombatRng.current.seed = 20260401
+		runtime.start(cast)
+		var row := [CombatRng.current.state, level.combat_context._event_serial - serial]
+		for unit in units:
+			row.append(unit.health)
+		if enabled:
+			assert(row == expected, "Pure burst damage, RNG or event order diverged")
+		else:
+			expected = row
+	assert(observations.size() == 2 and observations[0] == observations[1])
+	assert(metrics.counts.get(&"native_pure_span_hits", 0) > before)
+	metrics.enabled = original
+	tower.damage_dealt_mult = original_mult
+	units[1].percent_hp_damage_resist = original_resist
+	units[3].take_damage_callback_list.clear()
+	texts._spawn_budget_used = saved[0]
+	texts._spawn_budget_phys_frame = saved[1]
+	texts._spawn_budget_proc_frame = saved[2]
+	print("M4_PURE_SPAN_OK")
+
+
 func _check_pulse(main, level) -> void:
 	var metrics = load("res://System/combat/combat_pressure_metrics.gd")
 	var original: bool = metrics.enabled
@@ -331,10 +388,10 @@ func _check_pulse(main, level) -> void:
 		units.append(unit)
 	if "--native-magic" in OS.get_cmdline_user_args():
 		_check_magic_columns(units[0])
-	if "--native-vitals" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"native-vitals"):
 		_check_native_prefix(main, level, tower, skill, units)
 		_check_native_prefix(main, level, tower, skill, units, 0.25)
-		if "--shield-span" in OS.get_cmdline_user_args():
+		if CombatRuntime.has(&"shield-span"):
 			var previous := []
 			for actor in units:
 				previous.append(actor.use_layered_defense)
@@ -342,7 +399,7 @@ func _check_pulse(main, level) -> void:
 			_check_native_prefix(main, level, tower, skill, units, 0.0, true)
 			for i in units.size():
 				units[i].use_layered_defense = previous[i]
-	if "--pulse-affixes" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"pulse-affixes"):
 		tower.boss_dmg = 0.75
 		for i in [0, 1, 4, 5, 6]:
 			var elite = units[i].clazz.duplicate()
@@ -393,11 +450,14 @@ func _check_pulse(main, level) -> void:
 			expected = rows
 	assert(retained.size() == 2 and retained[0] != retained[1] and retained[1].target == units[3])
 	units[3].take_damage_callback_list.clear()
-	if "--range-pulse" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"range-pulse"):
 		skill.target_type = 32
 		var center := Vector3(900, 0, 0)
 		var snapshot := []
 		var captured := []
+		var before_area: int = metrics.counts.get(&"native_area_span_hits", 0)
+		var texts = root.get_node("SystemUtil").floating_text_system
+		var budget := [texts._spawn_budget_used, texts._spawn_budget_phys_frame, texts._spawn_budget_proc_frame]
 		units[3].take_damage_callback_list.append(func(ctx):
 			captured.append(ctx)
 			skill.value = 1500.0
@@ -415,6 +475,11 @@ func _check_pulse(main, level) -> void:
 			skill.value = 200.0
 			CombatRng.current.seed = 20260401
 			var serial: int = level.combat_context._event_serial
+			metrics.enabled = true
+			texts._spawn_budget_used = 100
+			texts._spawn_budget_phys_frame = Engine.get_physics_frames()
+			texts._spawn_budget_proc_frame = Engine.get_process_frames()
+			load("res://Scripts/utils/CommonUtil.gd")._sfx_throttle[units[0].DAMAGE_CONTACT_AUDIO] = Time.get_ticks_msec()
 			var survivors: Array = main.damage_system.skill_range_damage(skill, tower, center, 3.0, 22.0, 4)
 			assert(survivors == [units[0], units[1], units[3], units[4], units[5]])
 			var row = [survivors, CombatRng.current.state, level.combat_context._event_serial - serial]
@@ -426,6 +491,15 @@ func _check_pulse(main, level) -> void:
 				snapshot = row
 		assert(captured.size() == 2 and captured[1].target == units[3] and captured[1].attack_element_type == 4)
 		units[3].take_damage_callback_list.clear()
+		metrics.enabled = original
+		texts._spawn_budget_used = budget[0]
+		texts._spawn_budget_phys_frame = budget[1]
+		texts._spawn_budget_proc_frame = budget[2]
+		if CombatRuntime.has(&"area-span") and CombatRuntime.has(&"spell-prefix") and CombatRuntime.has(&"native-vitals"):
+			assert(metrics.counts.get(&"native_area_span_hits", 0) > before_area)
+			print("M4_AREA_SPAN_OK")
+			if CombatRuntime.has(&"pure-span"):
+				_check_pure_span(main, level, tower, units, center)
 		print("M4_RANGE_PULSE_OK")
 	var battle = level.combat_context
 	var saved_queue = battle.triggers
@@ -526,28 +600,41 @@ func _check_damage_rules(battle) -> void:
 	condition.bool_value = false
 	assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null, true))
 	condition.bool_value = true
-	if "--cooling-rules" in OS.get_cmdline_user_args():
-		var key: String = battle.rules._entries[lease.id].counter_key
-		rule.cooldown = 1.0
-		battle.rules._cooldowns[key] = 0.25
-		var serial: int = battle._event_serial
-		assert(not battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		assert(battle._event_serial == serial + 1)
-		rule.cooldown_per_target = true
-		assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		rule.cooldown_per_target = false
-		condition.kind = condition.Kind.TARGET_IS_SLOWED
-		assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		condition.kind = condition.Kind.IS_SPELL_CRITICAL
-		var second = battle.rules.register_rule(rule)
-		assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		battle.rules.release(second)
-		assert(not battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		battle.rules._cooldowns.erase(key)
-		assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
-		print("M4_RULE_COOLDOWN_OK")
+	var key: String = battle.rules._entries[lease.id].counter_key
+	rule.cooldown = 1.0
+	battle.rules._cooldowns[key] = 0.25
+	var serial: int = battle._event_serial
+	assert(battle.rules.all_damage_rules_cooling(null, null))
+	assert(battle.prepare_rule_only_event(&"on_damage_dealt", null, null))
+	assert(battle.emit_combat_event(&"on_damage_dealt", CombatEventPayload.create(&"on_damage_dealt")) == 0)
+	assert(battle._event_serial == serial + 1)
+	rule.cooldown_per_target = true
+	assert(not battle.rules.all_damage_rules_cooling(null, null))
+	rule.cooldown_per_target = false
+	condition.kind = condition.Kind.TARGET_IS_SLOWED
+	assert(not battle.rules.all_damage_rules_cooling(null, null))
+	condition.kind = condition.Kind.IS_SPELL_CRITICAL
+	var second = battle.rules.register_rule(rule)
+	assert(not battle.rules.all_damage_rules_cooling(null, null))
+	battle.rules.release(second)
+	assert(battle.rules.all_damage_rules_cooling(null, null))
+	battle.rules._cooldowns.erase(key)
+	assert(not battle.rules.all_damage_rules_cooling(null, null))
+	print("M4_RULE_COOLDOWN_OK")
 	battle.rules.release(lease)
 	assert(not battle.rules.observes_normal_damage(null, null))
+	var defender := RefCounted.new()
+	var other := RefCounted.new()
+	rule.scope = rule.RuleScope.UNIT
+	rule.match_owner_role = 2
+	rule.conditions.clear()
+	var defensive = battle.rules.register_rule(rule, defender)
+	assert(not battle.rules.observes_normal_damage(defender, other))
+	assert(battle.rules.observes_normal_damage(defender, defender))
+	assert(battle.rules.observes_normal_damage(other, defender))
+	rule.match_owner_role = 1
+	assert(battle.rules.observes_normal_damage(defender, other))
+	battle.rules.release(defensive)
 	print("M4_RULE_PREFLIGHT_OK")
 
 
@@ -617,7 +704,7 @@ func _check_scratch(main, level) -> void:
 	assert(is_equal_approx(10000.0 - units[2].health, 2.0 * (10000.0 - units[0].health)))
 	units[0].set_meta(&"magic_immune", true)
 	assert(not hits.hit(units[0]) and hits._commits == 2)
-	if "--combat-batch" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"combat-batch"):
 		var kernel = load("res://System/combat/combat_batch_kernel.gd").new(cast, tower, 10.0, main.buff_system.buff_service)
 		var bus := root.get_node("SignalBus")
 		var batches := []
@@ -660,9 +747,9 @@ func _check_scratch(main, level) -> void:
 		print("M4_RESISTANCE_PARITY_OK")
 		if "--pulse-defense" in OS.get_cmdline_user_args():
 			_check_pulse_defense(level.combat_context, tower, unit)
-		if "--direct-movement-control" in OS.get_cmdline_user_args():
+		if CombatRuntime.has(&"direct-movement-control"):
 			_check_movement_control(tower, units)
-		if "--batch-impacts" in OS.get_cmdline_user_args():
+		if CombatRuntime.has(&"batch-impacts"):
 			_check_impact_batch(tower, units)
 	for unit in units:
 		unit.queue_free()
@@ -783,7 +870,7 @@ func _cast(main, level, batch: bool) -> Dictionary:
 		return damage
 	)
 	var detonation_installed := [false]
-	var check_traits_revision := "--reuse-hit-traits" in OS.get_cmdline_user_args()
+	var check_traits_revision := CombatRuntime.has(&"reuse-hit-traits")
 	if check_traits_revision:
 		var detonation = load("res://System/combat/buff_definition.gd").new()
 		detonation.buff_id = &"lightning_parity_reentrant_detonation"

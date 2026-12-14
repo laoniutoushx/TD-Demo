@@ -70,20 +70,25 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 		var r_sq := _def.search_radius * _def.search_radius
 		var src_group: int = int(source.get(&"player_group")) if source.get(&"player_group") != null else 0
 		var candidates: Array = []
-		for node in SkillSystem.query_enemies_or_all(center, _def.search_radius, true):
-			if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
-				continue
-			if _def.exclude_primary_target and node == primary:
-				continue
-			if not bool(node.call(&"is_alive")):
-				continue
-			if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
-				continue
-			if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
-				continue
-			var pos: Vector3 = WorldPose.position_of(node)
-			if Vector2(pos.x - center.x, pos.z - center.z).length_squared() <= r_sq:
-				candidates.append(node)
+		var index := SkillSystem.mixed_enemy_index(_def.search_radius)
+		if index != null:
+			candidates = index.planar_enemy_members(center, _def.search_radius, src_group, true,
+				primary if _def.exclude_primary_target else null)
+		else:
+			for node in SkillSystem.query_enemies_or_all(center, _def.search_radius, true):
+				if not is_instance_valid(node) or not (node is Node3D) or not node.has_method(&"is_alive"):
+					continue
+				if _def.exclude_primary_target and node == primary:
+					continue
+				if not bool(node.call(&"is_alive")):
+					continue
+				if node.get(&"player_group") != null and int(node.get(&"player_group")) == src_group:
+					continue
+				if node.has_method(&"is_targetable") and not bool(node.call(&"is_targetable")):
+					continue
+				var pos: Vector3 = WorldPose.position_of(node)
+				if Vector2(pos.x - center.x, pos.z - center.z).length_squared() <= r_sq:
+					candidates.append(node)
 		if candidates.is_empty():
 			return
 
@@ -122,15 +127,22 @@ class _CustomFormulaRandomStrikeRuntime extends EffectRuntime:
 			+ src_mhp * _def.source_max_health_ratio \
 			+ pri_dmg * _def.primary_damage_ratio
 
-		var dmg_ctx_cls := load("res://System/damage_system/damage_ctx.gd")
-		var dmg_res_cls := load("res://System/damage_system/damage_resolver.gd")
+		var dmg_ctx_cls := preload("res://System/damage_system/damage_ctx.gd")
+		var dmg_res_cls := preload("res://System/damage_system/damage_resolver.gd")
 		var buff_svc := _get_buff_service(ctx) if _def.on_hit_buff != null else null
 		var count := mini(maxi(1, _def.target_count), candidates.size())
 		var tier := ctx.derived_attack_tier()
 		var damage_ratio := 0.45 + 0.10 * float(tier - 1)
 
+		# Resolve all selected members before the first callback can retire
+		# another winner. The shuffle above still consumes every old roll.
+		if index != null:
+			for i in count:
+				candidates[i] = index.resolve_member(candidates[i], &"custom_formula_random_strike")
 		for idx in count:
 			var victim: Object = candidates[idx]
+			if not is_instance_valid(victim):
+				continue
 			var tgt_hp := float(victim.get(&"health")) if victim.get(&"health") != null else 0.0
 			var tgt_mhp := float(victim.get(&"max_health")) if victim.get(&"max_health") != null else 0.0
 			var tgt_miss := maxf(0.0, tgt_mhp - tgt_hp)

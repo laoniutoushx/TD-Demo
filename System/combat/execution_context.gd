@@ -30,13 +30,13 @@ static func create_for_cast(
 	ctx.cast_id = p_cast_id
 	ctx.target_pos = p_target_pos
 	if is_instance_valid(source):
-		ctx.source_ref = weakref(source)
+		ctx.source_ref = preload("res://System/combat/unit_reference.gd").of(source)
 		if source is Node3D:
 			var src_node := source as Node3D
 			ctx.origin_pos = src_node.global_position if src_node.is_inside_tree() else src_node.position
 		ctx.source_snapshot = _snapshot_source(source)
 	if is_instance_valid(target):
-		ctx.target_ref = weakref(target)
+		ctx.target_ref = preload("res://System/combat/unit_reference.gd").retain(target)
 		if target is Node3D and p_target_pos == Vector3.ZERO:
 			var tgt_node := target as Node3D
 			ctx.target_pos = tgt_node.global_position if tgt_node.is_inside_tree() else tgt_node.position

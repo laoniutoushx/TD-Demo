@@ -10,7 +10,6 @@ class_name VFXInstance extends Node3D
 
 var _elapsed: float = 0.0
 var _is_playing: bool = false
-var _light: OmniLight3D = null
 var _light_tween: Tween
 var _gpu_particles: Array[GPUParticles3D] = []
 var _cpu_particles: Array[CPUParticles3D] = []
@@ -24,13 +23,6 @@ func _ready() -> void:
 		if child is CPUParticles3D:
 			_cpu_particles.append(child as CPUParticles3D)
 	_ap = CommonUtil.get_first_node_by_node_type(self, "AnimationPlayer") as AnimationPlayer
-	if impact_light_energy > 0.0:
-		_light = OmniLight3D.new()
-		_light.light_color = impact_light_color
-		_light.light_energy = impact_light_energy
-		_light.omni_range = 6.0
-		_light.visible = false
-		add_child(_light)
 
 func play(target_pos: Vector3 = Vector3.ZERO) -> void:
 	_play_at(target_pos, null)
@@ -79,13 +71,10 @@ func _play_at(target_pos: Vector3, stream: VFXSystem) -> void:
 			_ap.play("burning")
 
 	# 3. 动态光照脉冲
-	if is_instance_valid(_light) and impact_light_energy > 0.0 and is_instance_valid(SystemUtil.vfx_system):
-		if _light_tween != null and _light_tween.is_valid():
-			_light_tween.kill()
-		if SystemUtil.vfx_system.request_light_slot(_light, impact_light_energy):
-			_light_tween = create_tween()
-			_light_tween.tween_property(_light, "light_energy", 0.0, minf(0.25, duration))
-			_light_tween.tween_callback(_deactivate_light)
+	_deactivate_light()
+	if impact_light_energy > 0.0 and _pulse(impact_light_energy):
+		_light_tween = create_tween()
+		_light_tween.tween_method(_fade_light, impact_light_energy, 0.0, minf(0.25, duration))
 
 	# 4. 投射地面贴花 (如有配置)
 	if ground_decal_scene and get_parent():
@@ -103,15 +92,20 @@ func _process(delta: float) -> void:
 	if auto_recycle and _elapsed >= duration:
 		stop()
 
+func _pulse(energy: float) -> bool:
+	return VFXSystem.effect_light(self, Vector3.ZERO, impact_light_color, 6.0, energy, 2)
+
+
+func _fade_light(energy: float) -> void:
+	if not _pulse(energy):
+		_deactivate_light()
+
+
 func _deactivate_light() -> void:
 	if _light_tween != null and _light_tween.is_valid():
 		_light_tween.kill()
 	_light_tween = null
-	if is_instance_valid(_light):
-		if is_instance_valid(SystemUtil.vfx_system):
-			SystemUtil.vfx_system.release_light_slot(_light)
-		else:
-			_light.visible = false
+	_pulse(0.0)
 
 
 func _exit_tree() -> void:

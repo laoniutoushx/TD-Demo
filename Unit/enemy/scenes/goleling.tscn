@@ -76,7 +76,6 @@ bind/12/pose = Transform3D(0.999548, -0.024494, -0.0171534, -0.0252632, -0.99861
 [sub_resource type="Animation" id="Animation_5urtj"]
 resource_name = "Death"
 length = 0.666667
-loop_mode = 1
 tracks/0/type = "position_3d"
 tracks/0/imported = true
 tracks/0/enabled = true

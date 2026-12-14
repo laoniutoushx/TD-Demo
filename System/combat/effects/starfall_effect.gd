@@ -1,8 +1,10 @@
 class_name StarfallEffect
 extends EffectDefinition
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 const BatchHits = preload("res://System/combat/combat_batch_kernel.gd")
-static var batch_starfall := "--batch-starfall" in OS.get_cmdline_user_args()
+static var batch_starfall := CombatRuntime.has(&"batch-starfall")
 
 const WorldPose = preload("res://System/unit_system/world_pose.gd")
 
@@ -59,7 +61,14 @@ class _StarfallRuntime extends EffectRuntime:
 
 		var enemy_offsets: Array[Vector3] = []
 		var r_sq := _def.radius * _def.radius
-		for node in SkillSystem.query_enemies_or_all(_center, _def.radius, true):
+		var index := SkillSystem.mixed_enemy_index(_def.radius) if _source.player_group == 0 else null
+		for node in SkillSystem.sweep_members(index, _center, _def.radius):
+			if node is int:
+				if index._world.alive(node):
+					var offset: Vector3 = index.handle_position(node) - _center
+					if Vector2(offset.x, offset.z).length_squared() <= r_sq:
+						enemy_offsets.append(offset)
+				continue
 			if is_instance_valid(node) and node is BaseUnit:
 				var e := node as BaseUnit
 				if e.is_alive() and e.player_group != _source.player_group:
@@ -108,28 +117,58 @@ class _StarfallRuntime extends EffectRuntime:
 			_dmg_ctx_cls = load("res://System/damage_system/damage_ctx.gd")
 		var dmg_ctx_cls := _dmg_ctx_cls
 		var r_sq := _def.radius * _def.radius
-		var nearest: BaseUnit = null
+		var index := SkillSystem.mixed_enemy_index(_def.radius) if _source.player_group == 0 else null
+		var nearest: Variant
 		var nearest_d2 := INF
-		var in_zone: Array[BaseUnit] = []
-		for node in SkillSystem.query_enemies_or_all(_center, _def.radius, true):
-			if not is_instance_valid(node) or not (node is BaseUnit):
-				continue
-			var enemy := node as BaseUnit
-			if not enemy.is_alive() or enemy.player_group == _source.player_group:
-				continue
-			var pos: Vector3 = WorldPose.position_of(enemy)
+		var in_zone := []
+		for node in SkillSystem.sweep_members(index, _center, _def.radius):
+			var pos: Vector3
+			if node is int:
+				if not index._world.alive(node):
+					continue
+				pos = index.handle_position(node)
+			else:
+				if not is_instance_valid(node) or not node is BaseUnit or not node.is_alive() or node.player_group == _source.player_group:
+					continue
+				pos = WorldPose.position_of(node)
 			var d2 := Vector2(pos.x - _center.x, pos.z - _center.z).length_squared()
 			if d2 <= r_sq:
-				in_zone.append(enemy)
+				in_zone.append(node)
 				if d2 < nearest_d2:
 					nearest_d2 = d2
-					nearest = enemy
+					nearest = node
+
+		if index != null:
+			var direct: Variant = load("res://System/combat/observed_skill_batch.gd").new()
+			var cursor := 0
+			var primary := in_zone.find(nearest) if include_primary_bonus else -1
+			var prefix := in_zone.slice(0, primary) if primary > 0 else []
+			while cursor < in_zone.size():
+				var member: Variant = in_zone[cursor]
+				var value: float = _def.wave_damage + (_def.primary_bonus_damage if cursor == primary else 0.0)
+				var hit := DamageCtx.new(_source, null, value, DamageCtx.DamageType.NORMAL, DamageCtx.DamageSourceType.SKILL)
+				if _ctx != null:
+					_ctx.apply_lineage_to_damage(hit)
+				if member is int:
+					var consumed: int = direct.effect_hits(hit, prefix if cursor < primary else in_zone, cursor, 0.0, 0.0, cursor == primary)
+					if consumed:
+						cursor += consumed
+						continue
+				cursor += 1
+				var victim: BaseUnit = index.resolve_member(member, &"starfall_hit")
+				if is_instance_valid(victim) and victim.is_alive():
+					hit.target = victim
+					victim.take_skill_damage(hit)
+			RTS_CTRL.add_trauma(0.28 if include_primary_bonus else 0.12, _center)
+			return
 
 		if StarfallEffect.batch_starfall and _ctx != null and not in_zone.is_empty() and is_instance_valid(SystemUtil.buff_system):
 			var batch := BatchHits.new(_ctx, _source, _def.wave_damage, SystemUtil.buff_system.buff_service)
 			var assign_amount := func(enemy: BaseUnit) -> void:
 				batch._damage = _def.wave_damage + (_def.primary_bonus_damage if (include_primary_bonus and enemy == nearest) else 0.0)
-			batch.submit(in_zone, null, assign_amount, func(_unit): pass, true)
+			var actors: Array[BaseUnit] = []
+			actors.assign(in_zone)
+			batch.submit(actors, null, assign_amount, func(_unit): pass, true)
 			RTS_CTRL.add_trauma(0.28 if include_primary_bonus else 0.12, _center)
 			return
 		for enemy in in_zone:

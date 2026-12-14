@@ -1,5 +1,7 @@
 class_name BarrageSystem extends Node3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 
 const MAX_VISIBLE_FLIGHTS := 128
 const BATCHED_MISSILE := "res://VFX/projectiles/missile/vfx_missile_07_running.tscn"
@@ -58,6 +60,15 @@ class Flight extends RefCounted:
 	var generation: int
 	var sequence: int
 	var on_complete: Callable
+	# Attack flights carry their launch snapshot directly. No bound Callable
+	# per missile, and cancellation still drains the completion token.
+	var attack_system: Node
+	var attack: DamageCtx
+	var on_hit: BuffDefinition
+	var mark_ref: WeakRef
+	var session: int
+	var rolled_attack: float
+	var finished: Callable
 
 var _flights: Array[Flight] = []
 var _flight_origins := PackedVector3Array()
@@ -87,14 +98,10 @@ static var _tinted_mat_cache: Dictionary = {} # "rid:rgba32" -> StandardMaterial
 func _ready() -> void:
 	SystemUtil.barrage_system = self
 	var args := OS.get_cmdline_user_args()
-	missile_multimesh_enabled = "--missile-multimesh" in args and DisplayServer.get_name() != "headless"
-	managed_skill_projectiles_enabled = "--managed-skill-projectiles" in args
-	if "--native-flight-step" in args:
-		var descriptor := OS.get_executable_path().get_base_dir().path_join("native-flight/flight_step.gdextension") if not OS.has_feature("editor") else ProjectSettings.globalize_path("res://.godot/native-flight/flight_step.gdextension")
-		if FileAccess.file_exists(descriptor):
-			GDExtensionManager.load_extension(descriptor)
-			if ClassDB.class_exists(&"TDNativeFlightStep"):
-				_native_flight = ClassDB.instantiate(&"TDNativeFlightStep") as RefCounted
+	missile_multimesh_enabled = CombatRuntime.has(&"missile-multimesh") and DisplayServer.get_name() != "headless"
+	managed_skill_projectiles_enabled = CombatRuntime.has(&"managed-skill-projectiles")
+	if CombatRuntime.has(&"native-flight-step") and CombatRuntime.ensure_native() and ClassDB.class_exists(&"TDNativeFlightStep"):
+		_native_flight = ClassDB.instantiate(&"TDNativeFlightStep") as RefCounted
 	_use_packed_flights = _native_flight != null or "--no-packed-flight-step" not in args
 	set_process(missile_multimesh_enabled)
 	child_entered_tree.connect(_on_child_entered)
@@ -486,6 +493,21 @@ func action(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, _attack_
 	return [completion[0], victim.get_instance_id(), victim]
 
 
+func launch_attack(system: Node, source: BaseUnit, target: BaseUnit, fire_pos: Vector3, mark: Marker3D, tint: Color, snapshot: DamageCtx,
+		on_hit: BuffDefinition, session: int, rolled: float, finished: Callable) -> bool:
+	var flight := _launch_flight(source, fire_pos, target, mark, true, tint, Callable())
+	if flight == null:
+		return false
+	flight.attack_system = system
+	flight.attack = snapshot
+	flight.on_hit = on_hit
+	flight.mark_ref = weakref(mark)
+	flight.session = session
+	flight.rolled_attack = rolled
+	flight.finished = finished
+	return true
+
+
 func launch_flight(source: BaseUnit, fire_pos: Vector3, target: BaseUnit, mark: Marker3D, on_complete: Callable, independent := false, tint := Color.WHITE) -> bool:
 	return _launch_flight(source, fire_pos, target, mark, independent, tint, on_complete) != null
 
@@ -497,7 +519,7 @@ func _launch_flight(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, 
 	flight.generation = _generation
 	flight.on_complete = on_complete
 	flight.source = weakref(source)
-	flight.target = weakref(target)
+	flight.target = preload("res://System/combat/unit_reference.gd").retain(target)
 	flight.independent = independent
 	flight.position = fire_pos
 	_next_flight_sequence += 1
@@ -535,12 +557,20 @@ func _launch_flight(source, fire_pos: Vector3, target, fire_pos_mark: Marker3D, 
 
 
 func _complete_flight(flight: Flight, arrived: bool) -> void:
+	var started := Pressure.begin()
 	var victim: BaseUnit = flight.target.get_ref()
 	var hit := arrived and is_inside_tree() and flight.generation == _generation and is_instance_valid(victim) and not victim.is_queued_for_deletion() and victim.is_inside_tree() and victim.is_alive()
-	if flight.on_complete.is_valid():
+	if flight.attack != null:
+		if is_instance_valid(flight.attack_system):
+			flight.attack_system._on_attack_arrived(flight.position, victim if hit else null, flight.attack,
+				flight.on_hit, flight.mark_ref, flight.session, flight.rolled_attack, flight.finished)
+		flight.attack = null
+		flight.finished = Callable()
+	elif flight.on_complete.is_valid():
 		flight.on_complete.call(flight.position, victim if hit else null)
 	else:
 		flight.completed.emit(flight.position, hit)
+	Pressure.end("projectile_resolution", started)
 
 
 func _apply_visual_tint(effect: Node3D, tint: Color) -> void:

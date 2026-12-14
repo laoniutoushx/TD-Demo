@@ -208,6 +208,18 @@ static func get_towers() -> Dictionary:
 	return _towers.duplicate()
 
 
+## Stable registration order keeps the wave and aura prefixes intact.
+## Include inline ability and orb definitions before the first cast.
+static func combat_tower_roots() -> Array:
+	ensure_loaded()
+	var ids := _towers.keys()
+	ids.sort()
+	var roots := []
+	for id in ids:
+		roots.append(_towers[id])
+	return roots
+
+
 static func get_tower(tower_id: StringName) -> TurretResource:
 	ensure_loaded()
 	return _towers.get(tower_id) as TurretResource

@@ -1,11 +1,16 @@
 class_name UnitSystem extends Node3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 
 
 const FactoryMetrics = preload("res://System/combat/combat_pressure_metrics.gd")
+# The public actor is an identity boundary for WeakRef, ObjectID and
+# deferred signals. Rent only the private model from a session-local bank.
+var _unit_banks: Dictionary = {}
 var _sim_order_seq: int = 0
 var _enemy_fields: Array[StringName] = []
-var _cache_layout := "--cache-enemy-layout" in OS.get_cmdline_user_args()
+var _cache_layout := CombatRuntime.has(&"cache-enemy-layout")
 
 
 func _ready() -> void:
@@ -13,8 +18,14 @@ func _ready() -> void:
 
 
 func reset_session() -> void:
+	_unit_banks.clear()
 	_enemy_fields.clear()
 	_sim_order_seq = 0
+
+
+func next_sim_order() -> int:
+	_sim_order_seq += 1
+	return _sim_order_seq
 
 
 # 创建单位
@@ -29,7 +40,13 @@ func create_unit(unit_res: Resource, player_idx: int) -> BaseUnit:
 # 实例化单位（内部）
 func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
 	var started := FactoryMetrics.begin() if FactoryMetrics.profile_scale_work else -1
-	var unit_instance: BaseUnit = unit_resource.model_path.instantiate()
+	var unit_instance: BaseUnit
+	if not _unit_banks.is_empty() and unit_resource.get_script() == EnemyResource and not unit_resource.is_boss and unit_resource.population_weight < 2:
+		var bank: Variant = _unit_banks.get(unit_resource.model_path)
+		if is_instance_valid(bank) and bank.is_inside_tree() and not bank.is_queued_for_deletion():
+			unit_instance = bank.rent_unit()
+	if unit_instance == null:
+		unit_instance = unit_resource.model_path.instantiate()
 	if started >= 0:
 		FactoryMetrics.end("spawn_instantiate", started)
 		started = FactoryMetrics.begin()
@@ -67,8 +84,7 @@ func _unit_create(unit_resource: BaseUnitResource, player_idx) -> BaseUnit:
 	# player
 	unit_instance.player_group = player_idx
 	unit_instance.player_owner_idx = player_idx
-	_sim_order_seq += 1
-	unit_instance.set_meta(&"_sim_order", _sim_order_seq)
+	unit_instance.set_meta(&"_sim_order", next_sim_order())
 	
 	return unit_instance
 

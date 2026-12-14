@@ -4,10 +4,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from m4_trace import WORK, analyze_steps, read_trace, summarize
+from m4_trace import WORK, EXTREME, analyze_steps, read_trace, summarize
 
 
 class FrameTraceTests(unittest.TestCase):
+    def test_extreme_keeps_clock_and_its_own_tail_limits(self):
+        rows = [dict(interval_us=33000, live=1000, steps=2)] * 18200
+        self.assertIn("p95", summarize(rows)["timing_failures"])
+        rows = [dict(row, steps=1 if i % 50 == 0 else 2) for i, row in enumerate(rows)]
+        self.assertFalse(summarize(rows, EXTREME)["timing_failures"])
+        rows[0] = dict(rows[0], interval_us=100001)
+        self.assertIn("max", summarize(rows, EXTREME)["timing_failures"])
+        self.assertIn("clock_drift", summarize(rows[:50] * 10 + [dict(rows[1], steps=1)] * 500, EXTREME)["timing_failures"])
+
     def test_physics_trace_crosses_zero_step_frames(self):
         frame = dict(frame=1, tick=21, steps=0, live=1000, **{f"x{i}": 0 for i in range(8)},
                      damage_us=0, **dict.fromkeys(WORK, 0))

@@ -13,7 +13,12 @@ class_name Turret extends BaseUnit
 const TowerEvolutionServiceScript = preload("res://System/combat/tower_evolution_service.gd")
 
 var enemies: Dictionary = {}
-var current_enemy
+var _aim_ref: WeakRef
+var current_enemy:
+	set(value):
+		current_enemy = value
+		_aim_ref = preload("res://System/combat/unit_reference.gd").retain(value) \
+			if is_instance_valid(value) and value.has_meta(&"_world_proxy") else null
 var fire_poses_map: Dictionary = {}
 var current_fire_pos_key: String = "甲"	# 当前使用的 fire_pos 的 fire_group 键
 
@@ -32,7 +37,7 @@ var _attack_cooldown: float = 0.0
 var _uses_spatial_targets := false
 var _dead_candidate_ids: Array[int] = []
 var _spatial_target_scratch: Array = []
-static var _native_first := "--native-first" in OS.get_cmdline_user_args()
+static var _native_first := CombatRuntime.has(&"native-first")
 var _sim_tick: int = 0
 var _sim_order: int = 0
 
@@ -107,7 +112,7 @@ func _aim_turret_top_toward(target: Node3D, slerp_weight: float, snap: bool) -> 
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
-	if "--indexed-loot" in OS.get_cmdline_user_args():
+	if CombatRuntime.has(&"indexed-loot"):
 		add_to_group(&"drop_blocking_turrets")
 	super._ready()
 	set_process(false)
@@ -368,6 +373,15 @@ func _first_target() -> BaseUnit:
 	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
 	var first := not legacy and resource.targeting_mode == TurretResource.TargetingMode.FIRST
 	var best: BaseUnit
+	var index: SpatialUnitIndex = SystemUtil.skill_system.spatial_index
+	if index.has_handles() and get_script() == Turret:
+		var ranked := index.turret_targets(self, 0 if legacy else int(resource.targeting_mode),
+			resource != null and resource.attack_damage_category == 1, 1, _spatial_target_scratch)
+		pressure.end("tower_targeting", started)
+		if ranked.is_empty():
+			pressure.tower_event(self, "empty_searches")
+			return null
+		return ranked[0]
 	var candidates := _scored_target_candidates(legacy)
 	if pressure.profile_scale_work:
 		pressure.count_work(&"target_candidates_checked", candidates.size())
@@ -418,12 +432,18 @@ func _best_candidate(candidates: Array, first: bool) -> BaseUnit:
 	return best
 
 
-func _ranked_targets() -> Array[BaseUnit]:
+func _ranked_targets(limit := 0) -> Array[BaseUnit]:
 	var pressure := preload("res://System/combat/combat_pressure_metrics.gd")
 	var started: int = pressure.begin()
 	var ranked: Array[BaseUnit] = []
 	var resource := clazz as TurretResource
 	var legacy := resource == null or resource.targeting_mode == TurretResource.TargetingMode.LEGACY
+	var index: SpatialUnitIndex = SystemUtil.skill_system.spatial_index
+	if index.has_handles() and get_script() == Turret:
+		ranked = index.turret_targets(self, 0 if legacy else int(resource.targeting_mode),
+			resource != null and resource.attack_damage_category == 1, limit, _spatial_target_scratch)
+		pressure.end("tower_targeting", started)
+		return ranked
 	for candidate in _scored_target_candidates(legacy):
 		if can_fire_at(candidate):
 			ranked.append(candidate)
@@ -466,7 +486,7 @@ func attack(turret_top) -> void:
 				SystemUtil.damage_system.action(self, target)
 				attack_unit.emit(self, target)
 			return
-		var targets := _ranked_targets()
+		var targets := _ranked_targets(attack_num)
 		if targets.is_empty():
 			return
 		current_enemy = targets[0]
@@ -484,7 +504,7 @@ func attack(turret_top) -> void:
 		attack_unit.emit(self, current_enemy)	# 触发攻击事件
 
 	else:
-		var legacy_targets := _ranked_targets()
+		var legacy_targets := _ranked_targets(attack_num)
 		if not legacy_targets.is_empty():
 			var target := legacy_targets[0]
 			(SystemUtil.damage_system as DamageSystem).action(self, target, legacy_targets.slice(1, mini(attack_num, legacy_targets.size())))

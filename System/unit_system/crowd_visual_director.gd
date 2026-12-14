@@ -1,6 +1,8 @@
 class_name CrowdVisualDirector
 extends Node3D
 
+const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
+
 ## Manages high-density visual budgets with hysteresis:
 ## - Contact blob shadows for regular mobs (> 60 enter, < 50 exit); Bosses, elites, and towers keep real-time shadows.
 ## - Pure-locomotion animation LOD for regular mobs (30 Hz: >60/<50; 20 Hz: >120/<105); actions immediately restore full rate.
@@ -29,9 +31,8 @@ void fragment() {
 """
 
 var _enemies: Array[Enemy] = []
-var _enemy_idx: Dictionary = {} # instance_id -> index in _enemies
-var _is_regular: Dictionary = {} # instance_id -> bool
-var _shadow_radius: Dictionary = {} # instance_id -> float
+var live_count := 0
+var roster_growths := 0
 
 var _contact_shadows_active: bool = false
 var _loco_lod_step: int = 1
@@ -43,16 +44,19 @@ var _deep_walk_lod := false
 var _mm_inst: MultiMeshInstance3D = null
 var _multimesh: MultiMesh = null
 var _shadow_rows: Variant
-var _native_shadows := "--native-shadows" in OS.get_cmdline_user_args()
-var _shadow_slots := {}
+var _native_shadows := CombatRuntime.has(&"native-shadows")
+var _shadow_used := 0
+var _shadow_top := 0
 var _free_shadow_slots: Array[int] = []
 
 
 const CrowdBatch = preload("res://System/unit_system/crowd_vat.gd")
 var _follow_counts := {}
-var _follow_enabled := "--pose-authority" in OS.get_cmdline_user_args()
+var _follow_enabled := CombatRuntime.has(&"pose-authority")
 var _batches := {}
 var _assigned := {}
+var _handle_batches := {}
+var _handle_shadows := {}
 var _near := {}
 var _scores := {}
 var _tier_queue: Array[Enemy] = []
@@ -60,32 +64,43 @@ var _pending_models := {}
 var vat_fallbacks: Array[String] = []
 
 
-func prepare_campaign(waves: Array[WaveResource], controller: Node, capacity: int) -> void:
-	if "--campaign-vat" not in OS.get_cmdline_user_args():
+func prepare_campaign(waves: Array[WaveResource], controller: Node, capacity: int,
+		minions: Array[EnemyResource] = []) -> void:
+	if not CombatRuntime.has(&"campaign-vat"):
 		return
+	var models: Array[EnemyResource] = []
 	for wave in waves:
 		for spawn in wave.enemy_spawner_resource:
 			var definition := spawn.enemy_resource
 			if definition == null or definition.is_boss or definition.population_weight >= 2:
 				continue
-			var scene := definition.model_path
-			if scene == null or _batches.has(scene) or scene.resource_path in vat_fallbacks:
-				continue
-			var batch := CrowdBatch.new()
-			add_child(batch)
-			batch.top_level = true
-			batch.global_transform = Transform3D.IDENTITY
-			batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if batch.prepare_model(definition, controller, capacity):
-				_batches[scene] = batch
-			else:
-				vat_fallbacks.append(scene.resource_path)
-				batch.free()
+			models.append(definition)
+	# A summon may use a boss-only rig. Its parent remains a full actor.
+	models.append_array(minions)
+	for definition in models:
+		var scene := definition.model_path
+		if scene == null or _batches.has(scene) or scene.resource_path in vat_fallbacks:
+			continue
+		var batch := CrowdBatch.new()
+		add_child(batch)
+		batch.top_level = true
+		batch.global_transform = Transform3D.IDENTITY
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if batch.prepare_model(definition, controller, capacity):
+			_batches[scene] = batch
+		else:
+			vat_fallbacks.append(scene.resource_path)
+			batch.free()
 	print("M4_VAT_MODELS ", _batches.size(), " fallback ", vat_fallbacks)
 
 
+func _contains_actor(enemy: Enemy) -> bool:
+	var row := enemy._visual_row
+	return row >= 0 and row < live_count and _enemies[row] == enemy
+
+
 func track_visual(enemy: Enemy, visual: Node) -> void:
-	if not _follow_enabled or not _enemy_idx.has(enemy.get_instance_id()):
+	if not _follow_enabled or not _contains_actor(enemy):
 		return
 	enemy.sync_actor_pose()
 	_follow_counts[enemy] = int(_follow_counts.get(enemy, 0)) + 1
@@ -119,7 +134,7 @@ func _update_campaign_tiers() -> void:
 	_pending_models.clear()
 	# Spread distance sampling over 15 frames and share the near budget across models.
 	var eye := camera.global_position
-	for i in range(_frame_idx % 15, _enemies.size(), 15):
+	for i in range(_frame_idx % 15, live_count, 15):
 		var enemy := _enemies[i]
 		if is_instance_valid(enemy) and _assigned.has(enemy) and enemy.is_alive():
 			_scores[enemy] = eye.distance_squared_to(enemy.get_world_position()) * (0.9 if _near.has(enemy) else 1.0)
@@ -152,6 +167,8 @@ func _update_campaign_tiers() -> void:
 
 
 func _ready() -> void:
+	if CombatRuntime.has(&"unit-pool"):
+		_enemies.resize(2048)
 	add_to_group("crowd_visual_director")
 	_stagger_control_poses = "--stagger-crowd-control-poses" in OS.get_cmdline_user_args()
 	_deep_walk_lod = "--legacy-crowd-walk-lod" not in OS.get_cmdline_user_args()
@@ -182,33 +199,101 @@ func _setup_multimesh() -> void:
 	add_child(_mm_inst)
 
 
-func _register_shadow(enemy: Enemy) -> void:
+func _take_shadow_slot() -> int:
 	if not _native_shadows or not ClassDB.class_exists(&"TDCrowdBuffer"):
-		return
+		return -1
 	if _shadow_rows == null:
 		_shadow_rows = ClassDB.instantiate(&"TDCrowdBuffer")
 		if not _shadow_rows.has_method(&"pack_shadows"):
 			_shadow_rows = null
 			_native_shadows = false
-			return
+			return -1
 		_shadow_rows.allocate(_multimesh.instance_count)
-	if _free_shadow_slots.is_empty() and _shadow_slots.size() == _multimesh.instance_count:
+		_free_shadow_slots.resize(_multimesh.instance_count)
+	if _shadow_top == 0 and _shadow_used == _multimesh.instance_count:
+		if not _shadow_rows.grow(_multimesh.instance_count * 2, 0):
+			return -1
+		roster_growths += 1
 		_multimesh.instance_count *= 2
 		_multimesh.visible_instance_count = 0
-		_shadow_rows.allocate(_multimesh.instance_count)
-		for actor in _shadow_slots:
-			refresh_shadow(actor)
-	_shadow_slots[enemy] = _shadow_slots.size() if _free_shadow_slots.is_empty() else _free_shadow_slots.pop_back()
+		_free_shadow_slots.resize(_multimesh.instance_count)
+	if _shadow_top == 0:
+		_shadow_used += 1
+		return _shadow_used - 1
+	_shadow_top -= 1
+	return _free_shadow_slots[_shadow_top]
+
+
+func _free_shadow_slot(slot: int) -> void:
+	_free_shadow_slots[_shadow_top] = slot
+	_shadow_top += 1
+
+
+func _register_shadow(enemy: Enemy) -> void:
+	enemy._shadow_row = _take_shadow_slot()
+	if enemy._shadow_row < 0:
+		return
 	enemy.visibility_changed.connect(refresh_shadow.bind(enemy))
 	refresh_shadow(enemy)
 
 
+func can_render_handle(definition: EnemyResource) -> bool:
+	if definition == null or not _native_shadows:
+		return false
+	var batch: CrowdBatch = _batches.get(definition.model_path)
+	return batch != null and batch.can_render_handle(definition)
+
+
+func register_handle(world: RefCounted, handle: int, definition: EnemyResource, scale_multiplier := 1.0) -> bool:
+	if _handle_batches.has(handle) or not can_render_handle(definition):
+		return false
+	var batch: CrowdBatch = _batches[definition.model_path]
+	var shadow := _take_shadow_slot()
+	if shadow < 0:
+		return false
+	if not batch.register_handle(world, handle, definition, scale_multiplier):
+		_free_shadow_slot(shadow)
+		return false
+	var bounds := batch.multimesh.mesh.get_aabb().size * batch._root_scale * scale_multiplier
+	var radius := clampf(maxf(absf(bounds.x), absf(bounds.z)) * .72, .55, 2.4)
+	if not _shadow_rows.register_handle(shadow, world, handle, Vector3.ONE, 0.0, radius):
+		batch.retire_handle(handle, false)
+		_free_shadow_slot(shadow)
+		return false
+	_handle_batches[handle] = batch
+	_handle_shadows[handle] = shadow
+	_regular_count += 1
+	_evaluate_hysteresis()
+	if batch.handle_count == 1:
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _contact_shadows_active else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return true
+
+
+# Call after logical death and before the world releases its slot. The
+# death animation keeps a snapshot and never owns a simulation lifetime.
+func retire_handle(handle: int, play_death := true, facade: Enemy = null) -> bool:
+	var batch: CrowdBatch = _handle_batches.get(handle)
+	if batch == null:
+		return false
+	var retired := batch.retire_handle(handle, play_death, facade)
+	var shadow: int = _handle_shadows[handle]
+	if _shadow_rows.retire_handle(shadow, handle):
+		_free_shadow_slot(shadow)
+	_handle_shadows.erase(handle)
+	_handle_batches.erase(handle)
+	_regular_count -= 1
+	if batch.handle_count == 0:
+		batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_evaluate_hysteresis()
+	return retired
+
+
 func refresh_shadow(enemy: Enemy) -> void:
-	if not _shadow_slots.has(enemy):
+	if enemy._shadow_row < 0 or not _contains_actor(enemy):
 		return
-	var slot: int = _shadow_slots[enemy]
+	var slot: int = enemy._shadow_row
 	var id := enemy.get_instance_id()
-	_shadow_rows.update(slot, id if enemy.visible else 0, 0.0, _shadow_radius[id], false)
+	_shadow_rows.update(slot, id if enemy.visible else 0, 0.0, enemy._contact_radius, false)
 	var mover := enemy._mover
 	if mover.pose_authority:
 		var poses := mover.pose_store
@@ -219,17 +304,22 @@ func register_enemy(enemy: Enemy) -> void:
 	if not is_instance_valid(enemy):
 		return
 	var eid := enemy.get_instance_id()
-	if _enemy_idx.has(eid):
+	if _contains_actor(enemy):
 		return
 	var regular := not _is_priority_enemy(enemy)
 	if regular and not _batches.is_empty() and enemy.clazz != null and _batches.has(enemy.clazz.model_path):
 		_pending_models[enemy] = _batches[enemy.clazz.model_path]
-	_enemy_idx[eid] = _enemies.size()
-	_enemies.append(enemy)
-	_is_regular[eid] = regular
+	if live_count == _enemies.size():
+		_enemies.resize(maxi(64, live_count * 2))
+		roster_growths += 1
+	enemy._visual_row = live_count
+	enemy._shadow_row = -1
+	_enemies[live_count] = enemy
+	live_count += 1
+	enemy._regular_visual = regular
 	_regular_count += int(regular)
 	var radius := _compute_shadow_scale(enemy)
-	_shadow_radius[eid] = radius
+	enemy._contact_radius = radius
 	if regular:
 		_register_shadow(enemy)
 
@@ -240,9 +330,10 @@ func register_enemy(enemy: Enemy) -> void:
 			enemy.get_animation_controller().set_locomotion_lod_interval(_loco_lod_step, eid % _loco_lod_step)
 	_evaluate_hysteresis()
 	if regular and _regular_count == LOD2_ENTER_COUNT + 1 and _stagger_control_poses:
-		for member in _enemies:
+		for i in live_count:
+			var member := _enemies[i]
 			if is_instance_valid(member):
-				member.crowd_defers_control_pose = bool(_is_regular.get(member.get_instance_id(), false))
+				member.crowd_defers_control_pose = member._regular_visual
 	else:
 		enemy.crowd_defers_control_pose = regular and defers_control_pose()
 
@@ -250,8 +341,7 @@ func register_enemy(enemy: Enemy) -> void:
 func unregister_enemy(enemy: Enemy) -> void:
 	if enemy == null:
 		return
-	var eid := enemy.get_instance_id()
-	if not _enemy_idx.has(eid):
+	if not _contains_actor(enemy):
 		return
 	_follow_counts.erase(enemy)
 	_pending_models.erase(enemy)
@@ -260,25 +350,25 @@ func unregister_enemy(enemy: Enemy) -> void:
 	if _assigned.has(enemy):
 		_assigned[enemy].release_actor(enemy)
 		_assigned.erase(enemy)
-	var idx: int = int(_enemy_idx[eid])
-	var last_idx := _enemies.size() - 1
+	var idx := enemy._visual_row
+	var last_idx := live_count - 1
 	if idx != last_idx:
 		var swapped := _enemies[last_idx]
 		_enemies[idx] = swapped
 		if is_instance_valid(swapped):
-			_enemy_idx[swapped.get_instance_id()] = idx
-	_enemies.pop_back()
-	_enemy_idx.erase(eid)
-	var regular := bool(_is_regular.get(eid, false))
-	_is_regular.erase(eid)
+			swapped._visual_row = idx
+	_enemies[last_idx] = null
+	live_count = last_idx
+	enemy._visual_row = -1
+	var regular := enemy._regular_visual
+	enemy._regular_visual = false
 	_regular_count -= int(regular)
-	if _shadow_slots.has(enemy):
-		var slot: int = _shadow_slots[enemy]
+	if enemy._shadow_row >= 0:
+		var slot: int = enemy._shadow_row
 		_shadow_rows.update(slot, 0, 0.0, 0.0, false)
-		_free_shadow_slots.append(slot)
-		_shadow_slots.erase(enemy)
+		_free_shadow_slot(slot)
+		enemy._shadow_row = -1
 		enemy.visibility_changed.disconnect(refresh_shadow.bind(enemy))
-	_shadow_radius.erase(eid)
 
 	if is_instance_valid(enemy):
 		enemy.crowd_defers_control_pose = false
@@ -288,8 +378,9 @@ func unregister_enemy(enemy: Enemy) -> void:
 		enemy.set_crowd_control_pose_mode(false)
 		enemy.get_animation_controller().set_locomotion_lod_interval(1, 0)
 	if _stagger_control_poses and regular and _regular_count == LOD2_ENTER_COUNT:
-		for remaining in _enemies:
-			if is_instance_valid(remaining) and bool(_is_regular.get(remaining.get_instance_id(), false)):
+		for i in live_count:
+			var remaining := _enemies[i]
+			if is_instance_valid(remaining) and remaining._regular_visual:
 				remaining.crowd_defers_control_pose = false
 				remaining.set_crowd_control_pose_mode(false)
 	_evaluate_hysteresis()
@@ -311,7 +402,7 @@ func _compute_shadow_scale(enemy: Enemy) -> float:
 
 
 func _evaluate_hysteresis() -> void:
-	var count := _enemies.size()
+	var count := live_count + _handle_batches.size()
 
 	# 1. Contact shadows hysteresis (>60 enter, <50 exit)
 	var next_shadows := _contact_shadows_active
@@ -325,8 +416,12 @@ func _evaluate_hysteresis() -> void:
 		_mm_inst.visible = next_shadows
 		if not next_shadows:
 			_multimesh.visible_instance_count = 0
-		for enemy in _enemies:
-			if is_instance_valid(enemy) and bool(_is_regular.get(enemy.get_instance_id(), false)):
+		for batch: CrowdBatch in _batches.values():
+			if batch.handle_count > 0:
+				batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if next_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for i in live_count:
+			var enemy := _enemies[i]
+			if is_instance_valid(enemy) and enemy._regular_visual:
 				enemy.set_cast_shadows_enabled(not next_shadows)
 
 	# 2. Pure-locomotion animation LOD hysteresis (30Hz: >60/<50, 20Hz: >120/<105)
@@ -352,10 +447,11 @@ func _evaluate_hysteresis() -> void:
 
 	if next_lod != _loco_lod_step:
 		_loco_lod_step = next_lod
-		for enemy in _enemies:
+		for i in live_count:
+			var enemy := _enemies[i]
 			if is_instance_valid(enemy):
 				var eid := enemy.get_instance_id()
-				if bool(_is_regular.get(eid, false)):
+				if enemy._regular_visual:
 					enemy.get_animation_controller().set_locomotion_lod_interval(next_lod, eid % next_lod)
 
 
@@ -375,7 +471,7 @@ func _process_profiled(delta: float) -> void:
 	for enemy: Enemy in _follow_counts:
 		if is_instance_valid(enemy):
 			enemy.sync_actor_pose()
-	if _enemies.is_empty():
+	if live_count == 0 and _handle_batches.is_empty():
 		if _mm_inst.visible:
 			_multimesh.visible_instance_count = 0
 		return
@@ -386,13 +482,13 @@ func _process_profiled(delta: float) -> void:
 	var defer_control_pose := defers_control_pose()
 	var shadow_count := 0
 
-	for i in range(_enemies.size() - 1, -1, -1):
+	for i in range(live_count - 1, -1, -1):
 		var enemy := _enemies[i]
 		if not is_instance_valid(enemy) or not enemy.is_inside_tree() or not enemy.is_alive():
 			unregister_enemy(enemy)
 			continue
 		var eid := enemy.get_instance_id()
-		var regular := bool(_is_regular.get(eid, false))
+		var regular := enemy._regular_visual
 		if not regular:
 			continue
 		if defer_control_pose and (_frame_idx + eid % 3) % 3 == 0:
@@ -402,7 +498,7 @@ func _process_profiled(delta: float) -> void:
 		var enemy_n3d := (enemy as Variant) as Node3D
 		if write_shadows and _shadow_rows == null and enemy_n3d != null and enemy_n3d.visible and shadow_count < MAX_BLOB_SHADOWS:
 			var pos: Vector3 = enemy.get_world_position()
-			var s := float(_shadow_radius.get(eid, 0.85))
+			var s := enemy._contact_radius
 			var xform := Transform3D(Basis.from_scale(Vector3(s, 1.0, s)), Vector3(pos.x, pos.y + 0.04, pos.z))
 			_multimesh.set_instance_transform(shadow_count, xform)
 			shadow_count += 1

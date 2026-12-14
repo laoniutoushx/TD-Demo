@@ -50,7 +50,7 @@ def main():
     for stage in (1, 2):
         samples = []
         errors = []
-        for name, switches in (("reference", []), ("candidate", flags)):
+        for name, switches in (("reference", ["--combat-profile=reference"]), ("candidate", flags)):
             folder = out / f"{stage}-{name}"
             try:
                 sample = run(args.godot, folder, stage, switches, args.seed)

@@ -99,13 +99,6 @@ mesh = SubResource("ArrayMesh_bolt")
 transform = Transform3D(5, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0.14, 0)
 mesh = SubResource("QuadMesh_scorch")
 
-[node name="ImpactLight" type="OmniLight3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, 0)
-light_color = Color(0.55, 0.85, 1, 1)
-light_energy = 15.0
-omni_range = 17.0
-omni_attenuation = 1.25
-
 [node name="ImpactSparks" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
 emitting = false

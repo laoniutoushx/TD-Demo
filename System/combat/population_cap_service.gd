@@ -13,6 +13,20 @@ var _weights: Dictionary = {}  # unit_id -> int
 var _exceeded_emitted: bool = false
 
 
+## Native handles and Node ObjectIDs occupy independent positive namespaces.
+## Reserve negative keys inside population and wave ledgers so even equal
+## numeric IDs cannot overwrite each other's weight during a mixed wave.
+static func handle_key(handle: int) -> int:
+	return -handle
+
+
+func register_handle(handle: int, weight: int) -> bool:
+	if handle <= 0 or _weights.has(handle_key(handle)):
+		return false
+	register_unit(handle_key(handle), weight)
+	return true
+
+
 func configure(p_max_pop: int, p_grace_sec: float) -> void:
 	max_population = maxi(1, p_max_pop)
 	grace_seconds = maxf(0.0, p_grace_sec)
