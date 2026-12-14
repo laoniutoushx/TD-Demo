@@ -87,6 +87,9 @@ func _contracts() -> void:
 	assert(_world.row_state(middle)[10] == 0 and not _world.release_buff(stop2[0]))
 	_world.advance_status(.025)
 	assert(_world.row_state(middle)[7] == 1 and not _world.release_buff(slow[0]))
+	var expired: int = _world.metrics().expirations
+	_world.advance_status(0.1)
+	assert(expired == 3 and _world.metrics().expirations == expired)
 	assert(_world.reconcile_aura(first,3,1.3,-1,1))
 	assert(_world.reconcile_aura(first,3,1.3,-1,1))
 	assert(_world.active_lease_count() == 2 and _world.metrics().zone_stay == 2)
@@ -96,10 +99,20 @@ func _contracts() -> void:
 	var aura: PackedInt64Array = _world.submit_buff_batch(one, first, 3, -1)
 	assert(aura[0] > 0 and _world.row_state(middle)[5] == 15)
 	var hit := PackedFloat64Array([2,100,1,1,0,.15,1,0,1,0,1,0])
+	var invalid := hit.duplicate()
+	invalid[7] = .7
+	invalid[10] = NAN
+	var initial_rng := _rng.state
+	var snapshot = _world.row_state(middle)
+	assert(_world.submit_damage_batch(one, invalid, _rng, _record) == -1)
+	assert(_rng.state == initial_rng and _events.is_empty() and _world.row_state(middle) == snapshot)
 	assert(_world.submit_damage_batch(one, hit,_rng,Callable()) == 1)
 	assert(_world.health(middle) == LIFE - 25 and _world.row_state(middle)[3] == 0)
 	var pure := PackedFloat64Array([3,0,1,1,0,0,1,0,1,.01,1,0])
 	assert(_world.submit_damage_batch(one,pure,_rng,Callable()) == 1 and _world.health(middle) == LIFE - 115)
+	_world.set_view(first, true)
+	_world.bind_observers(first, 8, true, true)
+	assert(_world.observer_mask(first) == 8)
 	_next_target = last
 	assert(_world.submit_damage_batch(handles, _kill, _rng, _record) == 2)
 	assert(_events == [[first,3,true],[last,4,true],[middle,5,true]])
@@ -108,6 +121,8 @@ func _contracts() -> void:
 	assert(_world.retire_batch(handles) == 3 and _world.retire_batch(handles) == 0)
 	var fresh: PackedInt64Array = _world.spawn_batch(ids,1,offsets,offsets)
 	assert(fresh != handles and not _world.valid(first))
+	for h in fresh:
+		assert(_world.observer_mask(h) == -1)
 	var saved := _rng.state
 	hit[7] = 0.5
 	assert(_world.submit_damage_batch(handles,hit,_rng,Callable()) == 0 and _rng.state == saved)
