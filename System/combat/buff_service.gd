@@ -1,5 +1,6 @@
 class_name BuffService
 extends RefCounted
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 const BuffScriptRuntime = preload("res://System/combat/buff_script_runtime.gd")
 const BuffProxyBridge = preload("res://System/combat/buff_proxy_bridge.gd")
 const BuffEventDispatcher = preload("res://System/combat/buff_event_dispatcher.gd")
@@ -1547,7 +1548,7 @@ func advance(delta: float) -> void:
 					due[due_lid] = true
 				due_indexed = true
 			var alias: Dictionary = _leases[lid]
-			if CpuDetail.active: CpuDetail.add_event("expirations", "alias")
+			if CombatCoverage.active: CombatCoverage.add_event("expirations", "alias")
 			var lease_ids: Array = _groups[alias["target_id"]][alias["group_key"]]["lease_ids"]
 			var primary_lid: int = lease_ids[0]
 			var primary_due := due.has(primary_lid)
@@ -1579,23 +1580,23 @@ func advance(delta: float) -> void:
 						hit_traits_revision += resumed
 					if Pressure.enabled:
 						Pressure.count_work(&"buff_expirations", resumed)
-						if CpuDetail.active: CpuDetail.add_event("expirations", "control", resumed)
+						if CombatCoverage.active: CombatCoverage.add_event("expirations", "control", resumed)
 						Pressure.peak("native_stun_prefix", resumed)
 					_timed.resumed_count += resumed
 					offset += resumed
 					continue
 			Pressure.count("buff_expirations")
-			if CpuDetail.active: CpuDetail.add_event("expirations", "control")
+			if CombatCoverage.active: CombatCoverage.add_event("expirations", "control")
 			_remove_control(_timed.by_lease[lid])
 		elif _leases.has(lid):
 			Pressure.count("buff_expirations")
 			var exp_entry: Dictionary = _leases[lid]
-			if CpuDetail.active:
+			if CombatCoverage.active:
 				var group: Dictionary = _groups.get(exp_entry.target_id, {}).get(exp_entry.group_key, {})
 				if group.has("numeric"):
-					CpuDetail.pending_numeric[lid] = true
+					CombatCoverage.pending_numeric[lid] = true
 				else:
-					CpuDetail.add_event("expirations", "script" if exp_entry.target_id < 0 else "actor")
+					CombatCoverage.add_event("expirations", "script" if exp_entry.target_id < 0 else "actor")
 			var exp_def: BuffDefinition = exp_entry.get("definition") as BuffDefinition
 			if exp_def != null and not bool(exp_entry.get("is_alias", false)) and not exp_def.on_expire_effects.is_empty():
 				var exp_id: int = exp_entry.target_id
@@ -1606,7 +1607,7 @@ func advance(delta: float) -> void:
 						# Death may already have retired this entire generation.
 						if is_same(_leases.get(lid), exp_entry):
 							_remove_lease_entry(lid, true, false, true)
-						if CpuDetail.active: CpuDetail.finish_numeric(lid)
+						if CombatCoverage.active: CombatCoverage.finish_numeric(lid)
 						offset += 1
 						continue
 					_aura_pool.borrow(-exp_id, &"expiry_fallback")
@@ -1617,7 +1618,7 @@ func advance(delta: float) -> void:
 					Pressure.expiry_end(&"on_expire_effects", effect_started)
 			if _leases.has(lid):
 				_remove_lease_entry(lid, true, false, true)
-			if CpuDetail.active: CpuDetail.finish_numeric(lid)
+			if CombatCoverage.active: CombatCoverage.finish_numeric(lid)
 		offset += 1
 	if CombatRuntime.cpu_closure:
 		if CpuDetail.active: Pressure.count_work(&"buff_due_rows", expired_lids.size())

@@ -6,6 +6,7 @@ const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 ## Use the campaign draft driver. Only this session owns the wave copies.
 const Metrics = preload("res://System/combat/combat_pressure_metrics.gd")
 const Trace = preload("res://tests/m4_frame_trace.gd")
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 const WorldSnapshot = preload("res://tests/m4_world_snapshot.gd")
 const SEED := 20260401
 const REGULAR := ["zhu_xian_crossbow", "zhen_yue_cannon", "jiu_xiao_thunder",
@@ -330,6 +331,7 @@ func _physics_process(delta: float) -> void:
 			_level.combat_context.rules.rule_triggered.connect(proof.rule)
 			_main.item_system.loot_recorded.connect(proof.loot)
 		_world_start = WorldSnapshot.capture(_level, true)
+		CombatCoverage.begin()
 		_initial_live = wm.live_enemies.size()
 		_start_usec = Time.get_ticks_usec()
 		_start_kills = _level.combat_context.total_kills
@@ -439,7 +441,7 @@ func _finish(reason: String) -> void:
 			types[code] = int(types.get(code, 0)) + 1
 			activity.append({"tower": code, "actions": Metrics.tower_activity.get(unit.get_instance_id(), {})})
 	var report := {"scenario": _scenario, "roster": types, "tower_activity": activity,
-		"world_start": _world_start, "world": WorldSnapshot.capture(_level), "initial_live": _initial_live,
+		"world_start": _world_start, "combat_coverage": CombatCoverage.finish(), "world": WorldSnapshot.capture(_level), "initial_live": _initial_live,
 		"refill_limit": _refill_limit, "tower_types": types.size(), "selection_updates": _selection_updates,
 		"display": DisplayServer.get_name().to_lower(), "vsync": DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED,
 		"reason": reason, "target": _target, "reinforcements": _reinforcements, "ticks": _sampled, "warmup": _warmup,

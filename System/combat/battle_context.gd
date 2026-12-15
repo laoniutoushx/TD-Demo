@@ -1,4 +1,5 @@
 extends RefCounted
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 
 const CpuDetail = preload("res://System/combat/cpu_detail.gd")
 
@@ -710,11 +711,11 @@ func _record_handle_event(name: StringName, payload: CombatEventPayload, handle:
 func record_kill(payload: CombatEventPayload, handle := 0) -> void:
 	if not accepting_events or (is_instance_valid(payload.target) and payload.target.has_meta(&"resource_enemy")):
 		return
-	if CpuDetail.active:
-		var kind := "native" if handle else CpuDetail.identity(payload.target)
+	if CombatCoverage.active:
+		var kind := "native" if handle else CombatCoverage.identity(payload.target)
 		if not handle and payload.damage_result != null and "coverage_kind" in payload.damage_result:
 			kind = payload.damage_result.coverage_kind
-		CpuDetail.add_event("kills", kind)
+		CombatCoverage.add_event("kills", kind)
 	if handle:
 		_record_handle_event(&"on_unit_killed", payload, handle)
 	else:

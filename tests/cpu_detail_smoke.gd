@@ -15,19 +15,21 @@ func _nested(depth: int) -> void:
 func _initialize() -> void:
 	assert(not Detail.active)
 	_nested(2)
+	Detail.CombatCoverage.begin()
 	Detail.reset()
-	Detail.pending_numeric[42] = true
-	Detail.finish_numeric(42, "numeric")
-	Detail.finish_numeric(42)
-	Detail.pending_numeric[43] = true
-	Detail.finish_numeric(43)
-	assert(Detail.coverage.expirations == {"numeric": 1, "retired_during_expiry": 1})
+	Detail.CombatCoverage.pending_numeric[42] = true
+	Detail.CombatCoverage.finish_numeric(42, "numeric")
+	Detail.CombatCoverage.finish_numeric(42)
+	Detail.CombatCoverage.pending_numeric[43] = true
+	Detail.CombatCoverage.finish_numeric(43)
+	assert(Detail.CombatCoverage.coverage.expirations.numeric == 1 and Detail.CombatCoverage.coverage.expirations.retired_during_expiry == 1)
 	_nested(2)
 	_nested(0)
 	var data := Detail.finish()
 	assert(data.errors == 0 and data.rows.size() == 3 and data.rows[0].calls == 2)
 	assert(data.rows[0].us == data.rows[0].self_us + data.rows[1].us)
 	assert(data.rows[1].us == data.rows[1].self_us + data.rows[2].us)
+	Detail.CombatCoverage.begin()
 	Detail.reset()
 	Detail.push("unclosed")
 	assert(Detail.finish().errors == 1)

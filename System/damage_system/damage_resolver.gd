@@ -1,4 +1,5 @@
 extends RefCounted
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 
 const CpuDetail = preload("res://System/combat/cpu_detail.gd")
 
@@ -607,9 +608,9 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 		hit_traits: int, hit_traits_revision: int, world_resolved := false) -> DamageResult:
 	var pulse_time := Time.get_ticks_usec() if Pressure.profile_pulse else -1
 	result.health_damage = minf(remaining, maxf(target.health, 0.0))
-	if CpuDetail.active and result.health_damage + result.shell_damage + result.shield_damage + result.mana_shield_damage > 0.0:
-		result.coverage_kind = "native" if world_resolved else CpuDetail.identity(target)
-		CpuDetail.add_event("hits", result.coverage_kind)
+	if CombatCoverage.active and result.health_damage + result.shell_damage + result.shield_damage + result.mana_shield_damage > 0.0:
+		result.coverage_kind = "native" if world_resolved else CombatCoverage.identity(target)
+		CombatCoverage.add_event("hits", result.coverage_kind)
 	if not world_resolved and target.runtime.vitals_borrowed and (result.health_damage > 0 or result.shell_damage > 0
 			or result.shield_damage > 0 or result.mana_shield_damage > 0):
 		# The script resolver already owns this hit. Mark its serial without

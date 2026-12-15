@@ -4,6 +4,7 @@ const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 
 ## Shipped campaign. No test wave edits, resource grants or damage overrides.
 const Trace = preload("res://tests/m4_frame_trace.gd")
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 const WorldSnapshot = preload("res://tests/m4_world_snapshot.gd")
 const SEED := 42
 const OPENING := ["zhen_yue_cannon", "jiu_xiao_thunder", "ba_gua_aura", "zhu_xian_crossbow",
@@ -26,6 +27,7 @@ var _next_diagnostic := 0.0
 
 
 func launch(main: Node, stage: int) -> void:
+	CombatCoverage.begin(true)
 	_stage = stage
 	_main = main
 	for arg in OS.get_cmdline_user_args():
@@ -161,7 +163,7 @@ func _process(_delta: float) -> void:
 	var won: bool = outcome.get("is_win", false)
 	var code := OK if _trace_path.is_empty() else _trace.save(_trace_path)
 	print("M4_STORY ", JSON.stringify({"stage": _stage, "waves": _wave_ids, "seed": SEED,
-		"world": WorldSnapshot.capture(_level),
+		"combat_coverage": CombatCoverage.finish(), "world": WorldSnapshot.capture(_level),
 		"battle_kills": _level.combat_context.total_kills,
 		"won": outcome.get("is_win", false), "built": _built, "trace_error": code,
 		"score": outcome.get("score"), "kills": outcome.get("defeated"), "seconds": _elapsed,

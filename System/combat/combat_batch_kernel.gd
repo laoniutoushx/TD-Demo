@@ -1,5 +1,6 @@
 class_name CombatBatchKernel
 extends "res://System/combat/prepared_skill_hits.gd"
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 
 const ScreenHealthBars = preload("res://Components/health_bar/screen_health_bars.gd")
 var _units: Array[BaseUnit] = []
@@ -292,7 +293,7 @@ func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinitio
 		var index: int = store.by_lease[_buffs._next_lease_id - n + i]
 		store.cohort_actors[index] = enemy
 		store.cohort_crowds[index] = crowd
-		if Pressure.CpuDetail.active: Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(enemy))
+		if CombatCoverage.active: CombatCoverage.add_event("hits", CombatCoverage.identity(enemy))
 		_units.append(enemy)
 	page.targets = cues.targets
 	page.ground = cues.ground
@@ -626,7 +627,7 @@ func _commit_quiet_strike(target: BaseUnit) -> bool:
 	_cohort_battle._event_serial += 1
 	_commits += 1
 	_strike_hits += 1
-	if Pressure.CpuDetail.active: Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(enemy))
+	if CombatCoverage.active: CombatCoverage.add_event("hits", CombatCoverage.identity(enemy))
 	Pressure.count("damaging_hits")
 	return true
 

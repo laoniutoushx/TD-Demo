@@ -129,9 +129,36 @@ def world_coverage(report, story=False):
                         expirations=report.get("workload", {}).get("buff_expirations"))
         if delta.get("spawned", 0) < report.get("reinforcements", 0):
             errors.append("World missed reinforcements")
+    ledger = report.get("combat_coverage")
+    schema = {"kills": {"native", "elite", "boss"}}
+    if not story:
+        schema.update(hits={"native", "elite", "boss", "proxy"},
+                      expirations={"numeric", "actor", "alias", "control", "script",
+                                   "retired_during_expiry", "retained_slot"})
+    evidence["raw_gap"] = {k: v - delta[k] for k, v in expected.items()
+                           if type(v) is int and k in delta}
+    if (not isinstance(ledger, dict) or set(ledger) != {"version", "pending", "parts"}
+            or type(ledger["version"]) is not int or ledger["version"] != 1
+            or type(ledger["pending"]) is not int or ledger["pending"] != 0
+            or not isinstance(ledger["parts"], dict) or ledger["parts"].keys() != schema.keys()):
+        errors.append("missing or invalid combat coverage ledger")
+        return evidence
+    evidence["ledger_version"] = ledger["version"]
     for key, total in expected.items():
-        if key in delta and delta[key] != total:
-            errors.append(f"World {key} differs from battle totals")
+        parts = ledger["parts"][key]
+        if (not isinstance(parts, dict) or parts.keys() != schema[key]
+                or any(type(n) is not int or n < 0 for n in parts.values())
+                or type(total) is not int or total < 0):
+            errors.append(f"invalid {key} classification")
+            continue
+        residual = total - sum(parts.values())
+        evidence["unexplained_" + key] = residual
+        if residual:
+            errors.append(f"unexplained {key}")
+        if parts["numeric" if key == "expirations" else "native"] != delta.get(key):
+            errors.append(f"World {key} differs from native ledger")
+        if key == "hits" and parts["proxy"] != delta["script_hits"]:
+            errors.append("proxy hit ledger mismatch")
     return evidence
 
 
@@ -371,6 +398,7 @@ def main():
                 failures.append("diagnostic state capture enabled during soak")
         if args.parity_reference:
             failures.extend(parity_failures(report, trace, args.scenario, profile))
+            failures.extend(coverage["failures"])
         elif args.story:
             failures.extend(evaluate_story(report, trace, args.story, release))
             if profile != "diagnostic":

@@ -1,4 +1,5 @@
 extends RefCounted
+const CombatCoverage = preload("res://System/combat/combat_coverage.gd")
 
 
 static func _ensure_target_hooks(service: BuffService, target: Object, target_id: int) -> void:
@@ -248,9 +249,9 @@ static func _remove_lease_entry(service: BuffService, lid: int, notify_update :=
 				service._schedule_periodic(next_lid, next_entry, service._combat_time + next_def.period)
 
 		var target: Object = service._get_target(target_id)
-		if expired and BuffService.CpuDetail.active and group.has("numeric"):
+		if expired and CombatCoverage.active and group.has("numeric"):
 			var releasing: bool = lease_ids.is_empty() or (group.has("slows") and group.slows.has(lid))
-			BuffService.CpuDetail.finish_numeric(lid, "numeric" if releasing else "retained_slot")
+			CombatCoverage.finish_numeric(lid, "numeric" if releasing else "retained_slot")
 		if group.has("slows"):
 			service._release_ordered(target_id, group_key, group, expired, lid)
 		if lease_ids.is_empty():

@@ -280,6 +280,17 @@ class CampaignGate(unittest.TestCase):
         report = dict(self.report, world_start=before, world=after, native_classes=["TDCombatWorld"],
                       initial_live=1000, live=1000, runtime=dict(profile="default", abi=WORLD_ABI, native_failure=""))
         flags = ["--", "--m4-tick-trace"]
+        self.assertTrue(world_coverage(report)["failures"])
+        parts = dict(hits=dict(native=7000, elite=0, boss=0, proxy=0),
+                     kills=dict(native=500, elite=0, boss=0),
+                     expirations=dict(numeric=1300, actor=0, alias=0, control=0,
+                                      script=0, retired_during_expiry=0, retained_slot=0))
+        report["combat_coverage"] = dict(version=1, pending=0, parts=parts)
+        for hits in (dict(parts["hits"], ordinary_actor=0), dict(parts["hits"], elite=-1),
+                     dict(parts["hits"], elite=True), dict(parts["hits"], native=6999, elite=1),
+                     dict(parts["hits"], boss=1), dict(native=7000)):
+            broken = dict(report, combat_coverage=dict(report["combat_coverage"], parts=dict(parts, hits=hits)))
+            self.assertTrue(world_coverage(broken)["failures"])
         self.assertFalse(native_failures(report, flags))
         coverage = world_coverage(report)
         self.assertEqual(coverage["delta"]["hits"], 7000)
@@ -300,7 +311,8 @@ class CampaignGate(unittest.TestCase):
         self.assertEqual(coverage["fallback_counts"], {"actor_hooks": 8, "special_tick": 2})
         self.assertEqual(coverage["native_hit_fraction"], 1.0)
         self.assertEqual(coverage["handle_admission_fraction"], 0.98)
-        story = dict(world=dict(after, script_hits=0), battle_kills=900)
+        story = dict(world=dict(after, script_hits=0), battle_kills=901,
+                     combat_coverage=dict(version=1, pending=0, parts=dict(kills=dict(native=900, elite=0, boss=1))))
         self.assertFalse(world_coverage(story, story=True)["failures"])
         self.assertTrue(native_failures(dict(report, runtime=dict(report["runtime"], abi=WORLD_ABI - 1)), flags))
         self.assertTrue(native_failures(report, ["--combat-profile=candidate"]))
