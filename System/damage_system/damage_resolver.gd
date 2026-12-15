@@ -112,10 +112,15 @@ static func try_magic_pulse(ctx: DamageCtx, result: DamageResult, source: BaseUn
 		var elite_bonus := 1.0 + maxf(0.0, source.boss_dmg) if elite else 1.0
 		var curse_factor := 1.0 + curse_bonus if curse_bonus > 0.0 and buffs.count_distinct_curse_groups(target) >= 2 else 1.0
 		ctx.damage_dealt_mult = source.damage_dealt_mult
+		var roll := {}
 		var value: float = target._magic_store.spell(target._magic_handle, ctx.damage, ctx.damage_dealt_mult,
 			factor, elite_bonus, curse_factor, source.magic_pen, source.spell_crit_chance if ctx.can_spell_crit else 0.0,
 			source.spell_crit_multiplier, target.crit_chance_resist, target.crit_damage_reduction,
-			CombatRng.current, ctx, DamageCtx.DamageType.SPELL_CRITICAL)
+			CombatRng.current, roll)
+		if roll.has("critical_damage"):
+			ctx.damage_type = DamageCtx.DamageType.SPELL_CRITICAL
+			ctx.is_spell_crit = true
+			ctx.damage = roll.critical_damage
 		if value >= 0.0:
 			result.target_alive = true
 			result.critical = ctx.is_spell_crit

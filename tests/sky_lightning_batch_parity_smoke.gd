@@ -222,9 +222,8 @@ func _check_magic_columns(unit) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 91721
 		var context = load("res://System/damage_system/damage_ctx.gd")
-		var test_ctx = context.new(null, unit, 20.0)
 		var initial := rng.state
-		assert(store.spell(old, 20.0, 1.5, 0.9, 1.25, 1.0, 0.3, 1.0, 2.4, 0.15, 0.2, rng, test_ctx, 6) < 0.0)
+		assert(store.spell(old, 20.0, 1.5, 0.9, 1.25, 1.0, 0.3, 1.0, 2.4, 0.15, 0.2, rng, {}) < 0.0)
 		assert(rng.state == initial)
 		assert(store.set_magic(fresh, 1.2, 0.55, 50.0))
 		for chance in [0.0, 0.1, 0.7, 1.5]:
@@ -234,9 +233,10 @@ func _check_magic_columns(unit) -> void:
 				var crit: bool = chance > 0.15 and rng.randf() < chance - 0.15
 				var expected := rng.state
 				rng.state = initial
-				var actual: float = store.spell(fresh, 20.0, 1.5, 0.9, 1.25, 1.0, 0.3, chance, 2.4, 0.15, 0.2, rng, ctx, 6)
+				var roll := {}
+				var actual: float = store.spell(fresh, 20.0, 1.5, 0.9, 1.25, 1.0, 0.3, chance, 2.4, 0.15, 0.2, rng, roll)
 				var raw := 20.0 * (1.0 + 1.4 * 0.8 if crit else 1.0)
-				assert(rng.state == expected and ctx.damage == raw and ctx.is_spell_crit == crit)
+				assert(rng.state == expected and roll.get("critical_damage", ctx.damage) == raw and roll.has("critical_damage") == crit)
 				assert(actual == minf(50.0, resolver.magic_after_resistance(raw * 1.5 * 1.2 * 0.9 * 1.25, 0.55, 0.3)))
 		print("M4_NATIVE_SPELL_OK")
 	assert(store.retire(fresh))

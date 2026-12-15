@@ -13,3 +13,9 @@
 - 首次对所有代理中断批处理导致极限技能耗时升至 20.85 ms/步。改用实时容器核验后，.godot/r31-pairs/comparison.json 记录三轮 AB、BA、AB 交错结果。常规中位数 6.243 → 6.189，极限技能 13.971 → 14.472 ms/步。
 - tests/compare_combat_releases.py 核对构建清单、实际 ABI、固定选牌、种子、命中、击杀与到期数。历史包会触发当前 M4 工具的 ABI 提示。性能对照不构成生产认证，帧耗时与 World 覆盖仍未过关。
 - 收紧缺失绑定拒绝并复用减速观察检查后，最终包 .godot/r31-check-pack 单轮复核为常规 6.204、极限技能 14.079 ms/步，见 .godot/r31-finalperf-{regular,extreme}。
+
+## R3.2 法术与移动
+
+脚本捕获无观察者的法术前缀，原生端按单位 ID 与句柄核验行归属，返回伤害、暴击值和首次受伤索引。脚本再按顺序发布 HUD 与恢复通知。路径采样绑定时传入高度策略，移动提交只接收可恢复行和返回的脏标记。加载器检查 commit_motion 参数数以拒绝早期开发包。
+
+.godot/r32-a 下 21 项契约通过，两套 600 步对账与 R3.1 一致。.godot/r32-perf-{regular,extreme} 的 Windows Release 为常规 6.223、极限技能 14.136 ms/步。

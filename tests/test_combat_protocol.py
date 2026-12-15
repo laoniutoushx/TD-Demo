@@ -40,11 +40,8 @@ class CombatProtocol(unittest.TestCase):
             "buff_timeline.hpp": 1,
             "cohort_insert.hpp": 37,
             "cohort_resume.hpp": 43,
-            "combat_step.hpp": 4,
-            "combat_vitals_core.hpp": 3,
-            "flight_step.cpp": 6,
+            "flight_step.cpp": 5,
             "hud_geometry.hpp": 11,
-            "spell_prefix.hpp": 19,
             "strike_span.hpp": 70,
         }
         reflection = re.compile(r"->\s*(?:get|set|call|callv|callp|get_indexed|set_indexed)\s*\(")

@@ -25,7 +25,7 @@ template<class Adapter> void bind_vitals() {
 	ClassDB::bind_method(D_METHOD("set_magic", "handle", "taken", "resist", "cap"), &Adapter::set_magic);
 	ClassDB::bind_method(D_METHOD("magic", "handle", "base", "element", "bonus", "curse", "pen"), &Adapter::magic);
 	ClassDB::bind_method(D_METHOD("spell", "handle", "damage", "outgoing", "element", "bonus", "curse",
-			"pen", "crit_chance", "crit_multiplier", "crit_resist", "crit_reduction", "rng", "context", "critical_type"),
+			"pen", "crit_chance", "crit_multiplier", "crit_resist", "crit_reduction", "rng", "result"),
 			&Adapter::spell);
 	ClassDB::bind_method(D_METHOD("spell_counts"), &Adapter::spell_counts);
 	ClassDB::bind_method(D_METHOD("spell_stop_reason"), &Adapter::spell_stop_reason);
@@ -35,7 +35,7 @@ template<class Adapter> void bind_vitals() {
 
 class TDCombatVitals : public RefCounted {
 	GDCLASS(TDCombatVitals, RefCounted)
-	CombatVitals vitals{this};
+	CombatVitals vitals;
 protected:
 	static void _bind_methods() { bind_vitals<TDCombatVitals>(); }
 public:
@@ -66,7 +66,7 @@ public:
 	double magic(int64_t handle, double base, double element, double bonus, double curse, double pen) const { return vitals.magic(handle, base, element, bonus, curse, pen); }
 	double spell(int64_t handle, double damage, double outgoing, double element, double bonus, double curse,
 			double pen, double crit_chance, double crit_multiplier, double crit_resist, double crit_reduction,
-			const Ref<RandomNumberGenerator> &rng, Object *context, int critical_type) const { return vitals.spell(handle, damage, outgoing, element, bonus, curse, pen, crit_chance, crit_multiplier, crit_resist, crit_reduction, rng, context, critical_type); }
+			const Ref<RandomNumberGenerator> &rng, Dictionary result) const { return vitals.spell(handle, damage, outgoing, element, bonus, curse, pen, crit_chance, crit_multiplier, crit_resist, crit_reduction, rng, result); }
 	int spell_stop_reason() const { return vitals.spell_stop_reason(); }
 	Vector2i spell_counts() const { return vitals.spell_counts(); }
 	PackedFloat64Array spell_prefix(const Array &targets, int start, const Dictionary &config,

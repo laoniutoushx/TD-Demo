@@ -849,7 +849,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("advance","delta"), &TDCorridor::advance);
 		ClassDB::bind_method(D_METHOD("commit_after_effects", "row"), &TDCorridor::commit_after_effects);
 		ClassDB::bind_method(D_METHOD("commit_range","last","first"), &TDCorridor::commit_range);
-		ClassDB::bind_method(D_METHOD("bind_motion","row","store","slot","scale","params","front","sink","scene"), &TDCorridor::bind_motion, DEFVAL(Variant()), DEFVAL(Variant()));
+		ClassDB::bind_method(D_METHOD("bind_motion","row","store","slot","scale","params","front","sink","scene","use_vector_height"), &TDCorridor::bind_motion, DEFVAL(Variant()), DEFVAL(Variant()), DEFVAL(false));
 		ClassDB::bind_method(D_METHOD("event_reason","row"), &TDCorridor::event_reason);
 		ClassDB::bind_method(D_METHOD("advance_sparse","delta"), &TDCorridor::advance_sparse);
 		ClassDB::bind_method(D_METHOD("commit_quiet","row","revision"), &TDCorridor::commit_quiet);
@@ -910,7 +910,7 @@ public:
 		if (i<0 || i>=count) return;
 		distance.set(i,d); speed.set(i,s); lane.set(i,x); look.set(i,a);
 	}
-	int64_t bind_motion(int i, Ref<TDEnemyPoses> store, int slot, Vector3 scale, PackedFloat64Array args, bool front, Object *sink, Node3D *scene) {
+	int64_t bind_motion(int i, Ref<TDEnemyPoses> store, int slot, Vector3 scale, PackedFloat64Array args, bool front, Object *sink, Node3D *scene, bool use_vector_height) {
 		if (i < 0 || i >= count || store.is_null() || store->revision(slot) < 0 || (args.size() != 6 && args.size() != 10)) return -1;
 		if (motion.empty()) motion.resize(count);
 		auto &m = motion[i];
@@ -926,7 +926,7 @@ public:
 		m.desired = speed[i];
 		m.mover_id = sink ? sink->get_instance_id() : 0;
 		m.scene_id = scene ? scene->get_instance_id() : 0;
-		m.scene_vector_height = scene && int(scene->get(actor_flags)) == 0;
+		m.scene_vector_height = scene && use_vector_height;
 		m.yaw = args[4];
 		m.smooth = args[5];
 		m.front = front;
@@ -1013,7 +1013,7 @@ public:
 	}
 	// Commit only the contiguous suffix before the next gameplay boundary.
 	// Each slot can be invalidated synchronously by a previous callback.
-	const StringName locomotion_signal{"locomotion_updated"}, actor_flags{"_enemy_flags"};
+	const StringName locomotion_signal{"locomotion_updated"};
 	int commit_range(int last, int first) {
 		return commit_rows(last, first, [](int, td::Handle, bool pending) { return !pending; });
 	}

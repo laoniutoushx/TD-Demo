@@ -19,8 +19,6 @@ namespace godot {
 // One store per simulation. Handles are meaningful only with their owning store.
 // No scene references survive a call. A recycled row always gets a new generation.
 struct CombatVitals {
-	Object *identity;
-	explicit CombatVitals(Object *owner) : identity(owner) {}
 	td::CombatTable table;
 	std::vector<double> &hp = table.hp;
 	std::vector<double> &taken = table.stat[td::TAKEN];
@@ -37,14 +35,12 @@ struct CombatVitals {
 	std::vector<uint8_t> configured;
 	int spell_stop = 0;
 	Vector2i span_counts;
-	std::vector<int> wounded;
 
 public:
 	void reserve_rows(int64_t count) {
 		if (count <= 0 || count > 1000000) return;
 		table.reserve(count); cap.reserve(count);
 		configured.reserve(count); recovery.reserve(count); owners.reserve(count);
-		wounded.reserve(count);
 	}
 	int64_t capacity_growths() const { return table.units.growths + owners.capacity_growths(); }
 	int64_t attach(double initial) {
@@ -197,17 +193,15 @@ public:
 	// death, shell break or dispatch and must retain its post-roll fields.
 	double spell(int64_t handle, double damage, double outgoing, double element, double bonus, double curse,
 			double pen, double crit_chance, double crit_multiplier, double crit_resist, double crit_reduction,
-			const Ref<RandomNumberGenerator> &rng, Object *context, int critical_type) const {
-		if (!valid(handle) || configured[uint32_t(handle)] != 1 || !context) return -1.0;
+			const Ref<RandomNumberGenerator> &rng, Dictionary result) const {
+		if (!valid(handle) || configured[uint32_t(handle)] != 1 || result.is_read_only()) return -1.0;
+		result.erase("critical_damage");
 		const double chance = crit_chance - std::clamp(crit_resist, 0.0, 0.75);
 		if (chance > 0.0) {
 			if (rng.is_null()) return -1.0;
 			if (rng->randf() < chance) {
 				damage *= 1.0 + std::max(0.0, crit_multiplier - 1.0) * (1.0 - std::clamp(crit_reduction, 0.0, 0.75));
-				const StringName type("damage_type"), critical("is_spell_crit"), value("damage");
-				context->set(type, critical_type);
-				context->set(critical, true);
-				context->set(value, damage);
+				result["critical_damage"] = damage;
 			}
 		}
 		return magic(handle, std::max(damage, 0.0) * std::max(outgoing, 0.0), element, bonus, curse, pen);

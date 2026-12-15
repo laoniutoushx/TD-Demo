@@ -17,7 +17,7 @@
 namespace godot {
 class TDCombatWorld : public RefCounted {
 	GDCLASS(TDCombatWorld, RefCounted)
-	CombatVitals vitals{this};
+	CombatVitals vitals;
 	td::CombatTable &table = vitals.table;
 	td::CombatGrid grid;
 	td::CombatTargets targets;
@@ -89,7 +89,7 @@ public:
 	double magic(int64_t handle, double base, double element, double bonus, double curse, double pen) const { return vitals.magic(handle, base, element, bonus, curse, pen); }
 	double spell(int64_t handle, double damage, double outgoing, double element, double bonus, double curse,
 			double pen, double crit_chance, double crit_multiplier, double crit_resist, double crit_reduction,
-			const Ref<RandomNumberGenerator> &rng, Object *context, int critical_type) const { return vitals.spell(handle, damage, outgoing, element, bonus, curse, pen, crit_chance, crit_multiplier, crit_resist, crit_reduction, rng, context, critical_type); }
+			const Ref<RandomNumberGenerator> &rng, Dictionary result) const { return vitals.spell(handle, damage, outgoing, element, bonus, curse, pen, crit_chance, crit_multiplier, crit_resist, crit_reduction, rng, result); }
 	int spell_stop_reason() const { return vitals.spell_stop_reason(); }
 	Vector2i spell_counts() const { return vitals.spell_counts(); }
 	PackedFloat64Array spell_prefix(const Array &targets, int start, const Dictionary &config,
@@ -123,8 +123,8 @@ public:
 		return open && motion.set_path(p, r, l);
 	}
 	const td::CombatTable &data() const { return table; }
-	Vector2i commit_motion(Object *driver, int last, int first, const Array &units, const Dictionary &states,
-			Dictionary dirty, const Variant &script, bool heal, double erode, bool crisis);
+	Vector2i commit_motion(Object *driver, int last, int first, const Dictionary &eligible,
+			Dictionary recovered, double erode, bool crisis);
 	bool start_session(int64_t id, int capacity) {
 		if (open || table.units.spawned || capacity < 1 || capacity > 1000000) return false;
 		open = true; session_id = id;

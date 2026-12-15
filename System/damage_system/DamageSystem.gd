@@ -866,12 +866,7 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 	var scoped: Dictionary = battle.rules._by_unit_event.get(&"on_damage_dealt", {})
 	var store := first.runtime.vitals
 	var config := {
-		"enemy": Enemy, "definition": EnemyResource, "runtime": Runtime,
-		"trait_cache": buffs if _span_traits else null,
-		"shield_span": _shield_span, "mana_shield": BuffService.HIT_MANA_SHIELD,
-		"groups": buffs._groups, "traits": buffs._hit_traits, "scoped": scoped,
-		"hud": bar.states if bar != null else {}, "require_hud": bar != null,
-		"hud_dirty": bar._dirty_ids if bar != null else {},
+		"shield_span": _shield_span,
 		"audit": Pressure.proof != null or Pressure.sample_damage_sources,
 		"text": text_system._bucket_channels if text_system != null else {},
 		"normal_channel": FloatingTextSystem.CHANNEL_BITS[&"pure" if pure_ratio >= 0.0 else &"magic_normal"],
@@ -884,8 +879,6 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 		"chance": source.spell_crit_chance if ctx.can_spell_crit else 0.0,
 		"multiplier": source.spell_crit_multiplier, "elite": 1.0 + maxf(source.boss_dmg, 0.0),
 		"allow_critical": crit_ok}
-	if area or physical:
-		config.spatial = SystemUtil.skill_system.spatial_index._native_query
 	if physical:
 		config.primary = primary.get_instance_id()
 		config.physical_crit = ctx.damage_type == DamageCtx.DamageType.CRITICAL
@@ -904,17 +897,82 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 	if pure_ratio >= 0.0:
 		config.pure_ratio = pure_ratio
 		config.spirit = source.runtime.get_spirit_skill_mult()
-	if area:
-		config.center = center
-		config.radius = radius
-		config.visited = visited
-	var amounts: PackedFloat64Array = store.spell_prefix(targets, start, config, DamageResolverScript.CombatRng.current)
+	# Capture only the segment up to the next observer. No callbacks or rolls.
+	var ids := []
+	var handles := PackedInt64Array()
+	var elites := PackedByteArray()
+	var seen := {}
+	for i in range(start, targets.size()):
+		if not is_instance_valid(targets[i]) or not targets[i] is Enemy:
+			break
+		var actor: Enemy = targets[i]
+		if actor.get_script() != Enemy or not actor.is_inside_tree() or actor.is_queued_for_deletion():
+			break
+		var id := actor.get_instance_id()
+		if scoped.has(id) or (bar != null and not is_instance_valid(bar.states.get(id))):
+			break
+		if buffs._groups.has(id):
+			var flags: int = buffs._hit_traits.get(id, -1)
+			if flags < 0 and _span_traits:
+				flags = buffs.hit_traits_for_damage(id)
+			if flags and not (not physical and _shield_span and flags == BuffService.HIT_MANA_SHIELD and actor.mana <= 0):
+				break
+		if (actor.player_group != first.player_group or not actor._is_logic_alive or actor._boss_enraged_flag
+				or (actor._control_block_mask & int(config.blocked)) != 0 or actor.has_meta(&"invulnerable")
+				or actor.has_meta(&"physical_immune" if physical else &"magic_immune")
+				or actor.health_changed.has_connections() or actor.hud_state_changed.has_connections()
+				or not actor.take_damage_callback_list.is_empty()):
+			break
+		if physical and (actor == primary or actor.evasion_chance > 0.0):
+			break
+		if i != start and (area or physical):
+			if visited.has(id) or seen.has(id):
+				break
+			var point := actor.get_world_position()
+			if physical:
+				if point.distance_to(center) > radius:
+					break
+			else:
+				var d := (point - center).abs()
+				var half := actor._transformed_aabb.size * 0.5
+				if (d.x > radius + 3 or d.z > radius + 3
+						or Vector2(maxf(d.x-half.x, 0), maxf(d.z-half.z, 0)).length_squared() > radius*radius):
+					break
+		var definition := actor.clazz as EnemyResource
+		var state = actor.runtime
+		if (definition == null or definition.get_script() != EnemyResource or definition.is_boss
+				or state == null or state.get_script() != Runtime or state.vitals != store
+				or not state.temporary_shields.is_empty() or (physical and not state.legacy_evasion_rolls.is_empty())):
+			break
+		if area:
+			seen[id] = true
+		ids.append(id)
+		handles.append(state.vitals_handle)
+		elites.append(int(definition.population_weight >= 2))
+	if ids.is_empty():
+		return 0
+	config.area = area
+	config.handles = handles
+	config.elites = elites
+	config.output = {}
+	var amounts: PackedFloat64Array = store.spell_prefix(ids, 0, config, DamageResolverScript.CombatRng.current)
 	if Pressure.profile_pulse:
 		Pressure.count("span_stop_%d" % store.spell_stop_reason())
 	var counts: Vector2i = store.spell_counts()
 	var committed := counts.x
 	if committed == 0:
 		return 0
+	for i in committed:
+		var id: int = ids[i]
+		if bar != null:
+			bar.states[id].has_taken_damage = true
+			bar._dirty_ids[id] = true
+		if area:
+			visited[id] = true
+	for index in config.output.wounded:
+		var unit = targets[start + index]
+		if is_instance_valid(unit):
+			unit.emit_signal(&"_system_vitals_changed", unit)
 	if Pressure.proof != null:
 		for i in committed:
 			Pressure.proof.hit(source, targets[start + i], absf(amounts[i]), amounts[i] < 0.0)
@@ -996,7 +1054,7 @@ func _commit_quiet_pulse(pulse: SkillPulse, skill: Skill, source: BaseUnit, targ
 			break
 		var quiet := true
 		for bar in bars:
-			if not bar.states.has(id):
+			if not is_instance_valid(bar.states.get(id)):
 				quiet = false
 				break
 		for link in enemy.hud_state_changed.get_connections():

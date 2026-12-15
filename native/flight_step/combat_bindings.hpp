@@ -56,7 +56,7 @@ inline void TDCombatWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("release_buff","lease"), &TDCombatWorld::release_buff);
 	ClassDB::bind_method(D_METHOD("advance_status","delta"), &TDCombatWorld::advance_status);
 	ClassDB::bind_method(D_METHOD("drain_deaths"), &TDCombatWorld::drain_deaths);
-	ClassDB::bind_method(D_METHOD("commit_motion","driver","last","first","units","hud","pending","script","heal","erode","crisis"), &TDCombatWorld::commit_motion);
+	ClassDB::bind_method(D_METHOD("commit_motion","driver","last","first","eligible","recovered","erode","crisis"), &TDCombatWorld::commit_motion);
 	ClassDB::bind_method(D_METHOD("start_session","session_id","capacity"), &TDCombatWorld::start_session);
 	ClassDB::bind_method(D_METHOD("register_specs","schema","enemies","buffs","modifiers"), &TDCombatWorld::register_specs);
 	ClassDB::bind_method(D_METHOD("bind_actor","handle","spec","team","elite","boss"), &TDCombatWorld::bind_actor);

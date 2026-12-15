@@ -310,7 +310,6 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 	var allow_range := false
 	var erosion := 0.0
 	var crisis_active := false
-	var empty_hud := {}
 	var range_version := -1
 	var healed := 0
 	var hud: Object
@@ -346,10 +345,28 @@ func advance(units: Array[Enemy], delta: float, unregister: Callable) -> void:
 			if allow_range and remaining > first:
 				var left: int
 				if can_heal:
-					var heal := is_instance_valid(hud)
-					var span: Vector2i = vitals.commit_motion(native, remaining - 1, first, units,
-						hud.states if heal else empty_hud, hud._dirty_ids if heal else empty_hud,
-						Enemy, heal, erosion, crisis_active)
+					var eligible := {}
+					if is_instance_valid(hud):
+						for actor: Enemy in _effects_slots:
+							if not is_instance_valid(actor):
+								continue
+							var row: int = actor._sim_row
+							if row < first or row >= remaining or units[row] != actor:
+								continue
+							if (not actor.is_inside_tree() or actor.is_queued_for_deletion()
+									or actor.get_script() != Enemy or actor.health_changed.has_connections()
+									or actor.hud_state_changed.has_connections() or actor.has_meta(&"regen_dispelled")
+									or actor.has_meta(&"wave_jammer") or actor._enemy_flags & ~4
+									or not actor._sim_active or not actor._is_logic_alive or actor.burn_blocks_regen):
+								continue
+							var id := actor.get_instance_id()
+							if hud.states.has(id):
+								eligible[row] = id
+					var recovered := {}
+					var span: Vector2i = vitals.commit_motion(native, remaining - 1, first, eligible,
+						recovered, erosion, crisis_active)
+					if not recovered.is_empty():
+						hud._dirty_ids.merge(recovered, true)
 					left = span.x + 1
 					healed += span.y
 					effects += span.y
@@ -640,7 +657,7 @@ func _bind_motion(i: int, mover: PathCorridorMover, unit: Enemy) -> void:
 	var silent: bool = (params.size() == 10 and mover.pose_authority and mover.native_holds and unit._ap == null
 		and unit.get_script() == Enemy and mover.animation_sink == unit._on_locomotion_updated)
 	mover.native_revision = native.bind_motion(i, mover.pose_store.native, mover.pose_slot,
-		mover._cached_scale, params, mover.use_model_front, mover if silent else null, unit if mover.scene_sample else null)
+		mover._cached_scale, params, mover.use_model_front, mover if silent else null, unit if mover.scene_sample else null, unit._enemy_flags == 0)
 	mover.range_bound = params.size() == 10 and mover.native_revision >= 0
 	if mover.range_bound:
 		_sync_slow_status(i, unit)

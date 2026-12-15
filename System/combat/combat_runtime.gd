@@ -118,7 +118,8 @@ static func ensure_native() -> bool:
 		native_failure = "extension load failed"
 	else:
 		var corridor := ClassDB.instantiate(&"TDCorridor") as RefCounted if ClassDB.class_exists(&"TDCorridor") else null
-		if corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI:
+		if (corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI
+				or not _supports_motion_snapshot()):
 			native_failure = "unsupported runtime ABI"
 		else:
 			for required in REQUIRED:
@@ -129,3 +130,13 @@ static func ensure_native() -> bool:
 	if not native_ready:
 		push_warning("Combat falling back to scene actors: " + native_failure)
 	return native_ready
+
+
+# Reject earlier ABI 14 development builds before handing them snapshots.
+static func _supports_motion_snapshot() -> bool:
+	if not ClassDB.class_exists(&"TDCombatWorld"):
+		return false
+	for method in ClassDB.class_get_method_list(&"TDCombatWorld", true):
+		if method.name == &"commit_motion":
+			return method.args.size() == 7
+	return false
