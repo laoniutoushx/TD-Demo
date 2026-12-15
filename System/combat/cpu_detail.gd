@@ -16,6 +16,7 @@ static var damage := false
 static var aura := false
 static var rows: Variant
 static var names: Variant
+static var proxy_hits := {}
 static var hits: Variant
 static var current := 0
 static var errors := 0
@@ -24,6 +25,7 @@ static func reset(mode := "all") -> void:
 	rows = [Scope.new()]
 	if names == null:
 		names = {}
+	proxy_hits = {}
 	hits = {}
 	current = 0
 	errors = 0
@@ -73,6 +75,16 @@ static func pop() -> void:
 	if current:
 		rows[current].nested += elapsed
 
+static func proxy_hit(ctx: DamageCtx, target: BaseUnit, reason: String) -> void:
+	var source := ctx.source
+	var label := str(source.clazz.clz_name) if is_instance_valid(source) and source.clazz != null else "unknown"
+	if ctx.skill is Object and is_instance_valid(ctx.skill) and "id" in ctx.skill:
+		label = str(ctx.skill.id)
+	var key := "%s|%s|%s|%s|%s|%s" % [DamageCtx.DamageSourceType.keys()[ctx.damage_source_type],
+		label, ctx.hit_role, rows[current].path, target.get_class(), reason]
+	proxy_hits[key] = proxy_hits.get(key, 0) + 1
+
+
 static func script_hit(ctx: Variant) -> void:
 	var id := str(ctx.skill.id) if ctx.skill is Object and is_instance_valid(ctx.skill) and "id" in ctx.skill else "unbound"
 	var key := "%s|%s|%s" % [id, ctx.hit_role, rows[current].path]
@@ -81,7 +93,7 @@ static func script_hit(ctx: Variant) -> void:
 static func finish() -> Dictionary:
 	active = false
 	var out := {"errors": errors + int(current != 0), "damage": damage, "aura": aura,
-		"hits": hits, "rows": []}
+		"hits": hits, "proxy_hits": proxy_hits, "rows": []}
 	damage = false
 	aura = false
 	for i in range(1, rows.size()):

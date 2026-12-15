@@ -543,6 +543,8 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 		# The script resolver already owns this hit. Mark its serial without
 		# submitting the same damage command to the native resolver again.
 		target.runtime.vitals.record_script_hit(target.runtime.vitals_handle)
+		if CpuDetail.active:
+			CpuDetail.proxy_hit(ctx, target, "not_attempted")
 		if Pressure.enabled and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
 			Pressure.count("handle_script_skill_hits")
 			if CpuDetail.active: CpuDetail.script_hit(ctx)

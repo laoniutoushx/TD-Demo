@@ -23,12 +23,31 @@ def validate(detail, expected):
     return rows
 
 
+def proxy_summary(detail, expected, skills):
+    counts = Counter(detail["proxy_hits"])
+    if (sum(counts.values()) != expected or any(n <= 0 for n in counts.values())
+            or sum(n for k, n in counts.items() if k.startswith("SKILL|")) != skills):
+        raise ValueError("proxy hit mismatch")
+    reasons, sources, callers = Counter(), Counter(), Counter()
+    for key, count in counts.items():
+        sources[key.split("|", 1)[0]] += count
+        caller, reason = key.rsplit("|", 1)
+        reasons[reason] += count
+        callers[caller] += count
+    top = callers.most_common(5)
+    return dict(total=expected, sources=sources, reasons=reasons, top5=top,
+                top5_fraction=sum(n for _, n in top) / expected if expected else 0)
+
+
 def summarize(data):
     detail = data["cpu_detail"]
     campaign = data["campaign"]
     rows = validate(detail, campaign["workload"].get("handle_script_skill_hits", 0))
     scale = campaign["ticks"] * 1000
     result = {}
+    if "proxy_hits" in detail:
+        result["proxy"] = proxy_summary(detail, data["world_coverage"]["delta"]["script_hits"],
+                                        campaign["workload"].get("handle_script_skill_hits", 0))
     for name, roots in [("cpu", ("/level", "/projectile")), ("skills", ("/level/skills",))]:
         total = sum(rows[root]["us"] for root in roots)
         costs = Counter()
