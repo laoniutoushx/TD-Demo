@@ -532,22 +532,6 @@ public:
 		return i < pool.size() && pool[i].token == token && pool[i].target == h &&
 			pool[i].lease_id == int64_t(source) && pool[i].spec == spec && pool[i].channel == ordered_channel;
 	}
-	// Only the sole, primary source of an ordered slow may use the span.
-	bool impact_allowed(const CombatTable &t, Handle h, int64_t token, int64_t lid,
-			int64_t source, unsigned spec, double duration) const {
-		const Id i = Id(token);
-		if (!source || lid <= 0 || !t.living(h) || !supports(spec) || i >= pool.size()
-				|| !(duration > 0.) || !std::isfinite(time + duration)) return false;
-		const auto &c = pool[i];
-		const auto &s = specs[spec];
-		if (c.token != token || c.target != h || c.channel != ordered_channel || c.spec != spec
-				|| c.lease_id != lid || c.source_id != source || !c.aliases.empty()
-				|| s.policy != STRONGEST || !(s.flags & SLOW) || s.aura || s.duration != duration
-				|| (t.flags[Row(h)] & (IMMUNE | MAGIC_IMMUNE))) return false;
-		for (Id j = rows[Row(h)].incoming.head; j != none; j = pool[j].incoming.next)
-			if (j != i && specs[pool[j].spec].group == s.group) return false;
-		return true;
-	}
 	bool renew_ordered(int64_t token, double duration) {
 		const Id i = Id(token);
 		if (i >= pool.size() || pool[i].token != token || pool[i].channel != ordered_channel

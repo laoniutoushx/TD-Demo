@@ -12,7 +12,6 @@
 #include "combat_events.hpp"
 #include "combat_observers.hpp"
 #include "combat_damage.hpp"
-#include "impact_refresh.hpp"
 
 namespace godot {
 class TDCombatWorld : public RefCounted {
@@ -254,46 +253,6 @@ public:
 		return open ? buffs.remove_ordered_owner(token, lid) : -1;
 	}
 	int64_t ordered_lease_id(int64_t token) const { return open ? buffs.ordered_id(token) : 0; }
-	int refresh_impact_span(const Ref<TDImpactRefreshRequest> &request, const Ref<TDImpactRefreshResult> &result,
-			const Ref<TDBuffTimeline> &timeline, const Dictionary &leases) {
-		if (result.is_null()) return 0;
-		auto &out = *result.ptr();
-		out.deadlines.clear();
-		out.reason = "session";
-		if (!open || request.is_null() || timeline.is_null() || request->session != session_id) return 0;
-		const auto &q = *request.ptr();
-		const double deadline = q.now + q.duration;
-		out.reason = "clock";
-		if (q.now < 0 || !std::isfinite(deadline)) return 0;
-		static const StringName expires("expires_at"), gen("expire_gen"), token("ordered_token"),
-				target("target_id"), source("source_key"), duration("duration");
-		for (const auto &r : q.rows) {
-			out.reason = "view";
-			if (!impact_view_clear(r.handle, q.session, r.proxy)) return out.committed();
-			out.reason = "lease";
-			if (!buffs.impact_allowed(table, r.handle, r.token, r.lease, q.source, q.spec, q.duration)
-					|| !leases.has(r.lease) || leases[r.lease].get_type() != Variant::DICTIONARY) return out.committed();
-			Dictionary entry = leases[r.lease];
-			if (entry.is_read_only() || int64_t(entry.get(token, 0)) != r.token ||
-					int64_t(entry.get(target, 0)) != r.proxy || int64_t(entry.get(source, 0)) != q.source ||
-					double(entry.get(duration, 0.)) != q.duration) return out.committed();
-			out.reason = "timeline";
-			int64_t generation = entry.get(gen, 0);
-			double time = entry.get(expires, -1.);
-			if (generation <= 0 || generation == INT64_MAX || !timeline->matches_expiry(r.lease, time, generation))
-				return out.committed();
-			// No callbacks between validation and both writes. Read the live
-			// generation again on duplicates, including same-deadline renewals.
-			buffs.renew_ordered(r.token, q.duration);
-			if (timeline->schedule(deadline, r.lease, generation + 1, true, leases)) {
-				entry[expires] = time = deadline;
-				entry[gen] = ++generation;
-			}
-			out.deadlines.push_back({time, generation});
-		}
-		out.reason = StringName();
-		return out.committed();
-	}
 	bool renew_ordered_buff(int64_t token, double duration) { return open && buffs.renew_ordered(token, duration); }
 	bool release_ordered_buff(int64_t token, bool expired) { return open && buffs.release(table, token, expired); }
 	int64_t ordered_lease_count() const { return int64_t(buffs.ordered_leases()); }

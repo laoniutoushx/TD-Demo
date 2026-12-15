@@ -649,11 +649,6 @@ func publish_filtered_critical(source: Object, handle: int, parent: int) -> void
 		Pressure.proof.world_event(&"on_damage_dealt", _event_serial, parent, source, handle)
 
 
-# The synchronous zone caller has checked the rule listeners once.
-func reserve_zone_events(count: int) -> void:
-	_event_serial += count
-
-
 func prepare_rule_only_event(event_name: StringName, source: Object, target: Object, normal_damage := false) -> bool:
 	if not accepting_events:
 		return false

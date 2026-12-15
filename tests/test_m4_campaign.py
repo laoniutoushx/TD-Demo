@@ -254,6 +254,11 @@ class CampaignGate(unittest.TestCase):
             if name.startswith(("regular-", "extreme-", "story")):
                 self.assertNotIn("--combat-profile=candidate", args)
 
+    def test_duplicate_ledger_fields(self):
+        from run_m4_campaign import unique_report_fields
+        with self.assertRaises(ValueError):
+            json.loads('{"parts":{"hits":{"native":3,"native":4}}}', object_pairs_hook=unique_report_fields)
+
     def test_world_coverage_excludes_warmup_and_rejects_partial_migration(self):
         roster = dict(members=1000, actors_live=100, handles_live=900, actor_admissions=200,
                       ordinary_actor_admissions=0, actor_retirements=100, handle_admissions=1500,

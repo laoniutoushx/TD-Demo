@@ -74,7 +74,6 @@ inline void TDCombatWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bind_ordered_lease","token","lease_id","source_id"), &TDCombatWorld::bind_ordered_lease);
 	ClassDB::bind_method(D_METHOD("remove_ordered_owner","token","lease_id"), &TDCombatWorld::remove_ordered_owner);
 	ClassDB::bind_method(D_METHOD("ordered_lease_id","token"), &TDCombatWorld::ordered_lease_id);
-	ClassDB::bind_method(D_METHOD("refresh_impact_span","request","result","timeline","leases"), &TDCombatWorld::refresh_impact_span);
 	ClassDB::bind_method(D_METHOD("renew_ordered_buff","token","duration"), &TDCombatWorld::renew_ordered_buff);
 	ClassDB::bind_method(D_METHOD("release_ordered_buff","token","expired"), &TDCombatWorld::release_ordered_buff);
 	ClassDB::bind_method(D_METHOD("ordered_lease_count"), &TDCombatWorld::ordered_lease_count);

@@ -69,6 +69,14 @@ def capture_profile(flags):
     return "diagnostic"
 
 
+def unique_report_fields(pairs):
+    # json.loads normally keeps the last value, hiding duplicate ledger keys.
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate campaign field")
+    return fields
+
+
 def coverage_breakdown(report, detail, delta):
     """Independent events, measured after warmup. Never replace admission totals."""
     totals = dict(hits=report["workload"]["damaging_hits"], kills=report["kills"],
@@ -364,7 +372,7 @@ def main():
         marker = "M4_STORY " if args.story else "M4_CAMPAIGN "
         markers = [line.removeprefix(marker) for line in lines if line.startswith(marker)]
         try:
-            if len(markers) == 1 and isinstance(parsed := json.loads(markers[0]), dict):
+            if len(markers) == 1 and isinstance(parsed := json.loads(markers[0], object_pairs_hook=unique_report_fields), dict):
                 report = parsed
             else:
                 failures.append("missing or duplicate campaign report")

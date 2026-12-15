@@ -16,7 +16,7 @@ class CombatProtocol(unittest.TestCase):
         extension = (NATIVE / "flight_step.cpp").read_text("utf8")
         self.assertIn(f"const ABI := {WORLD_ABI}", runtime)
         self.assertIn(f"runtime_abi() const {{ return {WORLD_ABI};", extension)
-        for name in ("TDImpactRefreshRequest", "TDImpactRefreshResult", "TDDamageCommand", "TDDamageSpanRequest", "TDDamageSpanResult", "TDHitVisualBuffer"):
+        for name in ("TDDamageCommand", "TDDamageSpanRequest", "TDDamageSpanResult", "TDHitVisualBuffer"):
             self.assertIn(f'&"{name}"', runtime)
             self.assertIn(f"register_class<{name}>()", extension)
 

@@ -30,7 +30,6 @@ const ROUTE_D := [
 ]
 const REQUIRED := [&"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery",
 	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatWorld",
-	&"TDImpactRefreshRequest", &"TDImpactRefreshResult",
 	&"TDDamageCommand", &"TDDamageSpanRequest", &"TDDamageSpanResult", &"TDHitVisualBuffer"]
 # Default remains on the previously shipped path until the independent
 # production gate passes. "default" is retained in historical capture logs.

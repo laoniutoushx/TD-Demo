@@ -51,7 +51,7 @@ func _open(id: int) -> Variant:
 	# Timed slow, stun, presence aura and an explicitly script-only definition.
 	var buffs := PackedFloat64Array([1, 0, .1, 0, 2, 1, 0, 64, 0, 1,
 		2, 0, .05, 0, 4, 1, 32, 0, 0, 0, 3, 1, 0, 0, 2, 1, 0, 0, 1, 1,
-		4, 2, 0, 0, 4, 1, 0, 16, 2, 0, 5, 0, .05, 0, 0, 1, 32, 0, 0, 0, 6, 0, .25, 0, 3, 1, 0, 64, 0, 1])
+		4, 2, 0, 0, 4, 1, 0, 16, 2, 0, 5, 0, .05, 0, 0, 1, 32, 0, 0, 0])
 	assert(not w.register_specs(2, enemy, buffs, modifiers))
 	assert(w.register_specs(1, enemy, buffs, modifiers))
 	assert(not w.supports_buff(4))
@@ -147,48 +147,6 @@ func _contracts() -> void:
 	assert(_world.metrics().growths == 0 and _world.metrics().reused == 3)
 	_world.end_session()
 	print("M4_WORLD_CONTRACTS_OK")
-
-
-func _impact_contract() -> void:
-	var w: Variant = _open(8)
-	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1]), 1, PackedFloat64Array([2]), PackedFloat64Array([0]))
-	var h := hs[0]
-	var view := Node.new()
-	view.add_user_signal(&"health_changed")
-	view.add_user_signal(&"hud_state_changed")
-	root.add_child(view)
-	var tid := view.get_instance_id()
-	w.set_view(h, true)
-	var callbacks := []
-	w.bind_observers(h, tid, 0, false, false)
-	assert(w.bind_view_inputs(h, 8, tid, callbacks, {}, {}))
-	var token: int = w.submit_buff_batch(hs, 31, 6, .25, true)[0]
-	assert(token and w.bind_ordered_lease(token, 31, 201))
-	var leases := {31: {"ordered_token": token, "target_id": tid, "source_key": 201,
-		"duration": .25, "expires_at": .25, "expire_gen": 1}}
-	var timeline: Variant = ClassDB.instantiate(&"TDBuffTimeline")
-	assert(timeline.schedule(.25, 31, 1, true, leases))
-	var request: Variant = ClassDB.instantiate(&"TDImpactRefreshRequest")
-	var result: Variant = ClassDB.instantiate(&"TDImpactRefreshResult")
-	w.advance_status(.125)
-	request.begin(8, 201, 6, .25, .125)
-	request.append_target(h, tid, 31, token)
-	request.append_target(h, tid, 31, token)
-	request.append_target(h, tid, 31, token + 1)
-	callbacks.append(true)
-	assert(w.refresh_impact_span(request, result, timeline, leases) == 0)
-	assert(leases[31].expire_gen == 1)
-	callbacks.clear()
-	assert(w.refresh_impact_span(request, result, timeline, leases) == 2)
-	assert(result.blocked_at() == 2 and result.blocked_reason() == &"lease")
-	assert(result.generation(1) == 2 and result.deadline(0) == .375 and timeline.size() == 1)
-	w.set_view(h, false)
-	w.set_view(h, true)
-	assert(w.refresh_impact_span(request, result, timeline, leases) == 0)
-	assert(leases[31].expire_gen == 2)
-	view.free()
-	w.end_session()
-	print("M4_IMPACT_OK")
 
 
 func _ordered_expiry_contract() -> void:
@@ -370,7 +328,6 @@ func _captured_contract() -> void:
 
 
 func _run() -> void:
-	_impact_contract()
 	_ordered_expiry_contract()
 	_hud_projection_contract()
 	_ordered_zone_contract()

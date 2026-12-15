@@ -119,10 +119,6 @@ public:
 	int64_t size() const { return int64_t(heap.size()) + extra; }
 	double next_time() const { return heap.empty() ? INFINITY : heap[0].time; }
 	void clear() { positions.clear(); heap.clear(); spans.clear(); extra = 0; }
-	bool matches_expiry(int64_t lid, double deadline, int64_t generation) {
-		const auto *pos = positions.lookup(lid);
-		return !validating && pos && heap[*pos].time == deadline && heap[*pos].generation == generation;
-	}
 	bool schedule(double time, int64_t id, int64_t generation, bool expiry, const Dictionary &leases) {
 		if (!spans.empty()) expand(id, leases);
 		if (expiry) {

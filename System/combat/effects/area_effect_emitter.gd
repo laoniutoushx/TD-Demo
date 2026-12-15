@@ -89,7 +89,6 @@ class _AreaEmitterRuntime extends EffectRuntime:
 	var _mixed_roster: Variant
 	var _owned_zone := false
 	var _zone_index: Variant
-	var _zone_actors := []
 	var _zone_scan := 0
 	var _slow_roster: Variant
 	var _admitted: Array = []
@@ -425,11 +424,10 @@ class _AreaEmitterRuntime extends EffectRuntime:
 	func _advance_owned_zone(index: Variant, center: Vector3, radius: float, low: float, high: float) -> void:
 		if not index.has_mixed_world() or _get_buff_service() == null:
 			return
-		var outer_index: Variant = _zone_index
 		_zone_index = index
 		_zone_scan = 0
 		if CpuDetail.active: CpuDetail.push("native_aura")
-		var actors: Array = index._actor_radius(&"enemy", center, radius, true, _zone_actors if outer_index == null else [])
+		var actors: Array = index._actor_radius(&"enemy", center, radius, true, [])
 		var quiet := false
 		if CombatRuntime.cpu_closure:
 			var svc := _get_buff_service()
@@ -440,9 +438,7 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			_ctx.params.aura_spec, radius, low, high, actors,
 			_timed_enter if CpuDetail.aura else _zone_enter, _zone_flush, _zone_leave, quiet)
 		if CpuDetail.active: CpuDetail.pop()
-		actors.clear()
-		_zone_index = outer_index
-		_zone_scan = 0
+		_zone_index = null
 		if CpuDetail.active and counts.x >= 0:
 			AreaMetrics.count_work(&"aura_silent_caps", counts.z)
 		if AreaMetrics.profile_scale_work and counts.x >= 0:
@@ -484,18 +480,13 @@ class _AreaEmitterRuntime extends EffectRuntime:
 		elif is_instance_valid(member):
 			notify_body_entered(member)
 		_zone_scan = 0
-		if disposed:
-			return -1
-		if CombatRuntime.cpu_closure:
-			var service := _get_buff_service()
-			if service == null:
-				return -1
-			_zone_scan = service.begin_handle_aura_scan()
-			return int(service.can_project_zone(_zone_scan, _def.on_enter_buff, true))
-		return 0
+		return -1 if disposed else 0
 
 
 	func _zone_flush(handles: Array) -> bool:
+		if CpuDetail.active:
+			AreaMetrics.count("aura_projection_runs")
+			AreaMetrics.count_work(&"aura_projection_rows", handles.size())
 		if CpuDetail.aura: CpuDetail.push("projection")
 		var svc: Variant = _get_buff_service()
 		svc.project_zone(handles, _active_leases, _ctx.params.aura_spec, _def.on_enter_buff, self)
