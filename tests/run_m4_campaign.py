@@ -69,6 +69,22 @@ def capture_profile(flags):
     return "diagnostic"
 
 
+def coverage_breakdown(report, detail, delta):
+    """Independent events, measured after warmup. Never replace admission totals."""
+    totals = dict(hits=report["workload"]["damaging_hits"], kills=report["kills"],
+                  expirations=report["workload"]["buff_expirations"])
+    result = {}
+    for name, total in totals.items():
+        parts = detail["coverage"][name]
+        if any(type(n) is not int or n < 0 for n in parts.values()):
+            raise ValueError("invalid coverage count")
+        residual = total - sum(parts.values())
+        result[name] = dict(parts=parts, counted=sum(parts.values()), total=total,
+                            world=delta[name], gap=total - delta[name], residual=residual,
+                            passed=not residual and not parts.get("unknown"))
+    return result
+
+
 def world_coverage(report, story=False):
     """Compare independent campaign and World counters, excluding warmup work.
 
@@ -379,7 +395,11 @@ def main():
     if "--m4-profile-cpu-detail" in command:
         detail_path = Path(str(binary) + ".cpu.json")
         if detail_path.exists() and not status:
-            summary["cpu_detail"] = json.loads(detail_path.read_bytes())
+            detail = summary["cpu_detail"] = json.loads(detail_path.read_bytes())
+            if "coverage" in detail and coverage.get("delta"):
+                rows = coverage_breakdown(report, detail, coverage["delta"])
+                summary["coverage_breakdown"] = rows
+                failures.extend("unexplained " + k for k, v in rows.items() if not v["passed"])
         else:
             failures.append("missing cpu detail")
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

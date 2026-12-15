@@ -1547,6 +1547,7 @@ func advance(delta: float) -> void:
 					due[due_lid] = true
 				due_indexed = true
 			var alias: Dictionary = _leases[lid]
+			if CpuDetail.active: CpuDetail.add_event("expirations", "alias")
 			var lease_ids: Array = _groups[alias["target_id"]][alias["group_key"]]["lease_ids"]
 			var primary_lid: int = lease_ids[0]
 			var primary_due := due.has(primary_lid)
@@ -1578,15 +1579,21 @@ func advance(delta: float) -> void:
 						hit_traits_revision += resumed
 					if Pressure.enabled:
 						Pressure.count_work(&"buff_expirations", resumed)
+						if CpuDetail.active: CpuDetail.add_event("expirations", "control", resumed)
 						Pressure.peak("native_stun_prefix", resumed)
 					_timed.resumed_count += resumed
 					offset += resumed
 					continue
 			Pressure.count("buff_expirations")
+			if CpuDetail.active: CpuDetail.add_event("expirations", "control")
 			_remove_control(_timed.by_lease[lid])
 		elif _leases.has(lid):
 			Pressure.count("buff_expirations")
 			var exp_entry: Dictionary = _leases[lid]
+			if CpuDetail.active:
+				var group: Dictionary = _groups.get(exp_entry.target_id, {}).get(exp_entry.group_key, {})
+				var kind := "numeric" if group.has("numeric") else "script" if exp_entry.target_id < 0 else "actor"
+				CpuDetail.add_event("expirations", kind)
 			var exp_def: BuffDefinition = exp_entry.get("definition") as BuffDefinition
 			if exp_def != null and not bool(exp_entry.get("is_alias", false)) and not exp_def.on_expire_effects.is_empty():
 				var exp_id: int = exp_entry.target_id

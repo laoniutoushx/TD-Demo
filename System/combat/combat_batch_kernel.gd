@@ -292,6 +292,7 @@ func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinitio
 		var index: int = store.by_lease[_buffs._next_lease_id - n + i]
 		store.cohort_actors[index] = enemy
 		store.cohort_crowds[index] = crowd
+		if Pressure.CpuDetail.active: Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(enemy))
 		_units.append(enemy)
 	page.targets = cues.targets
 	page.ground = cues.ground
@@ -625,6 +626,7 @@ func _commit_quiet_strike(target: BaseUnit) -> bool:
 	_cohort_battle._event_serial += 1
 	_commits += 1
 	_strike_hits += 1
+	if Pressure.CpuDetail.active: Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(enemy))
 	Pressure.count("damaging_hits")
 	return true
 

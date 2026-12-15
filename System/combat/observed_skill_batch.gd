@@ -469,6 +469,7 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 
 
 func _commit_quiet_count(count: int) -> void:
+	if CpuDetail.active: CpuDetail.add_event("hits", "native", count)
 	_battle.reserve_unobserved_damage(count)
 	if Pressure.enabled:
 		Pressure.count_work(&"damaging_hits", count)
@@ -562,6 +563,7 @@ func _settle_captured(h: int, hp: float, shell: float, shield: float, critical: 
 			_battle.record_kill(kill, h)
 			if Pressure.enabled:
 				Pressure.count("world_direct_kills")
+		if CpuDetail.active: CpuDetail.add_event("hits", "native")
 		if Pressure.enabled:
 			if Pressure.sample_damage_sources:
 				var result := Resolver.DamageResult.new()

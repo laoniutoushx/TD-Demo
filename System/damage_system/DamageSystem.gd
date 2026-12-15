@@ -969,6 +969,9 @@ func _commit_spell_prefix(pulse: SkillPulse, skill: Skill, source: BaseUnit, tar
 			bar._dirty_ids[id] = true
 		if area:
 			visited[id] = true
+	if Pressure.CpuDetail.active:
+		for i in committed:
+			Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(targets[start + i]))
 	for index in config.output.wounded:
 		var unit = targets[start + index]
 		if is_instance_valid(unit):
@@ -1093,6 +1096,7 @@ func _commit_quiet_pulse(pulse: SkillPulse, skill: Skill, source: BaseUnit, targ
 		return 0
 	for i in committed:
 		var unit := targets[start + i] as Enemy
+		if Pressure.CpuDetail.active: Pressure.CpuDetail.add_event("hits", Pressure.CpuDetail.identity(unit))
 		unit.notify_hud_state_changed()
 		SignalBus.unit_take_damage.emit(unit.get_instance_id(), unit, amounts[i])
 	battle._event_serial += committed

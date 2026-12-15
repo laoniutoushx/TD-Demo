@@ -13,3 +13,15 @@ class ProxyDetail(unittest.TestCase):
         for totals in [(5, 3), (4, 2)]:
             with self.assertRaises(ValueError):
                 proxy_summary(detail, *totals)
+
+    def test_independent_counts(self):
+        from run_m4_campaign import coverage_breakdown
+        report = dict(kills=1, workload=dict(damaging_hits=4, buff_expirations=3))
+        detail = dict(coverage=dict(hits=dict(native=2, elite=1, proxy=1),
+                                    kills=dict(boss=1), expirations=dict(numeric=2, alias=1)))
+        world = dict(hits=2, kills=0, expirations=2)
+        rows = coverage_breakdown(report, detail, world)
+        self.assertTrue(all(row["passed"] for row in rows.values()))
+        self.assertEqual(rows["hits"]["gap"], 2)
+        detail["coverage"]["hits"]["proxy"] = 2
+        self.assertFalse(coverage_breakdown(report, detail, world)["hits"]["passed"])
