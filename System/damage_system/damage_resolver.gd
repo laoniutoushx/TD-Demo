@@ -27,6 +27,7 @@ static func _next_randf() -> float:
 
 class DamageResult extends RefCounted:
 	var coverage_kind := ""
+	var proxy_reason := "not_attempted"
 	var exposed := false
 	var target_alive := false
 	var missed := false
@@ -394,6 +395,69 @@ static func _resolve(ctx: DamageCtx, source_modifiers: bool, target_modifiers: b
 	return _apply_defenses(ctx, result, target, battle, impact_position, source_modifiers, target_modifiers, dmg_cat)
 
 
+const Observation = preload("res://System/combat/view_observation.gd")
+
+# Source effects, rolls and immunity have already run. Only transfer the
+# remaining numeric defense phase. Never replay a roll or replay a hit.
+static func _proxy_defenses(ctx: DamageCtx, result: DamageResult, target: BaseUnit,
+		battle: Object, buffs: BuffService, position: Vector3, category: int, factor: float) -> bool:
+	var world: Object = target.runtime.vitals
+	var h: int = target.runtime.vitals_handle
+	result.proxy_reason = "invalid_view"
+	if (battle == null or buffs == null or world == null or world != battle.world
+			or not battle.accepting_events or not target.is_inside_tree() or target.is_queued_for_deletion()
+			or target.get_meta(&"_world_proxy", 0) != h or target.get(&"world_session") != battle.session_id
+			or not world.alive(h) or Observation.bind().is_empty()):
+		return false
+	result.proxy_reason = "unsupported"
+	if (damage_trace.is_valid() or target.get(&"_boss_enraged_flag") == true
+			or not target.clazz is EnemyResource or (target.clazz as EnemyResource).is_boss
+			or (target.clazz as EnemyResource).population_weight >= 2
+			or not target is Enemy or category == DamageCtx.DamageCategory.AUTO):
+		return false
+	var mask := Observation.mask(target, buffs, battle.rules)
+	if mask:
+		if CpuDetail.active:
+			for key in ["OBS_TEMP_SHIELD", "OBS_DAMAGE_CB", "OBS_LEGACY_EVASION", "OBS_SIGNAL",
+					"OBS_HIT_TRAITS", "OBS_RULE_OWNER", "OBS_META_IMMUNE"]:
+				if mask & int(Observation.bits[key]):
+					result.proxy_reason = key
+					break
+		return false
+	var command: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	command.category = category
+	command.base = ctx.damage
+	command.outgoing = ctx.damage_dealt_mult
+	command.fallback_element = factor
+	command.penetration = _source_stat(ctx, &"magic_pen" if category == DamageCtx.DamageCategory.MAGICAL else &"armor_pen")
+	command.armor_floor = ctx.armor_min_damage_ratio
+	command.shell_multiplier = ctx.shell_multiplier
+	command.bypass = ctx.bypasses_defense()
+	command.pierce_magic = ctx.pierces_magic_immune
+	var request: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
+	var hit: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
+	request.prepare(command, null, [h], {})
+	var bonus := float(battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
+	if bonus > 0 and buffs.count_distinct_curse_groups(target) >= 2:
+		request.curses(PackedFloat64Array([1.0 + bonus]), 0)
+	request.resume(0, false, h, 0)
+	result.proxy_reason = "observation_denied"
+	if not world.observe_view(request, h, battle.session_id, target.get_instance_id(), mask, false, false):
+		return false
+	var consumed: int = world.resolve_span(request, hit)
+	if consumed != 1 or not hit.has_hit or hit.handle != h or hit.outcome != 0:
+		# A rejected submission or immune row has written no damage.
+		result.proxy_reason = "blocked" if consumed == 0 else "unsupported"
+		return false
+	result.shell_damage = hit.shell
+	result.shield_damage = hit.shield
+	result.shell_broken = hit.broken
+	_commit_hit(ctx, result, target, battle, buffs, position, hit.hp, true, 0, buffs.hit_traits_revision, true)
+	if hit.killed and result.killed:
+		world.confirm_lethal(h)
+	return true
+
+
 static func _apply_defenses(ctx: DamageCtx, result: DamageResult, target: BaseUnit, battle: Object,
 		impact_position: Vector3, source_modifiers: bool, target_modifiers: bool,
 		dmg_cat: DamageCtx.DamageCategory) -> DamageResult:
@@ -401,6 +465,10 @@ static func _apply_defenses(ctx: DamageCtx, result: DamageResult, target: BaseUn
 
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult := _element_multiplier(ctx, target, ctx.source, battle, buff_service, source_modifiers, target_modifiers)
+	if (_batch_simple_hits and target_modifiers and target.runtime.vitals_borrowed
+			and ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT
+			and _proxy_defenses(ctx, result, target, battle, buff_service, impact_position, dmg_cat, type_mult)):
+		return result
 	# Crit, source and target callbacks, immunity and evasion have already run.
 	# Commit through the same event and health path, including reentrant hooks.
 	if (_batch_simple_hits and target_modifiers and source_modifiers and not damage_trace.is_valid()
@@ -548,7 +616,7 @@ static func _commit_hit(ctx: DamageCtx, result: DamageResult, target: BaseUnit, 
 		# submitting the same damage command to the native resolver again.
 		target.runtime.vitals.record_script_hit(target.runtime.vitals_handle)
 		if CpuDetail.active:
-			CpuDetail.proxy_hit(ctx, target, DamageCtx.DamageSourceType.keys()[ctx.damage_source_type], "not_attempted")
+			CpuDetail.proxy_hit(ctx, target, DamageCtx.DamageSourceType.keys()[ctx.damage_source_type], result.proxy_reason)
 		if Pressure.enabled and ctx.damage_source_type == DamageCtx.DamageSourceType.SKILL:
 			Pressure.count("handle_script_skill_hits")
 			if CpuDetail.active: CpuDetail.script_hit(ctx)
