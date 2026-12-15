@@ -1,6 +1,6 @@
 #pragma once
 #include "combat_buffs.hpp"
-#include "combat_grid.hpp"
+#include "spatial_index.hpp"
 
 namespace td {
 // One passive, friendly cylinder per (source handle, buff spec). Geometry
@@ -126,7 +126,7 @@ public:
 			i = next;
 		}
 	}
-	bool reconcile(CombatTable &t, CombatGrid &grid, BuffStore &buffs, Handle source, unsigned spec,
+	bool reconcile(CombatTable &t, SpatialIndex &spatial, BuffStore &buffs, Handle source, unsigned spec,
 			double x, double y, double z, double radius, double low, double high) {
 		if (!t.living(source) || (t.flags[Row(source)] & HAS_PROXY)) {
 			retire(t, buffs, source);
@@ -152,7 +152,7 @@ public:
 		// tested. Unchanged cell keys never imply unchanged cylinder overlap.
 		++scans;
 		const auto team = t.team[Row(source)];
-		for (Handle target : grid.query(t, x, y, z, radius, true)) {
+		for (Handle target : spatial.query(t, x, y, z, radius, true)) {
 			const Row row = Row(target);
 			if (t.team[row] != team || !(t.y[row] >= low && t.y[row] <= high)) continue;
 			bind(t, buffs, target);

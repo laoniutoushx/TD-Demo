@@ -3,7 +3,7 @@ extends RefCounted
 ## Process-wide policy. Never change state ownership part way through a match.
 ## Reference A keeps the explicit flags of historical M3 diagnostics. Actual
 ## games and candidate B select coherent groups, never individual switches.
-const ABI := 15
+const ABI := 16
 const GROUPS := {
 	&"motion": [
 		&"movement-kernel", &"native-corridor", &"native-crowd-buffer", &"pose-authority",

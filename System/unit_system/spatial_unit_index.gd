@@ -47,11 +47,20 @@ func bind_world(world: RefCounted, proxy_pool: Node) -> bool:
 						_world.sync_spatial_actor(actor.get_instance_id(), key)
 						if actor is Enemy:
 							refresh_pose_binding(actor)
+			group.cells.clear()
 	return true
 
 
 func _unbind_world() -> void:
 	if is_instance_valid(_world):
+		var group: GroupIndex = _groups.get(&"enemy")
+		if group != null:
+			# Materialize the script index only when leaving a native session.
+			var buckets: Dictionary = _world.actor_cells(Vector3.ZERO, INF)
+			group.unit_cell.clear()
+			for key in buckets:
+				for actor in buckets[key]:
+					_place(group, key, actor, actor.get_instance_id())
 		_world.clear_spatial()
 	_handle_order.clear()
 	_handle_sim.clear()
@@ -411,8 +420,9 @@ func _all_actors(group: StringName, out_units: Array) -> Array:
 	if not _groups.has(group):
 		return out_units
 	var g: GroupIndex = _groups[group]
-	for key in g.cells:
-		var bucket: Array = g.cells[key]
+	var cells: Dictionary = _world.actor_cells(Vector3.ZERO, INF) if group == &"enemy" and _world != null else g.cells
+	for key in cells:
+		var bucket: Array = cells[key]
 		for raw in bucket:
 			if is_instance_valid(raw):
 				var u := raw as BaseUnit
@@ -463,9 +473,11 @@ func register_unit(group: StringName, unit: BaseUnit) -> void:
 		return
 	var pos: Vector3 = position_value
 	var key := _pack(floori(pos.x * INV_CELL_SIZE), floori(pos.z * INV_CELL_SIZE))
-	_place(g, key, unit, uid)
 	if _world != null and group == &"enemy":
+		g.unit_cell[uid] = key
 		_world.sync_spatial_actor(uid, key)
+	else:
+		_place(g, key, unit, uid)
 	g.unit_order[uid] = g.next_order
 	g.next_order += 1
 	g.pending_sync.append(unit)
@@ -487,7 +499,8 @@ func unregister_unit(group: StringName, unit: BaseUnit) -> void:
 		_world.sync_spatial_actor(uid, -1)
 	g.unit_cell.erase(uid)
 	g.unit_order.erase(uid)
-	_detach(g, location)
+	if _world == null or group != &"enemy":
+		_detach(g, location)
 
 
 func update_unit(group: StringName, unit: BaseUnit) -> void:
@@ -507,10 +520,12 @@ func update_unit(group: StringName, unit: BaseUnit) -> void:
 	var location: int = g.unit_cell[uid]
 	if new_key == (location & CELL_MASK):
 		return
-	_detach(g, location)
-	_place(g, new_key, unit, uid)
 	if _world != null and group == &"enemy":
+		g.unit_cell[uid] = new_key
 		_world.sync_spatial_actor(uid, new_key)
+	else:
+		_detach(g, location)
+		_place(g, new_key, unit, uid)
 
 
 func query_radius(group: StringName, center: Vector3, radius: float, planar: bool = false, out_units: Array = []) -> Array:
@@ -670,6 +685,16 @@ func _scan_radius(group: StringName, g: GroupIndex, center: Vector3, radius: flo
 				# A queued initial sync must never resurrect a retired membership.
 				if p_unit != null and g.unit_cell.has(p_unit.get_instance_id()) and p_unit.is_inside_tree() and not p_unit.is_queued_for_deletion():
 					update_unit(group, p_unit)
+	if _world != null and group == &"enemy":
+		if g.unit_cell.is_empty():
+			return false
+		var snapshot: Dictionary = _world.actor_cells(center, radius)
+		for key in snapshot:
+			if buckets_only:
+				out_units.append(snapshot[key])
+			elif _collect_cell(group, snapshot[key], center, radius * radius, planar, out_units, find_enemy, excluded_team):
+				return true
+		return false
 	if g.cells.is_empty():
 		return false
 

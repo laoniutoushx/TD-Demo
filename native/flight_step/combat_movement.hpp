@@ -3,8 +3,7 @@ namespace godot {
 struct MovementSystem {
 	using Row = td::Row;
 	td::CombatTable &table;
-	td::CombatTargets &targets;
-	td::CombatGrid &grid;
+	td::SpatialIndex &spatial;
 	PackedVector3Array points, rights;
 	PackedFloat32Array lengths;
 	std::vector<double> lanes, heights;
@@ -35,8 +34,7 @@ struct MovementSystem {
 		const double turn = table.specs[table.definition[i]-1].fields[19];
 		table.yaw[i] = delta > 0. ? Math::lerp_angle(table.yaw[i], target, std::min(1., delta * (turn > 0. ? turn : 9.))) : target;
 		table.x[i] = p.x; table.y[i] = real_t(p.y + heights[i]); table.z[i] = p.z;
-		targets.move(table.units.at(i), p.x, p.z);
-		grid.dirty = true;
+		spatial.move(table.units.at(i), p.x, p.z);
 	}
 	bool set_path(PackedVector3Array p, PackedVector3Array r, PackedFloat32Array l) {
 		if (p.size() < 2 || p.size() != r.size() || p.size() != l.size() || l[0] != 0) return false;

@@ -7,7 +7,6 @@ struct DamageResolver {
 	td::CombatTable &table;
 	td::BuffStore &buffs;
 	td::CombatZones &zones;
-	td::CombatGrid &grid;
 	ObserverRegistry &registry;
 	EventBuffer &log;
 	const bool &open;
@@ -117,7 +116,7 @@ struct DamageResolver {
 			if (r.delivered() > 0.) { ++count; ++log.hits; }
 			++log.sequence;
 			if (r.killed) {
-				++log.kills; grid.dirty = true;
+				++log.kills;
 				// Expire source auras now. Physical slot reuse waits for the
 				// consumer, so death callbacks may still inspect the snapshot.
 				zones.retire(table, buffs, h);

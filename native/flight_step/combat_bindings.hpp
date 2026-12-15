@@ -32,6 +32,7 @@ inline void TDCombatWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("observe_view","request","handle","session","proxy","mask","dual","burn"), &TDCombatWorld::observe_view);
 	ClassDB::bind_method(D_METHOD("register_spatial","handle","order","simulation"), &TDCombatWorld::register_spatial);
 	ClassDB::bind_method(D_METHOD("clear_spatial"), &TDCombatWorld::clear_spatial);
+	ClassDB::bind_method(D_METHOD("actor_cells","center","radius"), &TDCombatWorld::actor_cells);
 	ClassDB::bind_method(D_METHOD("sync_spatial_actor","actor_id","key"), &TDCombatWorld::sync_spatial_actor);
 	ClassDB::bind_method(D_METHOD("spatial_buckets","center","radius","planar","actors","all","out"), &TDCombatWorld::spatial_buckets);
 	ClassDB::bind_method(D_METHOD("unregister_spatial","handle"), &TDCombatWorld::unregister_spatial);

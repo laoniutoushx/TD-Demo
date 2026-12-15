@@ -2,8 +2,7 @@
 #include "combat_vitals.hpp"
 #include "buff_timeline.hpp"
 #include <godot_cpp/variant/packed_vector2_array.hpp>
-#include "combat_grid.hpp"
-#include "combat_targets.hpp"
+#include "spatial_index.hpp"
 #include "combat_buffs.hpp"
 #include "combat_zones.hpp"
 #include <godot_cpp/variant/callable.hpp>
@@ -19,8 +18,7 @@ class TDCombatWorld : public RefCounted {
 	GDCLASS(TDCombatWorld, RefCounted)
 	CombatVitals vitals;
 	td::CombatTable &table = vitals.table;
-	td::CombatGrid grid;
-	td::CombatTargets targets;
+	td::SpatialIndex spatial;
 	td::BuffStore buffs;
 	td::CombatZones zones;
 	// Mixed formations include Boss actors. Keep one roster per source and
@@ -57,10 +55,10 @@ public:
 	static constexpr auto SPAN_CURSE = DamageResolver::SPAN_CURSE;
 	static constexpr auto SPAN_VIEWS = DamageResolver::SPAN_VIEWS;
 private:
-	MovementSystem motion{table, targets, grid};
+	MovementSystem motion{table, spatial};
 	ObserverRegistry registry{table, {}, 0, OBS_HIT_TRAITS};
 	EventBuffer log;
-	DamageResolver resolver{table, buffs, zones, grid, registry, log, open, session_id};
+	DamageResolver resolver{table, buffs, zones, registry, log, open, session_id};
 protected:
 	static void _bind_methods();
 public:
@@ -129,8 +127,8 @@ public:
 		if (open || table.units.spawned || capacity < 1 || capacity > 1000000) return false;
 		open = true; session_id = id;
 		reserve_rows(capacity);
-		targets.reserve(capacity); mixed.resize(capacity + 1); registry.observations.resize(capacity + 1);
-		motion.lanes.reserve(capacity); motion.heights.reserve(capacity); grid.reserve(capacity);
+		spatial.reserve(capacity); mixed.resize(capacity + 1); registry.observations.resize(capacity + 1);
+		motion.lanes.reserve(capacity); motion.heights.reserve(capacity);
 		log.deaths.reserve(capacity);
 		zones.reserve(capacity, std::min<size_t>(size_t(capacity) * 16, 65536));
 		buffs.reserve(capacity, std::min<size_t>(size_t(capacity) * 12, 65536));
@@ -161,19 +159,18 @@ public:
 	bool retire(Handle h) {
 		if (!valid(h)) return false;
 		registry.prepare(Row(h));
-		targets.remove(h);
+		spatial.remove(h);
 		release_mixed(h);
 		buffs.forget_handle_auras(h);
 		zones.retire(table, buffs, h);
 		buffs.clear(table, h);
-		grid.dirty = true;
 		return vitals.retire(h);
 	}
 	bool is_node_free(Handle h) const { return open && owns(h) && table.definition[Row(h)]; }
 	bool reconcile_aura(Handle h, unsigned spec, double radius, double low, double high) {
 		if (!is_node_free(h)) return false;
 		const Row i = Row(h);
-		return zones.reconcile(table, grid, buffs, h, spec, table.x[i], table.y[i], table.z[i], radius, low, high);
+		return zones.reconcile(table, spatial, buffs, h, spec, table.x[i], table.y[i], table.z[i], radius, low, high);
 	}
 	Ref<TDAuraRoster> owned_roster(Handle owner, unsigned spec) const {
 		Ref<TDAuraRoster> result;
@@ -435,7 +432,6 @@ public:
 		table.shell[i] = shell; table.shield[i] = shield;
 		table.flags[i] |= td::HAS_PROXY | (elite ? td::ELITE : 0) | (boss ? td::BOSS : 0);
 		table.team[i] = team;
-		grid.dirty = true;
 		return true;
 	}
 	// Apply campaign values without mutating the resource shared by other waves.
@@ -461,7 +457,6 @@ public:
 	bool mark_exit(Handle h) {
 		if (!is_node_free(h)) return false;
 		table.flags[Row(h)] &= ~td::ALIVE;
-		grid.dirty = true;
 		zones.retire(table, buffs, h);
 		// The mixed emitter disposes in ordered script membership order
 		// after loot and before logical death. retire() is its final guard.
@@ -534,7 +529,7 @@ public:
 	double route_height(Handle h) const { return is_node_free(h) ? motion.heights[Row(h)] : 0.; }
 	double route_yaw(Handle h) const { return valid(h) ? table.yaw[Row(h)] : 0.; }
 	// A spell can move a member between two queries in the same tick.
-	// Reuse motion.place() so targeting buckets and the radius grid see it at once.
+	// Reuse motion.place() so all spatial queries see it at once.
 	bool set_route_distance(Handle h, double distance, double lane, double height) {
 		if (!is_node_free(h) || motion.lengths.is_empty() || !std::isfinite(distance) ||
 				!std::isfinite(lane) || !std::isfinite(height)) return false;
@@ -605,30 +600,40 @@ public:
 		return finished;
 	}
 	bool register_spatial(Handle h, int64_t order, int64_t simulation) {
-		if (!is_node_free(h) || !targets.add(h, order, simulation)) return false;
-		targets.move(h, table.x[Row(h)], table.z[Row(h)]);
+		if (!is_node_free(h) || !spatial.add(h, order, simulation)) return false;
+		spatial.move(h, table.x[Row(h)], table.z[Row(h)]);
 		return true;
 	}
-	void clear_spatial() { targets.clear(); }
+	void clear_spatial() { spatial.clear(); }
+	Dictionary actor_cells(Vector3 center, double radius) const {
+		Dictionary buckets;
+		if (open) spatial.visit_actors(center.x, center.z, radius, [&](uint32_t key, const auto &ids) {
+			Array actors;
+			for (auto id : ids)
+				if (auto *unit = ObjectDB::get_instance(id)) actors.append(unit);
+			buckets[int64_t(key)] = actors;
+		});
+		return buckets;
+	}
 	void sync_spatial_actor(int64_t id, int64_t key) {
-		if (open) targets.sync_actor(id, key);
+		if (open) spatial.sync_actor(id, key);
 	}
 	void spatial_buckets(Vector3 center, double radius, bool planar, const Array &actors, bool all, Array out) {
 		if (!open || !center.is_finite() || !(radius >= 0.)) return;
-		const auto &hits = grid.query(table, center.x, center.y, center.z, radius, planar, false);
-		targets.begin_buckets(hits, center.x, center.z, radius, all);
+		const auto &hits = spatial.query(table, center.x, center.y, center.z, radius, planar, false);
+		spatial.begin_buckets(hits, center.x, center.z, radius, all);
 		for (int i = 0; i < actors.size(); ++i) {
 			const ObjectID id = actors[i];
-			targets.add_actor_hit(int64_t(uint64_t(id)), i);
+			spatial.add_actor_hit(int64_t(uint64_t(id)), i);
 		}
-		const int count = int(targets.finish_buckets());
+		const int count = int(spatial.finish_buckets());
 		out.resize(count);
 		for (int i = 0; i < count; ++i) {
-			const auto key = targets.at(i);
+			const auto key = spatial.at(i);
 			out[i] = key < 0 ? actors[int(-1-key)] : Variant(key);
 		}
 	}
-	bool unregister_spatial(Handle h) { return targets.remove(h); }
+	bool unregister_spatial(Handle h) { return spatial.remove(h); }
 	double remaining_path_distance(Handle h) const {
 		return valid(h) && !motion.lengths.is_empty() ? std::max(0., motion.lengths[motion.lengths.size()-1] * .98 - table.progress[Row(h)]) : INFINITY;
 	}
@@ -637,20 +642,20 @@ public:
 		PackedInt64Array out;
 		if (!open || !center.is_finite() || !(radius >= 0.) || !(low <= high) || motion.lengths.is_empty()
 				|| category < 0 || category > 2 || mode < 0 || mode > 5 || limit < 0) return out;
-		const auto &hits = grid.query(table, center.x, center.y, center.z, radius, planar, false);
-		const size_t count = targets.collect(table, hits, center.x, center.y, center.z, radius, low, high,
+		const auto &hits = spatial.query(table, center.x, center.y, center.z, radius, planar, false);
+		const size_t count = spatial.collect(table, hits, center.x, center.y, center.z, radius, low, high,
 				excluded_team, category, mode, limit, motion.lengths[motion.lengths.size()-1] * .98);
 		if (count) {
 			out.resize(count);
 			auto *p = out.ptrw();
-			for (size_t i = 0; i < count; ++i) p[i] = targets.at(i);
+			for (size_t i = 0; i < count; ++i) p[i] = spatial.at(i);
 		}
 		return out;
 	}
 	PackedInt64Array query_radius(Vector3 center, double radius, bool planar) {
 		PackedInt64Array out;
 		if (!open || !center.is_finite() || !std::isfinite(radius)) return out;
-		const auto &v = grid.query(table, center.x, center.y, center.z, radius, planar);
+		const auto &v = spatial.query(table, center.x, center.y, center.z, radius, planar);
 		if (!v.empty()) { out.resize(v.size()); std::copy(v.begin(), v.end(), out.ptrw()); }
 		return out;
 	}
@@ -711,7 +716,7 @@ public:
 			if (!valid(h) || (table.flags[Row(h)] & td::HAS_PROXY)) continue;
 			if (retire(h)) ++count;
 		}
-		if (count) grid.dirty = true;
+
 		return count;
 	}
 	Dictionary metrics() const {
@@ -753,7 +758,6 @@ public:
 		open = false;
 		log.deaths.clear();
 		while (!table.units.rows().empty()) retire(table.units.at(table.units.rows().back()));
-		grid.dirty = true;
 	}
 };
 } // namespace godot

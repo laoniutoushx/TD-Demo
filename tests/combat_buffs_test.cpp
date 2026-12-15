@@ -77,6 +77,41 @@ Handle create(CombatTable &t) {
 	t.base_speed[Row(h)] = t.stat[SPEED][Row(h)] = 4;
 	return h;
 }
+void spatial_order() {
+	CombatTable t;
+	SpatialIndex index;
+	index.reserve(16);
+	const auto a = create(t), b = create(t), c = create(t);
+	const uint32_t origin = 32768u | (32768u << 16);
+	assert(index.add(a, 2, 12));
+	index.move(a, 0, 0);
+	index.sync_actor(a, origin); // Same bits, different member type.
+	assert(index.add(b, 1, 11));
+	index.move(b, 0, 0);
+	index.sync_actor(99, origin);
+	auto check = [&](std::vector<Handle> expected) {
+		const auto &hits = index.query(t, 0, 0, 0, 0, true, false);
+		index.begin_buckets(hits, 0, 0, 0, false);
+		index.add_actor_hit(a, 0);
+		index.add_actor_hit(99, 1);
+		assert(index.finish_buckets() == expected.size());
+		for (size_t i = 0; i < expected.size(); ++i) assert(index.at(i) == expected[i]);
+	};
+	check({-2, b, -1, a});
+	index.sync_actor(a, -1);
+	check({b, -2, a});
+	assert(index.remove(b));
+	check({-2, a});
+	assert(index.query(t, 0, 0, 0, 0, false) == std::vector<Handle>({a, b, c}));
+	t.x[Row(a)] = -8.f;
+	t.y[Row(a)] = 3.f;
+	index.move(a, -8, 0);
+	assert(index.query(t, -8, 0, 0, 0, true, false) == std::vector<Handle>({a}));
+	assert(index.query(t, -8, 0, 0, 0, false, false).empty());
+	const auto &at_edge = index.query(t, -8, 0, 0, 3, false);
+	assert(at_edge.size() == 1 && at_edge.front() == a);
+	assert(index.query(t, 0, 0, 0, NAN, true).empty());
+}
 void validation() {
 	CombatTable t;
 	BuffStore s;
@@ -306,7 +341,7 @@ void strongest_slow() {
 void zones() {
 	CombatTable t;
 	BuffStore s;
-	CombatGrid grid;
+	SpatialIndex grid;
 	CombatZones zones;
 	prepare(s, t, 12);
 	grid.reserve(12);
@@ -341,7 +376,7 @@ void zones() {
 	// Move past both exact boundaries without crossing an XZ cell.
 	t.x[Row(target)] = std::nextafter(4.f, 5.f);
 	t.y[Row(upper)] = std::nextafter(1.f, 2.f);
-	assert(!grid.dirty && scan(a, 1));
+	assert(scan(a, 1));
 	assert(zones.active() == 1 && zones.exits == 2 && speed(target) == 4 && speed(upper) == 4);
 	t.x[Row(target)] = 4; t.y[Row(upper)] = 1;
 	assert(scan(a, 1) && scan(a, 2));
@@ -369,14 +404,13 @@ void zones() {
 void zone_reuse() {
 	CombatTable t;
 	BuffStore s;
-	CombatGrid grid;
+	SpatialIndex grid;
 	CombatZones zones;
 	prepare(s, t, 4);
 	zones.reserve(4, 8);
 	grid.reserve(4);
 	const auto a = create(t), b = create(t);
 	auto scan = [&](Handle source) {
-		grid.dirty = true;
 		return zones.reconcile(t, grid, s, source, ARMOR_AURA, 0, 0, 0, 0, 0, 0);
 	};
 	assert(scan(a) && scan(b) && zones.active() == 4 && s.active() == 4);
@@ -398,7 +432,7 @@ void zone_mass_exits() {
 	constexpr size_t n = 1000;
 	CombatTable t;
 	BuffStore s;
-	CombatGrid grid;
+	SpatialIndex grid;
 	CombatZones zones;
 	prepare(s, t, n);
 	grid.reserve(n);
@@ -559,6 +593,7 @@ void no_allocations() {
 } // namespace
 
 int main() {
+	spatial_order();
 	validation();
 	renewal();
 	stacks_and_aura();
