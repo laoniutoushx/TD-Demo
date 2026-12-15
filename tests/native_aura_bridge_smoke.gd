@@ -137,11 +137,9 @@ func _run() -> void:
 	var half := PackedVector2Array([Vector2(1, 1)])
 	var origin: Vector3 = _world.position_at(ids[0])
 	var mixed := [ids[0], ids[3], ids[1], self, ids[2]]
-	_check(_world.gather_meteor(mixed, 0, origin, 0.0, half, hits, offsets, true) == 3 and
+	_check(_world.gather_meteor(mixed, 0, origin, 0.0, half, hits, offsets) == 3 and
 		hits == [ids[0], ids[1]] and offsets == [1, 3], "meteor inclusive hull, gaps and actor boundary")
-	_check(_world.gather_meteor(mixed, 1, origin, 0.0, half, hits, offsets, false) == 1 and
-		hits.is_empty(), "meteor uncommitted suffix")
-	_check(_world.gather_meteor(mixed, 0, origin, 0.0, half, hits, hits, true) == -1, "reject aliased scratch")
+	_check(_world.gather_meteor(mixed, 0, origin, 0.0, half, hits, hits) == -1, "reject aliased scratch")
 	var stats = load("res://System/combat/native_spawn_stats.gd").new()
 	_speed = registry.get_enemy_aura(&"enemy_aura_speed").duplicate(true)
 	# An unregistered runtime copy must retain its compatibility lease.
@@ -298,7 +296,7 @@ func _observer_mutations(unit: Variant) -> void:
 		if key != "OBS_HIT_TRAITS":
 			_check(_world.observer_mask(unit.runtime.vitals_handle) == bit, "write " + key)
 			_check(_world.gather_meteor([unit.runtime.vitals_handle], 0, Vector3.ZERO, 1000.0,
-				PackedVector2Array([Vector2.ONE]), [], [], true) == 0, "meteor observed boundary " + key)
+				PackedVector2Array([Vector2.ONE]), [], []) == 0, "meteor observed boundary " + key)
 		_check(policy.mask(unit, probe, probe) == bit, "add " + key)
 		match key:
 			"OBS_TEMP_SHIELD": unit.runtime.remove_temporary_shield(123)
@@ -375,43 +373,33 @@ func _impact_contract(h: int, second: int, ice: Variant) -> void:
 	var svc: Variant = _battle.resolve_buff_service()
 	if svc._timeline == null:
 		return # Reference profile uses the script heap.
-	var batch = load("res://System/combat/meteor_status_batch.gd")
 	var source := RefCounted.new()
 	var other := RefCounted.new()
 	var lid: int = svc._next_lease_id
-	var targets := [h, h, self]
-	var count: int = batch.submit(svc, ice, source, targets, 0)
-	_check(count == 1 and svc._leases.has(lid), "first slow stops before repeated handle")
-	if count != 1 or not svc._leases.has(lid):
-		return
+	svc.acquire_impact_batch(ice, source, [h])
+	_check(svc._leases.has(lid), "initial timed slow")
 	var entry: Dictionary = svc._leases[lid]
 	var generation: int = entry.expire_gen
-	_check(batch.submit(svc, ice, source, targets, 1) == 1 and entry.expire_gen == generation,
-		"equal deadline leaves generation unchanged")
-	_check(batch.submit(svc, ice, other, targets, 1) == 0, "second source falls back")
+	svc.acquire_impact_batch(ice, source, [h])
+	_check(entry.expire_gen == generation, "equal deadline leaves generation unchanged")
 	svc.advance(0.25)
-	_check(batch.submit(svc, ice, source, targets, 1) == 1 and entry.expire_gen == generation + 1,
-		"refresh advances expiry generation")
+	svc.acquire_impact_batch(ice, source, [h])
+	_check(entry.expire_gen == generation + 1, "refresh advances expiry generation")
 	svc.advance(ice.duration - 0.25)
 	_check(svc._leases.has(lid), "old deadline ignored")
 	svc.advance(0.25)
 	_check(not svc._leases.has(lid) and _world.ordered_lease_count() == 0, "single final expiry")
-	_check(batch.submit(svc, ice, source, [h], 0, true) == 1, "mixed initial")
-	_check(batch.submit(svc, ice, source, [h, second, h], 0, true) == 2, "renew then new, repeated handle boundary")
-	_check(batch.submit(svc, ice, other, [h, second], 0, true) == 2, "two independent sources")
+	svc.acquire_impact_batch(ice, source, [h, second, h])
+	svc.acquire_impact_batch(ice, other, [h, second])
 	_check(_world.ordered_lease_count() == 4, "four ordered claims")
 	var view = _pool.borrow(h)
 	_check(svc._valid_impact_view(view, h) and not svc._valid_impact_view(view, second), "view identity")
 	_check(not _world.impact_view_valid(h, view.world_session + 1), "reject stale session")
-	_check(batch.submit(svc, ice, other, [h], 0, true) == 0, "mixed stops at borrowed view")
 	var calls := [0]
 	var listener := func(_target, _id, _key): calls[0] += 1
 	svc.buff_updated.connect(listener)
-	var previous: int = CombatRuntime.meteor_trial
-	for stage in [4, 5, 6]:
-		CombatRuntime.meteor_trial = stage
+	for repeat in 3:
 		svc.acquire_impact_batch(ice, source, [view, view])
-	CombatRuntime.meteor_trial = previous
 	svc.buff_updated.disconnect(listener)
 	_check(calls[0] == 6 and _world.ordered_lease_count() == 4, "observed renewals emit once each")
 	_pool._finish_picks()

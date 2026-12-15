@@ -49,3 +49,13 @@ class CombatProtocol(unittest.TestCase):
         self.assertFalse(measure(samples, "skills", 9.9)["passed"])
         samples["B"][0] = 10.6
         self.assertFalse(measure(samples, "skills", 11)["passed"])
+
+    def test_retired_paths(self):
+        runtime = (ROOT / "System/combat/combat_runtime.gd").read_text("utf8")
+        self.assertNotIn("meteor_trial", runtime)
+        self.assertNotIn("--m4-meteor", runtime)
+        self.assertNotIn("managed-skill-projectiles", runtime)
+        self.assertNotIn("TDCombatVitals", runtime)
+        self.assertNotIn("TDCombatVitals", (NATIVE / "flight_step.cpp").read_text("utf8"))
+        self.assertNotIn("entt", (NATIVE / "combat_entities.cpp").read_text("utf8").lower())
+        self.assertFalse((NATIVE / "third_party/entt/entt.hpp").exists())

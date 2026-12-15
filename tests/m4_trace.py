@@ -14,7 +14,7 @@ WORK = dict(hits="damaging_hits", area_queries="skill_area_queries",
             reinforcements="reinforcements", kills="kills")
 REGULAR = "campaign_regular_1000"
 EXTREME = "campaign_extreme_1000"
-WORLD_ABI = 16
+WORLD_ABI = 17
 # Values are in microseconds. Both profiles require real-time 60 Hz simulation.
 FRAME_LIMITS = {REGULAR: (16670, 22000, 33300, 50000, 1.15),
                 EXTREME: (33300, 50000, 66700, 100000, 2.1)}

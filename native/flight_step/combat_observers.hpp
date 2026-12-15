@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 namespace godot {
 struct ObserverRegistry {
 	using Handle = td::Handle;

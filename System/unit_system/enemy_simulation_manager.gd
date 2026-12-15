@@ -31,13 +31,18 @@ var roster_growths := 0
 var _kernel = preload("res://System/unit_system/enemy_movement_kernel.gd").new() if CombatRuntime.has(&"movement-kernel") else null
 
 
+func _new_world() -> RefCounted:
+	var world: RefCounted = ClassDB.instantiate(&"TDCombatWorld")
+	return world if world.start_session(get_instance_id(), 2048) else null
+
+
 func _ready() -> void:
-	if CombatRuntime.has(&"native-vitals") and ClassDB.class_exists(&"TDCombatVitals"):
-		_vitals = battle.world if battle != null and battle.world != null else ClassDB.instantiate(&"TDCombatVitals")
+	if CombatRuntime.has(&"native-vitals") and ClassDB.class_exists(&"TDCombatWorld"):
+		_vitals = battle.world if battle != null and battle.world != null else _new_world()
 		if _kernel != null and CombatRuntime.has(&"quiet-regen") and BaseUnit._split_vitals:
 			_kernel.vitals = _vitals
-	if "--native-magic" in OS.get_cmdline_user_args() and ClassDB.class_exists(&"TDCombatVitals"):
-		_magic = ClassDB.instantiate(&"TDCombatVitals")
+	if CombatRuntime.has(&"native-magic") and ClassDB.class_exists(&"TDCombatWorld"):
+		_magic = _new_world()
 	if CombatRuntime.has(&"unit-pool"):
 		_enemies.resize(2048)
 		# A reserve, never a population limit. Record any overflow in the run.

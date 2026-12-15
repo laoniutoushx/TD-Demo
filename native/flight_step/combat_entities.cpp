@@ -1,15 +1,8 @@
 #include "combat_entities.hpp"
 #include <atomic>
 #include <mutex>
-#define ENTT_NOEXCEPTION
-#include "third_party/entt/entt.hpp"
 
 namespace td {
-enum class Entity : uint64_t {};
-struct EntityStore::Impl {
-	entt::basic_registry<Entity> registry;
-	std::vector<Entity> tokens;
-};
 // Preserve historical handles on the fast path. Reserve the upper half
 // of positive stamps for per-slot generations in long-running processes.
 // Gameplay order is CombatTable::birth, independent of handle values.
@@ -25,42 +18,31 @@ static uint64_t allocate_stamp(Row slot) {
 	auto &stamp = generations[slot];
 	return stamp > INT32_MAX ? 0 : stamp++;
 }
-EntityStore::EntityStore() : impl(new Impl) {}
-EntityStore::~EntityStore() = default;
-
 void EntityStore::reserve(size_t n) {
-	if (n <= handles.capacity()) return;
 	handles.reserve(n);
 	active.reserve(n);
 	order.reserve(n);
-	impl->tokens.reserve(n);
-	auto &reg = impl->registry;
-	reg.storage<Entity>().reserve(n);
-	// Exercise the sparse pages before combat. Never destroy a live entity
-	// while growing the reserve, even if its slot is in the middle.
-	if (!handles.empty()) return;
-	for (size_t i = 0; i < n; ++i) impl->tokens.push_back(reg.create());
-	for (size_t i = n; i-- > 0;) reg.destroy(impl->tokens[i]);
-	impl->tokens.clear();
+	free_slots.reserve(n);
 }
 
 Handle EntityStore::create() {
-	// Never recycle an exhausted slot: an old callback may still hold it.
-	auto token = impl->registry.create();
-	Row slot = Row(entt::to_entity(token));
-	uint64_t birth = allocate_stamp(slot);
-	while (!birth) {
-		token = impl->registry.create();
-		slot = Row(entt::to_entity(token));
+	Row slot;
+	uint64_t birth;
+	do {
+		if (free_slots.empty()) {
+			if (handles.size() >= UINT32_MAX) return 0;
+			slot = Row(handles.size());
+			if (handles.size() == handles.capacity()) ++growths;
+			handles.push_back(0);
+			order.push_back(0);
+		} else {
+			slot = free_slots.back();
+			free_slots.pop_back();
+			++reused;
+		}
+		// An exhausted slot is never pushed onto the free list again.
 		birth = allocate_stamp(slot);
-	}
-	if (slot >= handles.size()) {
-		if (slot >= handles.capacity()) ++growths;
-		handles.resize(slot + 1);
-		order.resize(slot + 1);
-		impl->tokens.resize(slot + 1);
-	} else ++reused;
-	impl->tokens[slot] = token;
+	} while (!birth);
 	order[slot] = Row(active.size());
 	active.push_back(slot);
 	++spawned;
@@ -71,12 +53,12 @@ bool EntityStore::destroy(Handle h) {
 	if (!valid(h)) return false;
 	const Row slot = Row(h), last = active.back();
 	// Same swap-removal order as EnemySimulationManager, independent of
-	// registry view order. Query registration order is tracked separately.
+	// slot reuse order. Query registration order is tracked separately.
 	active[order[slot]] = last;
 	order[last] = order[slot];
 	active.pop_back();
 	handles[slot] = 0;
-	impl->registry.destroy(impl->tokens[slot]);
+	free_slots.push_back(slot);
 	++retired;
 	return true;
 }

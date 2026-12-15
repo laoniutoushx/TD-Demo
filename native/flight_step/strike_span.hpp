@@ -14,7 +14,6 @@ inline Vector4i TDCrowdBuffer::strike_span(const Array &snapshots, Dictionary pa
 	const Ref<RefCounted> owner = ctx["vitals"];
 	CombatVitals *vitals = nullptr;
 	if (auto *world = Object::cast_to<TDCombatWorld>(owner.ptr())) vitals = &world->vital_store();
-	else if (auto *adapter = Object::cast_to<TDCombatVitals>(owner.ptr())) vitals = &adapter->vital_store();
 	if (!timeline.is_valid() || !vitals) return result;
 	const double duration = ctx["duration"], now = ctx["now"], cutoff = ctx["cutoff"];
 	const double fallback = ctx["resistance"];

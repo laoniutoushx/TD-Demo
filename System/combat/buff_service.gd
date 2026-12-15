@@ -1042,15 +1042,7 @@ func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: A
 	var cursor := 0
 	while cursor < targets.size():
 		var member: Variant = targets[cursor]
-		if CombatRuntime.meteor_trial in [3, 6] and member is int and not _views.has(member):
-			if detail: CpuDetail.push("submit")
-			var consumed := preload("res://System/combat/meteor_status_batch.gd").submit(self, definition, source, targets, cursor, CombatRuntime.meteor_trial == 6)
-			if detail: CpuDetail.pop()
-			if consumed > 0:
-				cursor += consumed
-				continue
-			if Pressure.enabled:
-				Pressure.count("meteor_status_fallback")
+
 		cursor += 1
 		var target: Variant = member
 		if member is int:
@@ -1073,7 +1065,7 @@ func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: A
 		var renewed: bool = (prepared != null and is_instance_valid(source) and target is Node
 				and target.get_script() != null
 				and (target.get_script().resource_path == "res://Unit/enemy/enemy.gd"
-					or (CombatRuntime.meteor_trial >= 4 and proxy and _valid_impact_view(target, member)))
+					or (CombatRuntime.candidate and proxy and _valid_impact_view(target, member)))
 				and prepared.validated_definition == definition
 				and prepared.validation_epoch == _asset_validation_epoch and _expiry_display_depth == 0
 				and definition.group_id == &"move_slow" and definition.controls.is_empty()
@@ -1085,7 +1077,7 @@ func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: A
 			refreshed += 1
 			continue
 		if detail:
-			preload("res://System/combat/meteor_status_batch.gd").diagnose(self, target, definition, source)
+			BuffScriptRuntime.diagnose_impact(self, target, definition, source)
 			CpuDetail.push("acquire")
 		acquire(definition, source, target, empty, prepared, false)
 		if detail: CpuDetail.pop()

@@ -450,7 +450,7 @@ func _finish(reason: String) -> void:
 		"renderer": RenderingServer.get_current_rendering_method(), "quality": _main.config.graphics_quality,
 		"size": str(get_window().size), "seed": SEED, "draft_sequence": _draft_sequence}
 	var classes := []
-	for registered in [&"TDCombatWorld", &"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery", &"TDHudGeometry", &"TDBuffTimeline", &"TDCombatVitals"]:
+	for registered in [&"TDCombatWorld", &"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery", &"TDHudGeometry", &"TDBuffTimeline"]:
 		if ClassDB.class_exists(registered):
 			classes.append(registered)
 	report["native_classes"] = classes

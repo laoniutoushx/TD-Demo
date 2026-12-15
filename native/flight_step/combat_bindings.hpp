@@ -1,14 +1,38 @@
 #pragma once
 namespace godot {
 inline void TDCombatWorld::_bind_methods() {
-	bind_vitals<TDCombatWorld>();
+	ClassDB::bind_method(D_METHOD("sync_defense","handle","layered","element","taken","resist","crit_resist","crit_reduction","percent","ratio","mana"), &TDCombatWorld::sync_defense);
+	ClassDB::bind_method(D_METHOD("set_defense_stat","handle","key","value"), &TDCombatWorld::set_defense_stat);
+	ClassDB::bind_method(D_METHOD("layers","handle"), &TDCombatWorld::layers);
+	ClassDB::bind_method(D_METHOD("shell_at","handle"), &TDCombatWorld::shell_at);
+	ClassDB::bind_method(D_METHOD("shield_at","handle"), &TDCombatWorld::shield_at);
+	ClassDB::bind_method(D_METHOD("set_shell","handle","value"), &TDCombatWorld::set_shell);
+	ClassDB::bind_method(D_METHOD("set_shield","handle","value"), &TDCombatWorld::set_shield);
+	ClassDB::bind_method(D_METHOD("set_armor","handle","value"), &TDCombatWorld::set_armor);
+	ClassDB::bind_method(D_METHOD("armor_at","handle"), &TDCombatWorld::armor_at);
+	ClassDB::bind_method(D_METHOD("set_slow_group","handle","active"), &TDCombatWorld::set_slow_group);
+	ClassDB::bind_method(D_METHOD("sync_speed","handle","speed","base"), &TDCombatWorld::sync_speed);
+	ClassDB::bind_method(D_METHOD("reserve_rows", "capacity"), &TDCombatWorld::reserve_rows);
+	ClassDB::bind_method(D_METHOD("capacity_growths"), &TDCombatWorld::capacity_growths);
+	ClassDB::bind_method(D_METHOD("sync_recovery","handle","id","maximum","flat","pct","mana"), &TDCombatWorld::sync_recovery);
+	ClassDB::bind_method(D_METHOD("attach", "health"), &TDCombatWorld::attach);
+	ClassDB::bind_method(D_METHOD("valid", "handle"), &TDCombatWorld::valid);
+	ClassDB::bind_method(D_METHOD("health", "handle"), &TDCombatWorld::health);
+	ClassDB::bind_method(D_METHOD("set_health", "handle", "value"), &TDCombatWorld::set_health);
+	ClassDB::bind_method(D_METHOD("retire", "handle"), &TDCombatWorld::retire);
+	ClassDB::bind_method(D_METHOD("set_magic", "handle", "taken", "resist", "cap"), &TDCombatWorld::set_magic);
+	ClassDB::bind_method(D_METHOD("magic", "handle", "base", "element", "bonus", "curse", "pen"), &TDCombatWorld::magic);
+	ClassDB::bind_method(D_METHOD("spell", "handle", "damage", "outgoing", "element", "bonus", "curse",
+			"pen", "crit_chance", "crit_multiplier", "crit_resist", "crit_reduction", "rng", "result"),
+			&TDCombatWorld::spell);
+	ClassDB::bind_method(D_METHOD("spell_counts"), &TDCombatWorld::spell_counts);
+	ClassDB::bind_method(D_METHOD("spell_stop_reason"), &TDCombatWorld::spell_stop_reason);
+	ClassDB::bind_method(D_METHOD("spell_prefix", "targets", "start", "config", "rng"), &TDCombatWorld::spell_prefix);
+	ClassDB::bind_method(D_METHOD("commit_prefix", "handles", "damage"), &TDCombatWorld::commit_prefix);
 	ClassDB::bind_method(D_METHOD("status_target_spec","handle","needs_movement"), &TDCombatWorld::status_target_spec);
 	ClassDB::bind_method(D_METHOD("impact_view_clear","handle","session","proxy"), &TDCombatWorld::impact_view_clear);
 	ClassDB::bind_method(D_METHOD("impact_view_valid","handle","session"), &TDCombatWorld::impact_view_valid);
-	ClassDB::bind_method(D_METHOD("commit_mixed_slows","targets","start","specs","lids","tokens","duration","leases"), &TDCombatWorld::commit_mixed_slows);
-	ClassDB::bind_method(D_METHOD("impact_specs","members","start"), &TDCombatWorld::impact_specs);
-	ClassDB::bind_method(D_METHOD("commit_impact","members","start","specs","lids","tokens","generations","duration","now","timeline","leases"), &TDCombatWorld::commit_impact);
-	ClassDB::bind_method(D_METHOD("gather_meteor","members","start","origin","radius","half","hits","offsets","compact"), &TDCombatWorld::gather_meteor);
+	ClassDB::bind_method(D_METHOD("gather_meteor","members","start","origin","radius","half","hits","offsets"), &TDCombatWorld::gather_meteor);
 	ClassDB::bind_method(D_METHOD("bind_observers","handle","proxy","mask","dual","burn"), &TDCombatWorld::bind_observers);
 	ClassDB::bind_method(D_METHOD("bind_view_inputs","handle","session","proxy","callbacks","shields","evasion"), &TDCombatWorld::bind_view_inputs);
 	ClassDB::bind_method(D_METHOD("observer_mask","handle"), &TDCombatWorld::observer_mask);

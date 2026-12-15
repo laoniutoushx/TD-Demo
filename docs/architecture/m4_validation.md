@@ -714,10 +714,7 @@ candidate 采用 2，普通启动组保持原样。相对基线极限节省 5.56
 
 独立诊断中，极限陨石脚本命中 24,863 → 0，范围段含子调用 7.397 → 1.205 ms/步。选项 3 接管 602 次新减速和 21,252 次刷新，Buff 段从选项 2 的 2.781 降至 2.619 ms/步。首次诊断的选项 2 极限预热出现 TypedArray.has 类型错误，该轮作废。六组诊断重跑及 24 轮正式计时均未复现。最终包不带陨石参数的极限复验再次报错（.godot/c48check-extreme/engine.log），该次不计入有效样本。临时开启脚本调用栈后未复现，根因待查。
 
-```powershell
-python tests/run_m4_meteor.py .godot/c48release/game/TD-Demo.console.exe .godot/meteor-timing --rounds 3
-python tests/run_m4_meteor.py .godot/c48release/game/TD-Demo.console.exe .godot/meteor-detail --diagnostic
-```
+上述多档陨石试验仅适用于历史版本。ABI 17 已删除试验工具并固定 C4.1，现行复测方法见 [ABI 17](combat_abi17.md)。
 
 每次复测请换新输出目录，已有 summary.json 会复用。本轮计时汇总在 .godot/c48bench/comparison.json，诊断在 .godot/c48detail2。帧时、时钟漂移、脚本代理和 World 覆盖仍未通过 M4，未进入十分钟长测。
 

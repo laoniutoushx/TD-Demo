@@ -3,62 +3,39 @@ extends RefCounted
 ## Process-wide policy. Never change state ownership part way through a match.
 ## Reference A keeps the explicit flags of historical M3 diagnostics. Actual
 ## games and candidate B select coherent groups, never individual switches.
-const ABI := 16
-const GROUPS := {
-	&"motion": [
-		&"movement-kernel", &"native-corridor", &"native-crowd-buffer", &"pose-authority",
-		&"sparse-effects", &"vat-controls", &"native-ranges", &"merge-vat-surfaces", &"range-effects",
-		&"regen-ranges", &"preserve-ranges", &"incremental-corridor", &"native-shadows",
-		&"native-spatial", &"native-first", &"campaign-vat", &"sparse-hud", &"native-hud",
-		&"packed-vat-tiers", &"native-holds"
-	],
-	&"lifecycle": [
-		&"unit-pool", &"split-vitals", &"cache-enemy-layout", &"native-vitals", &"quiet-regen",
-		&"indexed-loot", &"vat-deaths", &"reuse-decals", &"native-buff-timeline"
-	],
-	&"combat": [
-		&"compact-modifiers", &"direct-aura", &"initial-aura", &"pure-span", &"aura-roster",
-		&"area-span", &"span-traits", &"shield-span", &"spell-prefix",
-		&"typed-pulse", &"fused-aura", &"shared-aura-source", &"native-overlap",
-		&"capped-aura", &"pulse-scratch", &"native-capped-aura", &"pulse-affixes", &"range-pulse",
-		&"skip-resolved-bursts", &"batch-impacts", &"splash-scratch", &"batch-starfall",
-		&"batch-skill-pulses", &"compact-damage-tags", &"reuse-hit-traits", &"batch-simple-hits"
-	],
-	&"controls": [
-		&"combat-batch", &"batch-sky-lightning", &"prepare-strike-hits", &"cast-scratch",
-		&"timed-control-store", &"flat-unit-control", &"cohort-stuns", &"native-stun-insert",
-		&"native-stun-resume", &"quiet-near-strikes", &"quiet-strikes", &"direct-movement-control",
-		&"packed-holds", &"group-deadlines", &"packed-strike-cues", &"joined-holds"
-	],
-	&"presentation": [
-		&"watch-vfx-lights", &"sleep-cold-bolts", &"stream-strikes", &"stream-strike-contacts",
-		&"mesh-strikes", &"native-stream", &"timed-scorch"
-	],
-}
-# Opt-in while parity and graphical performance are being measured.
-const PROJECTILE_FEATURES := [&"missile-multimesh", &"managed-skill-projectiles"]
-const DEFAULT_GROUPS := []
+const ABI := 17
+# Features are a compatibility lookup for callers. Candidate and the
+# explicit production rehearsal always select the complete Route D set.
+const ROUTE_D := [
+	&"movement-kernel", &"native-corridor", &"native-crowd-buffer", &"pose-authority",
+	&"sparse-effects", &"vat-controls", &"native-ranges", &"merge-vat-surfaces",
+	&"range-effects", &"regen-ranges", &"preserve-ranges", &"incremental-corridor",
+	&"native-shadows", &"native-spatial", &"native-first", &"campaign-vat",
+	&"sparse-hud", &"native-hud", &"packed-vat-tiers", &"native-holds",
+	&"unit-pool", &"split-vitals", &"cache-enemy-layout", &"native-vitals",
+	&"quiet-regen", &"indexed-loot", &"vat-deaths", &"reuse-decals",
+	&"native-buff-timeline", &"compact-modifiers", &"direct-aura", &"initial-aura",
+	&"pure-span", &"aura-roster", &"area-span", &"span-traits",
+	&"shield-span", &"spell-prefix", &"typed-pulse", &"fused-aura",
+	&"shared-aura-source", &"native-overlap", &"capped-aura", &"pulse-scratch",
+	&"native-capped-aura", &"pulse-affixes", &"range-pulse", &"skip-resolved-bursts",
+	&"batch-impacts", &"splash-scratch", &"batch-starfall", &"batch-skill-pulses",
+	&"compact-damage-tags", &"reuse-hit-traits", &"batch-simple-hits", &"combat-batch",
+	&"batch-sky-lightning", &"prepare-strike-hits", &"cast-scratch", &"timed-control-store",
+	&"flat-unit-control", &"cohort-stuns", &"native-stun-insert", &"native-stun-resume",
+	&"quiet-near-strikes", &"quiet-strikes", &"direct-movement-control", &"packed-holds",
+	&"group-deadlines", &"packed-strike-cues", &"joined-holds", &"watch-vfx-lights",
+	&"sleep-cold-bolts", &"stream-strikes", &"stream-strike-contacts", &"mesh-strikes",
+	&"native-stream", &"timed-scorch",
+]
 const REQUIRED := [&"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery",
-	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatVitals", &"TDCombatWorld",
+	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatWorld",
 	&"TDDamageCommand", &"TDDamageSpanRequest", &"TDDamageSpanResult", &"TDHitVisualBuffer"]
-# Candidate uses C4.1 independently of the aura/lifetime comparison.
-static var cpu_closure := "--combat-profile=candidate" in OS.get_cmdline_user_args() and "--m4-cpu-closure=off" not in OS.get_cmdline_user_args()
-# Stage 0 replays the pre-meteor control,
-# 1 keeps gap stops, 2 compacts hits and 3 also trials ordered slows.
-static var meteor_trial := _meteor_trial()
-
-
-static func _meteor_trial() -> int:
-	var args := OS.get_cmdline_user_args()
-	if "--combat-profile=candidate" in args:
-		for stage in [0, 1, 2, 3, 4, 5, 6]:
-			if "--m4-meteor=" + str(stage) in args:
-				return stage
-		return 4
-	return 0
-
-
+# Default remains on the previously shipped path until the independent
+# production gate passes. "default" is retained in historical capture logs.
 static var profile := "default"
+static var candidate := false
+static var cpu_closure := false
 static var native_ready := false
 static var native_failure := ""
 static var _attempted := false
@@ -69,29 +46,36 @@ static func _select() -> Dictionary:
 	if Engine.is_editor_hint():
 		return {}
 	var args := OS.get_cmdline_user_args()
-	var groups: Array = DEFAULT_GROUPS
 	var enabled := {}
-	for feature in PROJECTILE_FEATURES:
-		if "--" + String(feature) in args:
-			enabled[feature] = true
 	if "--combat-profile=reference" in args:
 		profile = "reference"
 		return enabled
-	if "--combat-profile=candidate" in args:
-		profile = "candidate"
-		groups = GROUPS.keys()
-	elif "--combat-profile=manual" in args or "--movement-kernel" in args or "--native-corridor" in args:
-		profile = "manual"
+	if "--combat-profile=candidate" in args or "--combat-profile=production" in args:
+		profile = "production" if "--combat-profile=production" in args else "candidate"
+		if ensure_native():
+			candidate = true
+			cpu_closure = true
+			for feature in ROUTE_D:
+				enabled[feature] = true
+		return enabled
+	# A project test script may request historical M3 switches. Ignore
+	# individual switches from the normal game and exported production.
+	var engine_args := OS.get_cmdline_args()
+	var script := engine_args.find("--script")
+	if script < 0:
+		script = engine_args.find("-s")
+	if script < 0 or script + 1 >= engine_args.size():
+		return enabled
+	var path := ProjectSettings.localize_path(engine_args[script + 1].simplify_path())
+	if not (path.begins_with("res://tests/") or path.begins_with("tests/")) or not path.ends_with(".gd"):
+		return enabled
+	if "--combat-profile=manual" in args or "--movement-kernel" in args or "--native-corridor" in args:
+		profile = "reference"
 		for arg in args:
 			if arg.begins_with("--"):
 				enabled[StringName(arg.trim_prefix("--"))] = true
 		if enabled.has(&"native-corridor") and not ensure_native():
 			return {}
-		return enabled
-	if not groups.is_empty() and ensure_native():
-		for group in groups:
-			for entry in GROUPS[group]:
-				enabled[entry] = true
 	return enabled
 
 

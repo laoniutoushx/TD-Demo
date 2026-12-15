@@ -1155,7 +1155,7 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 		Pressure.peak("skill_area_candidates_per_query", candidates.size())
 	var cursor := 0
 	var next_attempt := 0
-	var meteor := CombatRuntime.meteor_trial if handle_impacts and index != null and index.has_mixed_world() else 0
+	var meteor := CombatRuntime.candidate and handle_impacts and index != null and index.has_mixed_world()
 	var meteor_hits: Variant
 	var meteor_offsets: Variant
 	if meteor:
@@ -1164,7 +1164,7 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 			meteor_hits = []
 			meteor_offsets = []
 		else:
-			meteor = 0
+			meteor = false
 	while cursor < candidates.size():
 		var candidate: Variant = candidates[cursor]
 		cursor += 1
@@ -1177,7 +1177,7 @@ func skill_range_damage(skill: Skill, source: BaseUnit, target_position: Vector3
 				and meteor):
 			var start := cursor - 1
 			var end: int = index._world.gather_meteor(candidates, start, target_position, affect_range,
-				index._proxy_pool.meteor_half, meteor_hits, meteor_offsets, meteor >= 2)
+				index._proxy_pool.meteor_half, meteor_hits, meteor_offsets)
 			if end > start:
 				if Pressure.enabled:
 					Pressure.count("meteor_scans")

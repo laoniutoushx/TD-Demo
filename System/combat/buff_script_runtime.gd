@@ -586,3 +586,27 @@ static func acquire(service: BuffService, definition: BuffDefinition, source_tok
 		return CombatTypes.Lease.create(lid, gen, &"buff")
 	return service._install_lease(definition, source_token, target, target_id, context, source_ref, source_key,
 		group_key, group, lease_ids, is_new_group, lid, gen, duration, retain_handle)
+
+
+static func diagnose_impact(s: Variant, target: Object, definition: BuffDefinition, source: Object) -> void:
+	var tid := target.get_instance_id()
+	var group: Dictionary = s._groups.get(tid, {}).get(definition.group_id, {})
+	var entry: Dictionary = s._leases.get(group.get("source_map", {}).get(source.get_instance_id(), -1), {})
+	var reason := "same_source"
+	if target.is_queued_for_deletion() or not target.is_alive():
+		reason = "inactive"
+	elif s._is_immune(target, definition):
+		reason = "immune"
+	elif group.is_empty():
+		reason = "new_group"
+	elif not group.source_map.has(source.get_instance_id()):
+		reason = "other_source"
+	elif entry.is_empty() or entry.is_alias:
+		reason = "missing_or_alias"
+	elif not entry.context.is_empty():
+		reason = "context"
+	elif target.clazz != null:
+		var tier := 2 if target.clazz.is_boss else int(target.clazz.population_weight >= 2)
+		if entry.definition != s._resisted_enemy_buff(definition, target.clazz, tier):
+			reason = "changed_definition"
+	BuffService.Pressure.count("impact_full_" + reason)

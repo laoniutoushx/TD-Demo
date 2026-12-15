@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from check_m4_content import STALE_TARGET, excluded_dependencies, runtime_inputs, pose_violations, uid_violations, model_changes, fingerprint_assets, asset_changes
 
-from run_m4_campaign import (evaluate, main, native_failures, verify_export, ROSTERS, REGULAR,
+from run_m4_campaign import (capture_profile, evaluate, main, native_failures, verify_export, ROSTERS, REGULAR,
                              EXTREME, world_coverage, parity_failures)
 from export_m4_windows import sha256, restore_terrain_cache
 from run_m4_round import commands, joint_passed, gates, eligible, proof_references
@@ -85,6 +85,11 @@ class ResourceGate(unittest.TestCase):
         data[name] = repeat
         data["scale-move-1000-free-joint"]["pairs"].pop()
         self.assertFalse(joint_passed(data))
+
+    def test_opt_in_production_is_distinct_from_shipped_default(self):
+        self.assertEqual(capture_profile(["--", "--m4-tick-trace"]), "default")
+        self.assertEqual(capture_profile(["--", "--combat-profile=production"]), "production")
+        self.assertEqual(capture_profile(["--combat-profile=manual"]), "diagnostic")
 
     def test_production_reaches_contracts_and_joint_B(self):
         full = dict(commands(Path("out"), True, dict(regular="left", extreme="right")))
@@ -452,7 +457,7 @@ class CampaignGate(unittest.TestCase):
         flags = ["--native-corridor", "--native-ranges"]
         self.assertEqual(len(native_failures({}, flags)), 2)
         self.assertFalse(native_failures(dict(native_classes=["TDCorridor"], peaks=dict(native_range_rows=5)), flags))
-        vitals = dict(native_classes=["TDCombatVitals"], vitals_expected=1000, native_vitals=999)
+        vitals = dict(native_classes=["TDCombatWorld"], vitals_expected=1000, native_vitals=999)
         self.assertTrue(native_failures(vitals, ["--native-vitals"]))
         vitals["native_vitals"] = 1000
         self.assertFalse(native_failures(vitals, ["--native-vitals"]))

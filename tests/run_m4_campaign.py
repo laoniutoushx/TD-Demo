@@ -60,6 +60,8 @@ def verify_export(console):
 
 def capture_profile(flags):
     """Test instrumentation may be present even on a default-profile capture."""
+    if "--combat-profile=production" in flags:
+        return "production"
     if "--combat-profile=candidate" in flags:
         return "candidate"
     if all(arg == "--" or arg.startswith("--m4-") for arg in flags):
@@ -122,7 +124,7 @@ def native_failures(report, flags):
     required = {"--native-corridor": "TDCorridor", "--pose-authority": "TDEnemyPoses",
                 "--native-crowd-buffer": "TDCrowdBuffer", "--native-spatial": "TDSpatialQuery",
                 "--native-hud": "TDHudGeometry", "--native-buff-timeline": "TDBuffTimeline",
-                "--native-vitals": "TDCombatVitals"}
+                "--native-vitals": "TDCombatWorld"}
     errors = [f"missing {name}" for flag, name in required.items()
               if flag in flags and name not in report.get("native_classes", [])]
     if "--native-buff-timeline" in flags and not report.get("native_timeline"):
@@ -269,7 +271,7 @@ def main():
     profile = capture_profile(args.flags)
     if args.parity_reference:
         if args.story or args.soak or args.release_console or profile == "diagnostic":
-            parser.error("parity compares a candidate or default development replay only")
+            parser.error("parity compares a named or default development replay only")
         for item in ("--m4-tick-trace", "--m4-state-proof", "--m4-diagnostics", "--profile-pulse"):
             if item not in args.flags:
                 args.flags.append(item)
@@ -367,7 +369,7 @@ def main():
         failures.extend(export_failures)
     scenario = f"story_{args.story}" if args.story else args.scenario
     certifiable = profile != "diagnostic" and set(args.flags).issubset(
-        {"--", "--combat-profile=candidate", "--m4-tick-trace"})
+        {"--", f"--combat-profile={profile}", "--m4-tick-trace"})
     if args.soak and not certifiable:
         failures.append("diagnostic arguments cannot certify a soak")
     summary = dict(command=command, scenario=scenario, build=build, campaign=report, trace=trace, errors=errors[:25], soak=args.soak,

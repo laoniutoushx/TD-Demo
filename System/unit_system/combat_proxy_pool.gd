@@ -90,7 +90,7 @@ static func attach_level(level: Node, context: Variant, y_limits := Vector2(-64,
 		pool.free()
 		return null
 	pool._catalog = catalog
-	if preload("res://System/combat/combat_runtime.gd").meteor_trial:
+	if preload("res://System/combat/combat_runtime.gd").candidate:
 		for i in bounds.size():
 			var half_size := bounds[i].grow(catalog.enemy_resource(i + 1).aabb_scale).size * 0.5
 			pool.meteor_half.append(Vector2(half_size.x, half_size.z))

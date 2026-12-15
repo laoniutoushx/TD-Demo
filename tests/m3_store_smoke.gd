@@ -10,9 +10,9 @@ func _initialize() -> void:
 
 
 func _check_vitals() -> void:
-	var a = ClassDB.instantiate(&"TDCombatVitals")
-	var b = ClassDB.instantiate(&"TDCombatVitals")
-	a.reserve_rows(2)
+	var a = ClassDB.instantiate(&"TDCombatWorld")
+	var b = ClassDB.instantiate(&"TDCombatWorld")
+	assert(a.start_session(101, 2) and b.start_session(102, 2))
 	var row = load("res://System/combat/unit_runtime.gd").new()
 	row.health = 50.25
 	row.armor_shell_remaining = 70.0
