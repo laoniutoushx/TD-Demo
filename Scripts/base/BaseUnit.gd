@@ -648,7 +648,10 @@ signal unit_take_damage_regist(callable: Callable)
 signal unit_take_damage_unregist(callable: Callable)
 
 ## Take Damage 回调处理（用于植入其他处理逻辑），先于回调函数执行（收到伤害 - 伤害目标单位，当前单位作为受到伤害单位，执行逻辑）
-var take_damage_callback_list: Array = []
+var take_damage_callback_list: Array = []:
+	set(value):
+		runtime.invalidate_view_inputs()
+		take_damage_callback_list = value
 
 # Register Callable Function to be called when other Component 
 func _on_unit_take_damage_regist(callable: Callable) -> void:

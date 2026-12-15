@@ -208,8 +208,11 @@ func _enter_adapter(unit: BaseUnit, handle: int) -> void:
 	if _buffs != null and _world.has_method(&"bind_observers"):
 		var policy: Variant = load("res://System/combat/view_observation.gd")
 		if not policy.bind().is_empty():
-			_world.bind_observers(handle, policy.mask(unit, _buffs, _roster.battle.rules),
+			_world.bind_observers(handle, unit.get_instance_id(), policy.mask(unit, _buffs, _roster.battle.rules),
 				_buffs.count_distinct_curse_groups(unit) >= 2, _buffs.has_active_group(unit, &"five_deity_burn"))
+			if unit.get(&"world_session") == _session and unit.runtime.vitals == _world and unit.runtime.vitals_handle == handle:
+				_world.bind_view_inputs(handle, _session, unit.get_instance_id(), unit.take_damage_callback_list,
+					unit.runtime.temporary_shields, unit.runtime.legacy_evasion_rolls)
 	if unit.is_in_group(&"selectable_units"):
 		unit.remove_from_group(&"selectable_units")
 

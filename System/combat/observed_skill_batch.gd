@@ -145,6 +145,23 @@ func _eligible(target: BaseUnit, world: Object) -> bool:
 		and _buffs.hit_traits_for_damage(target.get_instance_id()) == 0)
 
 
+func _authorize(request: RefCounted, world: Object, h: int) -> bool:
+	var view := _index.existing_proxy(h)
+	if (not is_instance_valid(view) or not view.runtime.vitals_borrowed or view.runtime.vitals != world
+			or not view.is_alive() or view.is_queued_for_deletion() or not view.is_inside_tree()
+			or view.runtime.vitals_handle != h or view.get_meta(&"_world_proxy", 0) != h
+			or view.get(&"world_session") != _battle.session_id):
+		return false
+	if Observation.bind().is_empty():
+		return false
+	var mask := Observation.mask(view, _buffs, _battle.rules)
+	if mask != 0:
+		return false
+	return world.observe_view(request, h, _battle.session_id, view.get_instance_id(), mask,
+		_effect_bonus > 0 and _buffs.count_distinct_curse_groups(view) >= 2,
+		_compiler.command.melt != 1.0 and _buffs.has_active_group(view, &"five_deity_burn"))
+
+
 func _in_area(unit: BaseUnit, center: Vector3, radius: float) -> bool:
 	if _visited.has(unit.get_instance_id()) or unit.player_group == _source.player_group:
 		return false
@@ -372,15 +389,6 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 			mode |= int(bits.SPAN_INHERITED)
 	while cursor < limit:
 		_quiet_damage = _quiet_allowed
-		_compiler.command.script_deity_burn = false
-		if approved != 0:
-			var target := _index.existing_proxy(approved)
-			if not _eligible(target, _world):
-				break
-			if _compiler.command.melt != 1.0 and _buffs.has_active_group(target, &"five_deity_burn"):
-				_compiler.command.script_deity_burn = true
-			if _quiet_damage and _battle.rules.has_damage_owner(target.get_instance_id()):
-				_quiet_damage = false
 		var audible: bool = is_instance_valid(SOS.main) and SOS.main.config.sound_volume > 0.0 and not CommonUtil.audio_throttled(
 				BaseUnit.DAMAGE_CONTACT_AUDIO, Time.get_ticks_msec())
 		var quiet: bool = not audible and _quiet_damage and (_splash == null or _splash.damage_type == DamageCtx.DamageType.NORMAL) and Pressure.proof == null and not Pressure.sample_damage_sources and (
@@ -391,18 +399,21 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 			var options := (mode | (int(bits.SPAN_AUDIO) if audible else 0)) if deferred else 0
 			if bonus > 0.0 and not reference:
 				options |= int(bits.SPAN_CURSE) if not bits.is_empty() else 32
-				var dual_view := approved != 0 and _buffs.count_distinct_curse_groups(_index.existing_proxy(approved)) >= 2
-				request.dual_curses(1.0 + bonus, 1.0 + bonus if dual_view else 1.0)
+				request.dual_curses(1.0 + bonus, 1.0)
 			var saturated := (_floating == null or _floating.normal_budget_full()) if deferred else quiet
-			if CpuDetail.damage: CpuDetail.push("native_span")
 			request.resume(cursor, saturated, approved, options)
+			if approved and not _authorize(request, _world, approved):
+				break
+			if CpuDetail.damage: CpuDetail.push("native_span")
 			consumed = _world.resolve_span(request, result)
 			if CpuDetail.damage: CpuDetail.pop()
 			if Pressure.enabled and bonus > 0.0 and consumed > 0:
 				Pressure.count_work(&"reference_curse_rows" if reference else &"native_curse_rows", consumed)
 		else:
-			if CpuDetail.damage: CpuDetail.push("native_packed")
 			request.resume(cursor, quiet, approved, 0)
+			if approved and not _authorize(request, _world, approved):
+				break
+			if CpuDetail.damage: CpuDetail.push("native_packed")
 			consumed = _world.resolve_span(request, result)
 			if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:
@@ -576,12 +587,10 @@ func _run(world: Object) -> int:
 	request.prepare(_compiler.command, _compiler.rng, _ids, channels)
 	while done < _ids.size():
 		var h: int = _ids[done]
-		var view := _index.existing_proxy(h)
-		if not _eligible(view, world):
-			break
-		_compiler.command.script_deity_burn = (_compiler.command.melt != 1.0 and _buffs.has_active_group(view, &"five_deity_burn"))
-		if CpuDetail.damage: CpuDetail.push("native_packed")
 		request.resume(done, false, h, 0)
+		if not _authorize(request, world, h):
+			break
+		if CpuDetail.damage: CpuDetail.push("native_packed")
 		var n: int = world.resolve_span(request, result)
 		if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:

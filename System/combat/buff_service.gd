@@ -1219,9 +1219,12 @@ func _valid_impact_view(target: Variant, member: Variant) -> bool:
 		return false
 	var h: int = target.world_handle
 	var tid: int = target.get_instance_id()
+	var battle: Variant = _aura_battle.get_ref() if _aura_battle != null else null
 	return (h != 0 and (not member is int or member == h) and target.get_meta(&"_world_proxy") == h
 			and _views.get(h) == tid and _attached.get(tid) == h and target._world == _aura_world
-			and _aura_world != null and _aura_world.impact_view_valid(h, target.world_session))
+			and battle != null and battle.accepting_events and not battle.rules.has_damage_owner(tid)
+			and hit_traits_for_damage(tid) == 0 and _aura_world != null
+			and _aura_world.impact_view_clear(h, target.world_session, tid))
 
 
 func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: Node, source: Object, proxy: bool) -> bool:
@@ -1255,15 +1258,10 @@ func _refresh_impact_slow(definition: BuffDefinition, source_id: int, target: No
 	_burn_cache.erase(tid)
 	entry.duration = effective.duration
 	group.definition = effective
-	var native := false
-	if proxy and CombatRuntime.meteor_trial >= 5 and entry.has("ordered_token") and _aura_catalog != null \
-			and not _aura_observable(buff_updated, &"_on_service_buff_updated"):
-		var view: Variant = target
-		native = _aura_world.renew_view_slow(view.world_handle, view.world_session, entry.ordered_token,
-			lid, _aura_catalog.ordered_id(effective, definition), effective.duration)
+	# C4.1 keeps the public timeline in charge of borrowed view refreshes.
 	if proxy and Pressure.enabled:
-		Pressure.count("impact_view_native" if native else "impact_view_fast")
-	_schedule_expire(lid, entry, effective.duration, native)
+		Pressure.count("impact_view_fast")
+	_schedule_expire(lid, entry, effective.duration, false)
 	if proxy:
 		_publish_script_recovery(target)
 	buff_updated.emit(target, effective.buff_id, &"move_slow")

@@ -60,7 +60,7 @@ private:
 	MovementSystem motion{table, targets, grid};
 	ObserverRegistry registry{table, {}, 0, OBS_HIT_TRAITS};
 	EventBuffer log;
-	DamageResolver resolver{table, buffs, zones, grid, registry, log, open};
+	DamageResolver resolver{table, buffs, zones, grid, registry, log, open, session_id};
 protected:
 	static void _bind_methods();
 public:
@@ -95,11 +95,24 @@ public:
 	PackedFloat64Array spell_prefix(const Array &targets, int start, const Dictionary &config,
 			const Ref<RandomNumberGenerator> &rng) { return vitals.spell_prefix(targets, start, config, rng); }
 	int64_t commit_prefix(const PackedInt64Array &handles, const PackedFloat64Array &damage) { return vitals.commit_prefix(handles, damage); }
-	void bind_observers(Handle h, uint32_t mask, bool dual, bool burn) { registry.bind_observers(h, mask, dual, burn); }
+	void bind_observers(Handle h, int64_t proxy, uint32_t mask, bool dual, bool burn) { registry.bind_observers(h, proxy, mask, dual, burn); }
+	bool bind_view_inputs(Handle h, int64_t session, int64_t proxy, const Array &callbacks,
+			const Dictionary &shields, const Dictionary &evasion) {
+		return impact_view_valid(h, session) && registry.bind_inputs(h, proxy, callbacks, shields, evasion);
+	}
 	int observer_mask(Handle h) const { return registry.observer_mask(h); }
 	void set_observer(Handle h, uint32_t bit, bool enabled) { registry.set_observer(h, bit, enabled); }
 	void set_observed_status(Handle h, bool traits, bool dual, bool burn) { registry.set_observed_status(h, traits, dual, burn); }
-	void observe_view(Handle h, uint32_t mask, bool dual, bool burn) { registry.observe_view(h, mask, dual, burn); }
+	bool observe_view(const Ref<TDDamageSpanRequest> &request, Handle h, int64_t session,
+			int64_t proxy, uint32_t mask, bool dual, bool burn) {
+		if (request.is_null()) return false;
+		request->observation = {};
+		if (!impact_view_valid(h, session) || !proxy || mask || request->approved != h) return false;
+		const auto &o = registry.observations[Row(h)];
+		if (o.handle != h || o.proxy != proxy || !o.inputs || o.mask) return false;
+		request->observation = {h, session, proxy, o.revision, resolver.submission + 1, dual, burn};
+		return true;
+	}
 	void set_view(Handle h, bool attached) { registry.set_view(h, attached); }
 	PackedInt64Array drain_deaths() { return log.drain_deaths(); }
 	int resolve_span(const Ref<TDDamageSpanRequest> &request, const Ref<TDDamageSpanResult> &result) {
@@ -147,6 +160,7 @@ public:
 	}
 	bool retire(Handle h) {
 		if (!valid(h)) return false;
+		registry.prepare(Row(h));
 		targets.remove(h);
 		release_mixed(h);
 		buffs.forget_handle_auras(h);
@@ -186,6 +200,8 @@ public:
 			if (!is_node_free(h) || !alive(h)) break;
 			const int spec = spec_id(h);
 			if (spec < 1 || spec > half.size()) break;
+			// This list is geometry only. A cached mask may stop a scan, never
+			// authorize a hit. resolve_span still needs a fresh observation.
 			if (!unborrowed_row(h) && observer_mask(h) != 0) break;
 			const auto extent = half[spec-1];
 			const auto d = (position_at(h) - origin).abs();
@@ -199,18 +215,15 @@ public:
 		}
 		return i;
 	}
+	bool impact_view_clear(Handle h, int64_t session, int64_t proxy) const {
+		if (!impact_view_valid(h, session)) return false;
+		const auto &view = registry.observations[Row(h)];
+		return proxy == view.proxy && registry.clear_now(h, view);
+	}
 	bool impact_view_valid(Handle h, int64_t session) const {
 		return open && session == session_id && is_node_free(h) && alive(h) &&
 			(table.flags[Row(h)] & td::BORROWED_VIEW);
 	}
-	bool renew_view_slow(Handle h, int64_t session, int64_t token, int64_t lid, int spec, double duration) {
-		return impact_view_valid(h, session) && observer_mask(h)==0 && lid>0 && spec>0 &&
-			!(table.flags[Row(h)] & (td::IMMUNE | td::MAGIC_IMMUNE | td::BOSS)) &&
-			!(table.block_mask(Row(h)) & (1u | 4u)) && duration>0 && std::isfinite(duration) &&
-			buffs.matches_ordered(token,h,lid,spec) && buffs.renew_ordered(token,duration);
-	}
-	// Commit only the callback-free prefix. Script publishes all deadlines in
-	// input order, including those of new claims that have no lease entry yet.
 	PackedInt64Array commit_mixed_slows(const Array &targets, int start, const PackedInt32Array &specs,
 			const PackedInt64Array &lids, const PackedInt64Array &tokens, double duration, const Dictionary &leases) {
 		PackedInt64Array out;

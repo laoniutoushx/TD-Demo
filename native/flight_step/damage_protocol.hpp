@@ -106,9 +106,19 @@ protected:
 	}
 };
 
+// A grant belongs to the first member of one contiguous submission.
+// Only World can issue it. Preparing or resuming a request discards it.
+struct TDObservationBatch {
+	td::Handle handle{};
+	int64_t session{}, proxy{};
+	uint64_t revision{}, submission{};
+	bool dual{}, burn{};
+};
+
 class TDDamageSpanRequest : public RefCounted {
 	GDCLASS(TDDamageSpanRequest, RefCounted)
 public:
+	TDObservationBatch observation;
 	Ref<TDDamageCommand> command;
 	Ref<RandomNumberGenerator> rng;
 	Array order;
@@ -124,6 +134,7 @@ public:
 
 	void prepare(const Ref<TDDamageCommand> &input, const Ref<RandomNumberGenerator> &random,
 			const Array &members, const Dictionary &buckets) {
+		observation = {};
 		command = input; rng = random; order = members; channels = buckets;
 		origin = Vector3(); radius = -1.; exclude = approved = 0;
 		start = mode = offset = 0; quiet = false;
@@ -140,6 +151,7 @@ public:
 		multipliers = weights; offset = first;
 	}
 	void resume(int cursor, bool silent, td::Handle view, int options) {
+		observation = {};
 		start = cursor; quiet = silent; approved = view; mode = options;
 	}
 protected:

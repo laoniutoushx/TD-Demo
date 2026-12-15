@@ -32,3 +32,33 @@ class CombatProtocol(unittest.TestCase):
         self.assertIn("TDCombatWorld : public RefCounted", world)
         self.assertNotRegex(world, r"\bCombatTable\s+\w+\s*;")
         self.assertNotIn("Ref<TDCombatVitals>", (NATIVE / "strike_span.hpp").read_text("utf8"))
+
+    def test_native_reflection_budget(self):
+        # Temporary upper bounds for the remaining Gen 1 migrations. New
+        # modules (including all observation and damage paths) start at zero.
+        remaining = {
+            "buff_timeline.hpp": 1,
+            "cohort_insert.hpp": 37,
+            "cohort_resume.hpp": 43,
+            "combat_step.hpp": 4,
+            "combat_vitals_core.hpp": 3,
+            "flight_step.cpp": 6,
+            "hud_geometry.hpp": 11,
+            "spell_prefix.hpp": 19,
+            "strike_span.hpp": 70,
+        }
+        reflection = re.compile(r"->\s*(?:get|set|call|callv|callp|get_indexed|set_indexed)\s*\(")
+        for path in NATIVE.rglob("*"):
+            relative = path.relative_to(NATIVE)
+            if "third_party" in relative.parts or path.suffix not in {".hpp", ".cpp", ".h", ".cc", ".inl"}:
+                continue
+            sites = reflection.findall(path.read_text("utf8"))
+            self.assertLessEqual(len(sites), remaining.get(relative.as_posix(), 0), str(relative))
+
+    def test_interleaved_release_limits(self):
+        from compare_combat_releases import measure
+        samples = {"A": [10, 10, 12], "B": [10.5, 10.5, 12]}
+        self.assertTrue(measure(samples, "skills", 10)["passed"])
+        self.assertFalse(measure(samples, "skills", 9.9)["passed"])
+        samples["B"][0] = 10.6
+        self.assertFalse(measure(samples, "skills", 11)["passed"])

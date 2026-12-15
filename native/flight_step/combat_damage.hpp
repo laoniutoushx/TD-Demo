@@ -11,11 +11,14 @@ struct DamageResolver {
 	ObserverRegistry &registry;
 	EventBuffer &log;
 	const bool &open;
+	const int64_t &session;
+	uint64_t submission = 0;
 	bool is_node_free(Handle h) const { return open && registry.is_node_free(h); }
 	enum Span { SPAN_AUDIO = 1, SPAN_CRIT = 2, SPAN_SHELL = 4, SPAN_INHERITED = 8, SPAN_PRESENT = 16, SPAN_CURSE = 32, SPAN_VIEWS = 64 };
 	// A span stops before the first unknown view or immediately after a hit
 	// needing script dispatch. No user code runs while the request is borrowed.
 	int resolve_span(const Ref<TDDamageSpanRequest> &request, const Ref<TDDamageSpanResult> &result) {
+		++submission;
 		if (!open || request.is_null() || result.is_null() || request->command.is_null()) return -1;
 		const auto &q = *request.ptr();
 		const auto &order = q.order;
@@ -36,7 +39,8 @@ struct DamageResolver {
 		td::Hit command;
 		PackedFloat64Array factors;
 		if (!q.command->snapshot(command, factors, rng)) return -1;
-		++registry.span_stamp;
+		const auto grant = q.observation;
+		request->observation = {};
 		result->reset();
 		int count = 0, silent = 0;
 		for (int k=start; k<end; ++k) {
@@ -47,22 +51,31 @@ struct DamageResolver {
 			if (q.radius >= 0. && ((table.flags[i] & td::IMMUNE) || (table.block_mask(i) & (1u | 8u))
 					|| Vector3(table.x[i], table.y[i], table.z[i]).distance_to(q.origin) > q.radius)) { ++count; continue; }
 			const auto &obs = registry.observations[i];
-			const bool checked = (mode & SPAN_VIEWS) && obs.handle == h && (!obs.stamp || obs.stamp == registry.span_stamp) && !obs.mask;
-			if ((table.flags[i] & td::BORROWED_VIEW) && !checked && (k != start || h != q.approved)) {
+			const bool explicit_grant = k == start && grant.handle == h && grant.session == session &&
+					grant.submission == submission && grant.proxy == obs.proxy && grant.revision == obs.revision &&
+					obs.handle == h && !obs.mask;
+			const bool borrowed = table.flags[i] & td::BORROWED_VIEW;
+			// Alias and signal mutations need not publish a revision, even
+			// between an explicit preflight and the first hit.
+			const bool needs_grant = k == start && q.approved != 0;
+			const bool checked = borrowed && (needs_grant ? explicit_grant : (mode & SPAN_VIEWS) != 0)
+					&& registry.clear_now(h, obs);
+			if (borrowed && !checked) {
 				result->blocked = h;
 				break;
 			}
 			if (native_curses) {
 				command.curse_multiplier = (table.flags[i] & td::HAS_SCRIPT_CURSE)
-						? (checked ? (obs.dual ? q.dual_curse : 1.) : q.approved_curse) : (buffs.dual_curse(i) ? q.dual_curse : 1.);
+						? (checked ? ((explicit_grant ? grant.dual : obs.dual) ? q.dual_curse : 1.) : q.approved_curse) : (buffs.dual_curse(i) ? q.dual_curse : 1.);
 			} else command.curse_multiplier = multipliers.is_empty() ? 1. : multipliers[k-offset];
-			command.script_deity_burn = checked ? obs.burn : k == start && q.approved == h && q.command->script_deity_burn;
+			command.script_deity_burn = checked && (explicit_grant ? grant.burn : obs.burn);
 			const auto r = table.resolve(h, command, [&]() { return rng->randf(); }, true);
 			++count; ++log.events; ++log.sequence;
 			if (r.delivered() > 0.) ++log.hits;
 			const bool crit = r.critical || (mode & SPAN_INHERITED);
-			const bool silent_hit = q.quiet && !crit && !r.broken && !q.channels.has(-int64_t(h));
-			const bool present = (mode & SPAN_PRESENT) && (!crit || (mode & SPAN_CRIT))
+			const bool can_defer = !checked || (mode & SPAN_VIEWS);
+			const bool silent_hit = can_defer && q.quiet && !crit && !r.broken && !q.channels.has(-int64_t(h));
+			const bool present = can_defer && (mode & SPAN_PRESENT) && (!crit || (mode & SPAN_CRIT))
 					&& (!r.broken || (!crit && (mode & SPAN_SHELL) && !(table.flags[i] & td::BORROWED_VIEW)));
 			if (!r.outcome && !r.killed && (silent_hit || present)) {
 				// Ordinal includes silent rows, so event serials stay in order.
@@ -89,13 +102,14 @@ struct DamageResolver {
 			const Ref<RandomNumberGenerator> &rng, const Callable &on_hit) {
 		td::Hit command;
 		PackedFloat64Array factors;
+		++submission;
 		if (!open || input.is_null() || (!on_hit.is_null() && !on_hit.is_valid()) ||
 				!input->snapshot(command, factors, rng)) return -1;
 		int count = 0;
 
 		for (int k = 0; open && k < targets.size(); ++k) {
 			const Handle h = targets[k];
-			if (!is_node_free(h)) {
+			if (!is_node_free(h) || (table.flags[Row(h)] & td::BORROWED_VIEW)) {
 				++log.rejected;
 				continue;
 			}

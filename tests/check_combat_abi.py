@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 
+from m4_trace import WORLD_ABI
 from run_m4_contracts import ENGINE, ROOT
 
 
@@ -23,7 +24,7 @@ func _initialize():
     var runtime = load("res://combat_runtime.gd")
     assert(runtime.native_failure == "{failure}")
     assert(runtime.has(&"native-vitals") == {str(not failure).lower()})
-    assert(runtime.snapshot().abi == {0 if failure else 13})
+    assert(runtime.snapshot().abi == {0 if failure else WORLD_ABI})
     print("COMBAT_ABI_OK")
     quit()
 """)
@@ -39,7 +40,7 @@ func _initialize():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--legacy", type=Path, help="Directory containing the frozen ABI 12 extension")
+    parser.add_argument("--legacy", type=Path, help="Directory containing the frozen older extension")
     args = parser.parse_args()
     probe(None, "missing extension descriptor")
     if args.legacy:

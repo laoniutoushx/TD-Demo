@@ -1,5 +1,5 @@
 extends RefCounted
-## Snapshot once per generation. Subsequent changes publish only their own bit.
+## Write-through bits can reject a view. Only a live check can authorize it.
 static var bits := {}
 
 static func bind() -> Dictionary:

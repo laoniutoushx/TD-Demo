@@ -94,11 +94,24 @@ func bind_vitals(store: Object) -> void:
 				store.set_shield(handle, shield)
 
 
-var temporary_shields: Dictionary[int, float] = {}
+var temporary_shields: Dictionary[int, float] = {}:
+	set(value):
+		invalidate_view_inputs()
+		temporary_shields = value
 var shield_expiry: Dictionary[int, Callable] = {}
 var legacy_critical_rolls: Dictionary[int, ProbabilityController] = {}
 var legacy_critical_multipliers: Dictionary[int, float] = {}
-var legacy_evasion_rolls: Dictionary[int, ProbabilityController] = {}
+var legacy_evasion_rolls: Dictionary[int, ProbabilityController] = {}:
+	set(value):
+		invalidate_view_inputs()
+		legacy_evasion_rolls = value
+
+
+func invalidate_view_inputs() -> void:
+	# Replacing an exported container severs the native read-through alias.
+	# Keep the handle borrowed but require a new binding before batching.
+	if vitals_borrowed and vitals != null and vitals.has_method(&"set_view"):
+		vitals.set_view(vitals_handle, true)
 
 
 func publish_observer(bit: StringName, active: bool) -> void:

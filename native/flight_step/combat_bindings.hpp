@@ -2,13 +2,14 @@
 namespace godot {
 inline void TDCombatWorld::_bind_methods() {
 	bind_vitals<TDCombatWorld>();
+	ClassDB::bind_method(D_METHOD("impact_view_clear","handle","session","proxy"), &TDCombatWorld::impact_view_clear);
 	ClassDB::bind_method(D_METHOD("impact_view_valid","handle","session"), &TDCombatWorld::impact_view_valid);
-	ClassDB::bind_method(D_METHOD("renew_view_slow","handle","session","token","lid","spec","duration"), &TDCombatWorld::renew_view_slow);
 	ClassDB::bind_method(D_METHOD("commit_mixed_slows","targets","start","specs","lids","tokens","duration","leases"), &TDCombatWorld::commit_mixed_slows);
 	ClassDB::bind_method(D_METHOD("impact_specs","members","start"), &TDCombatWorld::impact_specs);
 	ClassDB::bind_method(D_METHOD("commit_impact","members","start","specs","lids","tokens","generations","duration","now","timeline","leases"), &TDCombatWorld::commit_impact);
 	ClassDB::bind_method(D_METHOD("gather_meteor","members","start","origin","radius","half","hits","offsets","compact"), &TDCombatWorld::gather_meteor);
-	ClassDB::bind_method(D_METHOD("bind_observers","handle","mask","dual","burn"), &TDCombatWorld::bind_observers);
+	ClassDB::bind_method(D_METHOD("bind_observers","handle","proxy","mask","dual","burn"), &TDCombatWorld::bind_observers);
+	ClassDB::bind_method(D_METHOD("bind_view_inputs","handle","session","proxy","callbacks","shields","evasion"), &TDCombatWorld::bind_view_inputs);
 	ClassDB::bind_method(D_METHOD("observer_mask","handle"), &TDCombatWorld::observer_mask);
 	ClassDB::bind_method(D_METHOD("set_observer","handle","bit","enabled"), &TDCombatWorld::set_observer);
 	ClassDB::bind_method(D_METHOD("set_observed_status","handle","traits","dual","burn"), &TDCombatWorld::set_observed_status);
@@ -27,7 +28,7 @@ inline void TDCombatWorld::_bind_methods() {
 	BIND_BITFIELD_FLAG(SPAN_CURSE);
 	BIND_BITFIELD_FLAG(SPAN_VIEWS);
 	ClassDB::bind_method(D_METHOD("missing_health_damage","handle","base","ratio"), &TDCombatWorld::missing_health_damage);
-	ClassDB::bind_method(D_METHOD("observe_view","handle","mask","dual","burn"), &TDCombatWorld::observe_view);
+	ClassDB::bind_method(D_METHOD("observe_view","request","handle","session","proxy","mask","dual","burn"), &TDCombatWorld::observe_view);
 	ClassDB::bind_method(D_METHOD("register_spatial","handle","order","simulation"), &TDCombatWorld::register_spatial);
 	ClassDB::bind_method(D_METHOD("clear_spatial"), &TDCombatWorld::clear_spatial);
 	ClassDB::bind_method(D_METHOD("sync_spatial_actor","actor_id","key"), &TDCombatWorld::sync_spatial_actor);

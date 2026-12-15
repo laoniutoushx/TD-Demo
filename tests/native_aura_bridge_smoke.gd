@@ -257,10 +257,29 @@ func _observer_mutations(unit: Variant) -> void:
 	var before := rng.state
 	var hp: float = _world.health(h)
 	req.prepare(cmd, rng, [h], {})
-	req.resume(0, true, h, flags.SPAN_VIEWS)
+	req.resume(0, true, 0, flags.SPAN_VIEWS)
 	_check(_world.resolve_span(req, result) == 0 and result.blocked == h and rng.state == before
 		and _world.health(h) == hp, "aliased callback bypassed preflight")
 	callbacks.erase(cb)
+	req.resume(0, true, h, flags.SPAN_VIEWS)
+	var shields: Dictionary = unit.runtime.temporary_shields
+	_check(_world.observe_view(req, h, unit.world_session, unit.get_instance_id(), 0, false, false),
+		"fresh grant before alias mutation")
+	shields[99] = 1.0
+	_check(_world.resolve_span(req, result) == 0 and result.blocked == h, "shield alias")
+	shields.erase(99)
+	req.resume(0, true, 0, flags.SPAN_VIEWS)
+	unit.health_changed.connect(cb)
+	_check(_world.resolve_span(req, result) == 0 and result.blocked == h, "direct connection")
+	unit.health_changed.disconnect(cb)
+	unit.set_meta(&"invulnerable", true)
+	_check(_world.resolve_span(req, result) == 0 and result.blocked == h, "direct immunity")
+	unit.remove_meta(&"invulnerable")
+	var rolls: Dictionary = unit.runtime.legacy_evasion_rolls
+	rolls[99] = load("res://Scripts/utils/ProbabilityController.gd").new(0.5)
+	_check(_world.resolve_span(req, result) == 0 and result.blocked == h, "evasion alias")
+	rolls.erase(99)
+	_check(rng.state == before and _world.health(h) == hp, "blocked views consumed RNG or HP")
 	var expected := 0
 	for key in ["OBS_TEMP_SHIELD", "OBS_DAMAGE_CB", "OBS_LEGACY_EVASION", "OBS_SIGNAL", "OBS_HIT_TRAITS", "OBS_RULE_OWNER", "OBS_META_IMMUNE"]:
 		var bit: int = flags[key]
@@ -297,6 +316,9 @@ func _observer_mutations(unit: Variant) -> void:
 	_check(policy.mask(unit, probe, probe) == flags.OBS_SIGNAL, "HUD signal")
 	unit.watch_vitals(unit.hud_state_changed, cb, false)
 	_check(policy.mask(unit, probe, probe) == 0, "remove HUD")
+	unit.take_damage_callback_list = []
+	_check(_world.observer_mask(h) == -1 and _world.resolve_span(req, result) == 0
+		and result.blocked == h and rng.state == before, "replaced container retained permission")
 
 
 func _same_generation(h: int) -> void:
