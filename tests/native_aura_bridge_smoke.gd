@@ -242,6 +242,25 @@ func _observer_mutations(unit: Variant) -> void:
 	var policy: Variant = load("res://System/combat/view_observation.gd")
 	var flags: Dictionary = policy.bind()
 	var cb := func(): pass
+	# Aliasing bypasses all write-through setters. A cached zero cannot
+	# authorize even a single hit or consume the first critical roll.
+	var h: int = unit.runtime.vitals_handle
+	var callbacks: Array = unit.take_damage_callback_list
+	callbacks.append(cb)
+	var cmd: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	cmd.category = 3
+	cmd.base = 1
+	cmd.crit_chance = 1
+	var req: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
+	var result: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
+	var rng := RandomNumberGenerator.new()
+	var before := rng.state
+	var hp: float = _world.health(h)
+	req.prepare(cmd, rng, [h], {})
+	req.resume(0, true, h, flags.SPAN_VIEWS)
+	_check(_world.resolve_span(req, result) == 0 and result.blocked == h and rng.state == before
+		and _world.health(h) == hp, "aliased callback bypassed preflight")
+	callbacks.erase(cb)
 	var expected := 0
 	for key in ["OBS_TEMP_SHIELD", "OBS_DAMAGE_CB", "OBS_LEGACY_EVASION", "OBS_SIGNAL", "OBS_HIT_TRAITS", "OBS_RULE_OWNER", "OBS_META_IMMUNE"]:
 		var bit: int = flags[key]

@@ -1,0 +1,28 @@
+{
+  "abi": 13,
+  "commit": "d7c3e5e",
+  "sha256": {
+    ".godot/r3-baseline/native-flight/flight_step.dll": "2d73691b5dc45bb863634a00af4c66c529af4f6a22718101a2e5007d508ed0c3",
+    ".godot/r3-baseline/native-flight/flight_step.gdextension": "f8235eef7c1fa3d182c97b14777a959a27fc434bd4c8a8dcd45db4c3879b4235",
+    ".godot/cleanup-contracts/contracts.json": "faf1fb8090748257e971c9b20db7c8cf8bdd6a52a9a742e74d23c48b22793f87",
+    ".godot/r2-standard-export/manifest.json": "46b58bbd112b39a727ceced66bb003651dd843be03a08676ffd5d1f3105ccb25",
+    ".godot/abi13-regular/frames.bin.events": "e20da3c097bcb07a10c0ae3dc5f928e65d78a5c550dcebb895fc33a0ab64b260",
+    ".godot/abi13-regular/frames.bin.events.jsonl": "571d96064ee3c5864e714aa13a451544ad799be16a570e948282f06528ae545b",
+    ".godot/abi13-regular/frames.bin.pre.events": "95baced10d2d678be513d73153c87af6c02f7197bcfd054955f4beb6ce958f55",
+    ".godot/abi13-regular/frames.bin.pre.events.jsonl": "faf0a662bb388afcd26e9f26dcd1a4c7e91849d04359d1d6319d6ce5913a1cac",
+    ".godot/abi13-regular/frames.bin.pre.rows": "de74e0b59e74767d807de273bc181cfe062dee4fab6784e2f605cf72c0507b5e",
+    ".godot/abi13-regular/frames.bin.proof": "ef11c6399547d80a91cd00c4fc2413deba01c787538a7bebf83d3e144933d2db",
+    ".godot/abi13-regular/frames.bin.rows": "9208fc8659f22fbc94dcd41f1c16e457186de59c9862946e8d6b776251d1c7e8",
+    ".godot/abi13-regular/frames.bin.ticks": "7c41d94e1edc0c46a0b2d78efce4f7de77b40dced32e827cb7adb4233203325d",
+    ".godot/abi13-perf-regular/summary.json": "7af12056a2d7a2d6d7dddaf43073a6d9ccd4d6e83fabb64c85cba17ce6e137d7",
+    ".godot/abi13-extreme/frames.bin.events": "853528af61669376019c57cec25cfb659a4f349789b0486ac8eca36cbebfb10c",
+    ".godot/abi13-extreme/frames.bin.events.jsonl": "c6363daa263acc0bba26f5cced3f19ba0931c589f63df705e53b2b5bbce6e477",
+    ".godot/abi13-extreme/frames.bin.pre.events": "ab29f9dbdae258bff25a2a2645d0ac9b80fbcf65f2b537bb2794f850059108e8",
+    ".godot/abi13-extreme/frames.bin.pre.events.jsonl": "a8b0de910a3e44bf5cc5e572764fe9b65359ceeb1b2ea13ff27b28d771316676",
+    ".godot/abi13-extreme/frames.bin.pre.rows": "b004d724037f5307cbe93a9a582ebd0a8a44ce4951429745cf96676fb40cdba4",
+    ".godot/abi13-extreme/frames.bin.proof": "71bfedd93da3cd99e6a298e61cd26f3bfb1ab84ba9a31147ae28946c7bbb9a0a",
+    ".godot/abi13-extreme/frames.bin.rows": "9eecc7d2f7514f7c99e62919f291ab93a126a892051c69f13f23bfc586f7c9e7",
+    ".godot/abi13-extreme/frames.bin.ticks": "327dab120de977307fc52699bd059fad12b2ded806cb51d011f0dfaa84ae1b37",
+    ".godot/abi13-perf-extreme/summary.json": "02621cbe3b20eea3150c0c44dad7e8bd16b416abac135d2ee93980a3ab21f17b"
+  }
+}
