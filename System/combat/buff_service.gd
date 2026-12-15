@@ -1033,6 +1033,90 @@ func try_handle_status(h: int, definition: BuffDefinition, source: Object, snaps
 	return lease
 
 
+# Probe the live listener list only for a callback-free run. A non-empty
+# Cue registry may still contain a handle from an earlier display definition.
+func _quiet_updates() -> bool:
+	if _aura_observable(buff_updated, &"_on_service_buff_updated"):
+		return false
+	for connection in buff_updated.get_connections():
+		var owner: Variant = connection.callable.get_object()
+		if owner.get_script() == _bar_listener:
+			if not is_instance_valid(owner._action_bar) or is_instance_valid(owner._action_bar.active_unit):
+				return false
+		elif not owner._service_cue_handles.is_empty():
+			return false
+	return true
+
+
+func _impact_prefix(def: BuffDefinition, prepared: PreparedSource, source: Object,
+		targets: Array, start: int, index: Object, request: Object, result: Object, ids: Array[int]) -> int:
+	if (not is_instance_valid(source) or prepared.reference.get_ref() != source
+			or prepared.validation_epoch != _asset_validation_epoch or _expiry_display_depth
+			or def.group_id != &"move_slow" or not def.controls.is_empty() or not def.cues.is_empty()
+			or def.stacking != CombatTypes.StackingPolicy.STRONGEST_MAGNITUDE
+			or def.lifetime_mode != CombatTypes.LifetimeMode.TIMED or not _quiet_updates()):
+		return 0
+	var battle: Variant = _aura_battle.get_ref()
+	if battle == null or not battle.accepting_events or (source is BaseUnit and not source.is_alive()):
+		return 0
+	ids.clear()
+	var effective: BuffDefinition
+	var enemy_type: Variant
+	var session := 0
+	for i in range(start, targets.size()):
+		var h: Variant = targets[i]
+		if not h is int or not _views.has(h):
+			break
+		var tid: int = _views[h]
+		var target: Variant = index.existing_proxy(h)
+		if (not is_instance_valid(target) or target.get_instance_id() != tid or _attached.get(tid) != h
+				or target.get_script() == null or target.get_script().resource_path != "res://System/unit_system/combat_enemy_proxy.gd"
+				or target.world_handle != h or target._world != _aura_world or target.get_meta(&"_world_proxy", 0) != h
+				or not target.immune_tags.is_empty() or _timed.by_target.has(tid) or _expiry_display_groups.has(tid)
+				or not _hooked_targets.has(tid) or battle.rules.has_damage_owner(tid) or hit_traits_for_damage(tid)
+				or target.clazz == null or target.clazz.is_boss or target.clazz.population_weight >= 2):
+			break
+		var group: Variant = _groups.get(tid, {}).get(&"move_slow")
+		if group == null or group.lease_ids.size() != 1 or not group.has("numeric") or group.stacking != def.stacking:
+			break
+		var lid: int = group.source_map.get(prepared.instance_id, 0)
+		var entry: Variant = _leases.get(lid)
+		if (entry == null or entry.is_alias or not entry.context.is_empty() or entry.source_ref == null
+				or entry.source_ref.get_ref() != source or entry.get("ordered_token") != group.numeric):
+			break
+		if ids.is_empty():
+			enemy_type = target.clazz
+			effective = _resisted_enemy_buff(def, enemy_type, 0)
+			var spec: int = _aura_catalog.ordered_id(effective, def)
+			if not spec:
+				break
+			session = target.world_session
+			request.begin(session, prepared.instance_id, spec, effective.duration, _combat_time)
+		if (target.world_session != session or entry.definition != effective or group.definition != effective
+				or (target.clazz != enemy_type and _resisted_enemy_buff(def, target.clazz, 0) != effective)):
+			break
+		request.append_target(h, tid, lid, group.numeric)
+		ids.append(tid)
+	if ids.is_empty():
+		return 0
+	var count: int = _aura_world.refresh_impact_span(request, result, _timeline, _leases)
+	# Only already attached, live views can commit. Acquire PICK exactly once
+	# per committed row. The blocked suffix is still owned by the scalar loop.
+	for i in count:
+		var unit: Variant = index.resolve_member(targets[start + i], &"impact_observer")
+		_invalidate_hit_traits(ids[i])
+		_burn_cache.erase(ids[i])
+		_publish_script_recovery(unit)
+	if CpuDetail.active:
+		Pressure.count("impact_span_calls")
+		Pressure.count_work(&"impact_span_rows", count)
+		if count < ids.size():
+			Pressure.count("impact_stop_" + str(result.blocked_reason()))
+	if Pressure.enabled:
+		Pressure.count_work(&"impact_view_fast", count)
+	return count
+
+
 # The caller owns a captured, ordered list. Never group by resistance or
 # deduplicate targets: each update can synchronously remove the next lease.
 func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: Array, index: Object = null) -> void:
@@ -1041,8 +1125,24 @@ func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: A
 	var empty := {}
 	var refreshed := 0
 	var cursor := 0
+	var request: Variant
+	var result: Variant
+	var ids: Array[int] = []
+	var spans := CombatRuntime.candidate and _timeline != null and _aura_catalog != null and index is SpatialUnitIndex
 	while cursor < targets.size():
 		var member: Variant = targets[cursor]
+		if (spans and member is int and _views.has(member) and prepared != null
+				and prepared.validated_definition == definition):
+			if request == null:
+				request = ClassDB.instantiate(&"TDImpactRefreshRequest")
+				result = ClassDB.instantiate(&"TDImpactRefreshResult")
+			if detail: CpuDetail.push("refresh")
+			var committed := _impact_prefix(definition, prepared, source, targets, cursor, index, request, result, ids)
+			if detail: CpuDetail.pop()
+			if committed:
+				cursor += committed
+				refreshed += committed
+				continue
 
 		cursor += 1
 		var target: Variant = member
