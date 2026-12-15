@@ -119,7 +119,8 @@ static func ensure_native() -> bool:
 	else:
 		var corridor := ClassDB.instantiate(&"TDCorridor") as RefCounted if ClassDB.class_exists(&"TDCorridor") else null
 		if (corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI
-				or not _supports_motion_snapshot()):
+				or not _supports_snapshot(&"TDCombatWorld", &"commit_motion", 7)
+				or not _supports_snapshot(&"TDCrowdBuffer", &"strike_span", 3)):
 			native_failure = "unsupported runtime ABI"
 		else:
 			for required in REQUIRED:
@@ -133,10 +134,10 @@ static func ensure_native() -> bool:
 
 
 # Reject earlier ABI 14 development builds before handing them snapshots.
-static func _supports_motion_snapshot() -> bool:
-	if not ClassDB.class_exists(&"TDCombatWorld"):
+static func _supports_snapshot(type: StringName, operation: StringName, count: int) -> bool:
+	if not ClassDB.class_exists(type):
 		return false
-	for method in ClassDB.class_get_method_list(&"TDCombatWorld", true):
-		if method.name == &"commit_motion":
-			return method.args.size() == 7
+	for method in ClassDB.class_get_method_list(type, true):
+		if method.name == operation:
+			return method.args.size() == count
 	return false

@@ -873,11 +873,6 @@ func _insert_control(target: Object, target_id: int, source_key: int, source_ref
 static var _group_deadlines := CombatRuntime.has(&"group-deadlines")
 
 
-func control_batch_params(definition: BuffDefinition, prepared: PreparedSource, group: StringName, count: int) -> Array:
-	return [ControlService.MOVE_CAPABILITY, ControlService.KNOWN_CAPABILITIES.size(), ControlService.INLINE_MOVE_BASE,
-		prepared.instance_id, prepared.reference, definition, group, _combat_time + CONTROL_DURATION_CAP[0], _combat_time, _group_deadlines, count]
-
-
 func acquire_timed_control_batch(definition: BuffDefinition, prepared: PreparedSource,
 		group: StringName, targets: Array, durations: PackedFloat64Array, count := -1) -> bool:
 	if count == -1:
@@ -887,12 +882,42 @@ func acquire_timed_control_batch(definition: BuffDefinition, prepared: PreparedS
 			or prepared.validated_definition != definition or prepared.validation_owner_id != get_instance_id()
 			or prepared.validation_epoch != _asset_validation_epoch):
 		return false
+	var ids := PackedInt64Array()
+	for i in count:
+		if not is_instance_valid(targets[i]):
+			return false
+		var id: int = targets[i].get_instance_id()
+		if not can_install_cohort(id):
+			return false
+		ids.append(id)
+	if not _timeline.insert_stuns_shared(ids, durations, count, _next_lease_id, _combat_time, _group_deadlines, _leases):
+		return false
+	install_timed_controls(definition, prepared, group, targets, 0, durations, count)
+	return true
+
+
+func can_install_cohort(id: int) -> bool:
+	var controls: ControlService.UnitControls = control_service._registered_units.get(id)
+	return (controls != null and controls.move_generation == 0 and not control_service._target_caps.has(id)
+			and not _timed.by_target.has(id))
+
+
+func install_timed_controls(definition: BuffDefinition, prepared: PreparedSource, group: StringName,
+		targets: Array, start: int, durations: PackedFloat64Array, count: int) -> void:
 	_timed.reserve(count)
-	var ok: bool = _timeline.insert_stuns_shared(self, _timed, targets, durations,
-		control_batch_params(definition, prepared, group, count))
-	if ok and _track_hit_traits_revision:
+	for i in count:
+		var actor: Object = targets[start + i]
+		var id := actor.get_instance_id()
+		_ensure_target_hooks(actor, id)
+		_hard_control_windows[id] = _combat_time + CONTROL_DURATION_CAP[0]
+		_hit_traits.erase(id)
+		_burn_cache.erase(id)
+		var row: int = _timed.insert(id, prepared.instance_id, prepared.reference, definition, group,
+			_next_lease_id, INITIAL_LEASE_GENERATION, durations[i], _combat_time, ControlService.MOVE_CAPABILITY)
+		_next_lease_id += 1
+		control_service.install_cohort_move(control_service._registered_units[id], _timed, row)
+	if _track_hit_traits_revision:
 		hit_traits_revision += count
-	return ok
 
 
 # Ordered portion of a validated, unobserved single-capability cohort. Never

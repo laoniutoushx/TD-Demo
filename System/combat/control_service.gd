@@ -270,6 +270,12 @@ func _acquire_flat(target: Object, controls: UnitControls, capability: int,
 # The caller has proved no other owner or external callbacks are present.
 # Use the normal inline ID range so overlaps, clear and promotion stay valid.
 func acquire_cohort_move(controls: UnitControls, locks: MovementLocks, row: int) -> void:
+	install_cohort_move(controls, locks, row)
+	controls.movement_transition.call(false)
+
+
+# The batch caller commits the validated pose before any script observer.
+func install_cohort_move(controls: UnitControls, locks: MovementLocks, row: int) -> void:
 	var tid := controls.target_id
 	controls.move_generation = _next_flat_generation
 	_next_flat_generation += 1
@@ -278,7 +284,6 @@ func acquire_cohort_move(controls: UnitControls, locks: MovementLocks, row: int)
 	controls.counts[MOVE_CAPABILITY] = 1
 	_target_caps[tid] = MOVE_CAPABILITY
 	_targets[tid] = controls.target_ref
-	controls.movement_transition.call(false)
 
 
 func _activate_capability(target: Object, controls: UnitControls, capability: int) -> void:

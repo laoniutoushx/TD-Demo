@@ -209,20 +209,58 @@ func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinitio
 	if is_instance_valid(SOS.main) and SOS.main.config.sound_volume > 0.0:
 		audio = int(CommonUtil._sfx_throttle.get(BaseUnit.DAMAGE_CONTACT_AUDIO, 0)) + 35
 	var store := _buffs._timed
-	var params := _buffs.control_batch_params(impact, _prepared, _cohort_group, 0)
+	var snapshots := []
+	var now := _buffs._combat_time
+	var stop := mini(targets.size(), offset + page.targets.size() - page.count)
+	for at in range(offset, stop):
+		var enemy := targets[at] as Enemy
+		if (not is_instance_valid(enemy) or enemy.get_script() != Enemy or not enemy.is_inside_tree()
+				or enemy.is_queued_for_deletion() or not enemy.is_in_group(&"enemy")):
+			break
+		var id := enemy.get_instance_id()
+		var asset := enemy.clazz as EnemyResource
+		if (id <= 0 or id >= ControlService.FLAT_LEASE_BASE or _buffs._groups.has(id)
+				or (_strike_text != null and _strike_text._bucket_channels.has(id))
+				or not enemy._is_logic_alive or enemy._enemy_flags != 0 or enemy._boss_enraged_flag
+				or enemy._control_block_mask & (BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_MAGIC_DAMAGE)
+				or enemy.has_meta(&"invulnerable") or enemy.has_meta(&"magic_immune")
+				or enemy.health_changed.has_connections() or enemy.hud_state_changed.has_connections()
+				or not enemy.take_damage_callback_list.is_empty() or asset == null or asset.get_script() != EnemyResource
+				or asset.is_boss or asset.population_weight >= 2 or enemy.runtime == null
+				or enemy.runtime.defense_mask != 0 or not enemy.runtime.temporary_shields.is_empty()
+				or not _buffs.can_install_cohort(id) or not crowd._slots.has(enemy)
+				or not crowd._parked.has(enemy) or crowd._controlled.has(enemy) or not crowd._rates.has(enemy)
+				or is_instance_valid(enemy._ap) or not enemy.immune_tags.is_empty()
+				or enemy.current_state != Enemy.EnemyState.WALKING or enemy.anim_idle != crowd._control_clip
+				or enemy.crowd_control_transition != crowd._transition):
+			break
+		var controls: ControlService.UnitControls = _buffs.control_service._registered_units[id]
+		var mover := enemy._mover
+		if (controls.movement_transition != enemy._apply_movement_control or not is_instance_valid(mover)
+				or mover.get_script() != PathCorridorMover or not mover.range_bound or not mover.pose_authority
+				or mover.locomotion_updated.has_connections() or not mover._last_emitted_moving
+				or (mover.animation_sink.is_valid() and mover.animation_sink != enemy._on_locomotion_updated)):
+			break
+		var window: float = _buffs._hard_control_windows.get(id, -1.0)
+		if window >= 0.0 and now >= window and now < window + BuffService.CONTROL_RESIST_WINDOW[0]:
+			break
+		snapshots.append({"id": id, "element": enemy.defense_element_type, "resistance": enemy.magic_resistance,
+			"max_hp": enemy.max_health, "limit": enemy.max_hit_hp_ratio, "incoming": enemy.damage_taken_mult,
+			"layered": enemy.use_layered_defense, "slot": crowd._slots[enemy], "pose_slot": mover.pose_slot,
+			"control_resist": asset.hard_control_resist, "height": enemy._height})
+	if snapshots.is_empty():
+		return 0
 	var config := {
-		"service": _buffs, "store": store, "timeline": _buffs._timeline, "controls": _buffs.control_service,
-		"crowd": crowd, "vitals": first.runtime.vitals, "enemy": Enemy, "definition": EnemyResource,
-		"mover": PathCorridorMover, "params": params, "profile": Pressure.enabled,
-		"audit": Pressure.proof != null, "audio": audio, "damage": _strike_base, "pen": _strike_pen,
-		"elements": DamageTypeMatrix._matrix, "text": _strike_text._bucket_channels if _strike_text != null else {},
-		"duration": impact.duration, "resist_window": BuffService.CONTROL_RESIST_WINDOW[0],
-		"resistance": BuffService.ENEMY_RESISTANCE[0], "flat_base": ControlService.FLAT_LEASE_BASE,
-		"blocked": BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_MAGIC_DAMAGE, "move": BaseUnit.CTRL_NO_MOVE,
-		"walk": Enemy.EnemyState.WALKING, "stun": Enemy.EnemyState.STUN,
+		"timeline": _buffs._timeline, "vitals": first.runtime.vitals, "profile": Pressure.enabled,
+		"leases": _buffs._leases, "first_lease": _buffs._next_lease_id, "group_deadlines": BuffService._group_deadlines,
+		"now": now, "cutoff": now + BuffService.CONTROL_DURATION_CAP[0],
+		"audio": audio, "damage": _strike_base, "pen": _strike_pen,
+		"elements": DamageTypeMatrix._matrix, "duration": impact.duration,
+		"resistance": BuffService.ENEMY_RESISTANCE[0],
 		"clip": 2 if crowd._hold_last else 1, "rate": Vector2(-crowd._clock / crowd._control_duration, 1.0 / crowd._control_duration),
 		"sky_height": strike_definition.sky_height}
-	var stats: Vector4i = crowd.native_rows.strike_span(targets, offset, page, config, _units)
+	var cues := {"count": page.count, "targets": page.targets, "ground": page.ground, "sky": page.sky, "impact": page.impact}
+	var stats: Vector4i = crowd.native_rows.strike_span(snapshots, cues, config)
 	if Pressure.enabled:
 		Pressure.add_usec(&"damage_resolution", stats.y)
 		Pressure.add_usec(&"fullscreen_buff_acquire", stats.z)
@@ -233,6 +271,33 @@ func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinitio
 	var n := stats.x
 	if n == 0:
 		return 0
+	_buffs.install_timed_controls(impact, _prepared, _cohort_group, targets, offset, config.durations, n)
+	for i in n:
+		var enemy := targets[offset + i] as Enemy
+		crowd._controlled[enemy] = crowd._rates[enemy]
+		crowd._rates[enemy] = config.rate
+		enemy._control_block_mask |= BaseUnit.CTRL_NO_MOVE
+		enemy.pre_state = Enemy.EnemyState.WALKING
+		enemy.current_state = Enemy.EnemyState.STUN
+		enemy._crowd_control_pose_pending = false
+		var mover := enemy._mover
+		mover._held_in_range = true
+		mover._resume_pending = false
+		mover._has_motion_sample = false
+		mover._smoothed_speed = 0.0
+		mover._last_emitted_speed = 0.0
+		mover._last_emitted_desired = 0.0
+		mover._last_emitted_moving = false
+		mover._last_emitted_can_move = false
+		var index: int = store.by_lease[_buffs._next_lease_id - n + i]
+		store.cohort_actors[index] = enemy
+		store.cohort_crowds[index] = crowd
+		_units.append(enemy)
+	page.targets = cues.targets
+	page.ground = cues.ground
+	page.sky = cues.sky
+	page.impact = cues.impact
+	page.count = cues.count
 	_amounts.append_array(config.amounts)
 	if Pressure.proof != null:
 		var serial := _buffs._next_lease_id - n
@@ -241,8 +306,6 @@ func _submit_parked(targets: Array[BaseUnit], offset: int, impact: BuffDefinitio
 			Pressure.proof.hit(_source.get_ref(), actor, config.amounts[i], false)
 			Pressure.proof.lease(serial + i, actor.get_instance_id(), _prepared.instance_id, impact, config.durations[i])
 	store.resume_prefix = _resume_stuns
-	if BuffService._track_hit_traits_revision:
-		_buffs.hit_traits_revision += n
 	PathCorridorMover.callback_revision += n
 	_cohort_battle._event_serial += n * 2
 	strike_system._cue_write_index += n
@@ -408,9 +471,63 @@ static func _resume_checked(service: BuffService, due: Array[int], offset: int) 
 			if not is_instance_valid(sink._action_bar.active_unit) or not sink._action_bar.active_unit is Enemy:
 				continue
 		return 0
-	return crowd.native_rows.resume_stuns_shared(due, offset, store, service, crowd, [
-		Enemy, ControlService.MOVE_CAPABILITY, BaseUnit.CTRL_NO_MOVE,
-		Enemy.EnemyState.STUN, Enemy.EnemyState.WALKING, ControlService.INLINE_MOVE_BASE, PathCorridorMover])
+	var ids := PackedInt64Array()
+	var slots := PackedInt32Array()
+	var poses := PackedInt32Array()
+	var rates := PackedVector2Array()
+	var controls := service.control_service
+	var seen := {}
+	for at in range(offset, due.size()):
+		var index: int = store.by_lease.get(due[at], -1)
+		if index < 0 or seen.has(index) or store.cohort_crowds[index] != crowd:
+			break
+		var enemy := store.cohort_actors[index] as Enemy
+		var id: int = store.targets[index]
+		if (not is_instance_valid(enemy) or enemy.get_script() != Enemy or enemy.get_instance_id() != id
+				or store.ids[index] != ControlService.INLINE_MOVE_BASE + id
+				or controls._target_caps.get(id) != ControlService.MOVE_CAPABILITY
+				or enemy.current_state != Enemy.EnemyState.STUN or not enemy._is_logic_alive
+				or enemy.anim_idle != crowd._control_clip or not crowd._slots.has(enemy)
+				or not crowd._controlled.has(enemy) or enemy.crowd_control_transition != crowd._transition):
+			break
+		var unit: ControlService.UnitControls = controls._registered_units.get(id)
+		if (unit == null or unit.move_generation <= 0 or unit.move_generation != store.generations[index]
+				or unit.movement_transition != enemy._apply_movement_control
+				or unit.counts.size() <= ControlService.MOVE_CAPABILITY
+				or unit.counts[ControlService.MOVE_CAPABILITY] != 1
+				or unit.counts.count(0) != unit.counts.size() - 1):
+			break
+		var mover := enemy._mover
+		if (not is_instance_valid(mover) or mover.get_script() != PathCorridorMover or not mover.range_bound
+				or not mover._held_in_range or not mover.pose_authority or mover.locomotion_updated.has_connections()):
+			break
+		seen[index] = true
+		ids.append(id)
+		slots.append(crowd._slots[enemy])
+		poses.append(mover.pose_slot)
+		rates.append(crowd._controlled[enemy])
+	var resumed: int = crowd.native_rows.resume_stuns_shared(ids, slots, poses, rates)
+	for i in resumed:
+		var index: int = store.by_lease[due[offset + i]]
+		var enemy := store.cohort_actors[index] as Enemy
+		crowd._rates[enemy] = rates[i]
+		crowd._controlled.erase(enemy)
+		enemy._mover._held_in_range = false
+		enemy._mover._resume_pending = true
+		enemy._mover._has_motion_sample = false
+		enemy._control_block_mask &= ~BaseUnit.CTRL_NO_MOVE
+		enemy.pre_state = Enemy.EnemyState.STUN
+		enemy.current_state = Enemy.EnemyState.WALKING
+		enemy._crowd_control_pose_pending = false
+		var id := ids[i]
+		var unit: ControlService.UnitControls = controls._registered_units[id]
+		unit.counts.fill(0)
+		unit.move_generation = 0
+		controls._target_caps.erase(id)
+		service._hit_traits.erase(id)
+		service._burn_cache.erase(id)
+		store.erase(index)
+	return resumed
 
 
 func _prepare_cohort(impact: BuffDefinition) -> void:

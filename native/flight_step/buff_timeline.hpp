@@ -12,15 +12,11 @@ class TDBuffTimeline : public RefCounted {
 		bool expiry;
 	};
 	std::vector<Event> heap;
-	struct Binding { Object *actor, *unit; int64_t id; };
-	// Scratch capacity belongs to one service. No actor reference survives
-	// a call, even after an early return from validation.
-	std::vector<Binding> bindings;
 	std::vector<uint64_t> seen;
 	bool validating = false;
 	struct ResetValidation {
 		TDBuffTimeline &service;
-		~ResetValidation() { service.bindings.clear(); service.validating = false; }
+		~ResetValidation() { service.validating = false; }
 	};
 	// Consecutive first-generation control leases with identical deadlines
 	// share a heap node. Materialize before changing any member individually.
@@ -99,7 +95,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("reserve_events", "count"), &TDBuffTimeline::reserve_events);
 		ClassDB::bind_method(D_METHOD("event_growths"), &TDBuffTimeline::event_growths);
 		ClassDB::bind_method(D_METHOD("reserve_stuns", "count"), &TDBuffTimeline::reserve_stuns);
-		ClassDB::bind_method(D_METHOD("insert_stuns_shared", "service", "store", "targets", "durations", "params"), &TDBuffTimeline::insert_stuns);
+		ClassDB::bind_method(D_METHOD("insert_stuns_shared", "ids", "durations", "count", "first_lease", "now", "group_deadlines", "leases"), &TDBuffTimeline::insert_stuns);
 		ClassDB::bind_method(D_METHOD("schedule", "time", "id", "generation", "expiry", "leases"), &TDBuffTimeline::schedule);
 		ClassDB::bind_method(D_METHOD("cancel", "id", "leases"), &TDBuffTimeline::cancel);
 		ClassDB::bind_method(D_METHOD("drain", "deadline", "leases", "timed", "expired"), &TDBuffTimeline::drain);
@@ -117,12 +113,11 @@ public:
 	int64_t event_growths() const { return growths + positions.capacity_growths(); }
 	void reserve_stuns(int64_t count) {
 		if (validating || count <= 0 || count > 1000000) return;
-		bindings.reserve(count);
 		size_t size = 32;
 		while (size < size_t(count) * 2) size *= 2;
 		if (seen.size() < size) seen.resize(size);
 	}
-	bool insert_stuns(Object *svc, Object *store, const Array &targets, const PackedFloat64Array &seconds, const Array &params);
+	bool insert_stuns(const PackedInt64Array &ids, const PackedFloat64Array &seconds, int n, int64_t first, double now, bool group_deadlines, const Dictionary &leases);
 	int64_t size() const { return int64_t(heap.size()) + extra; }
 	double next_time() const { return heap.empty() ? INFINITY : heap[0].time; }
 	void clear() { positions.clear(); heap.clear(); spans.clear(); extra = 0; }

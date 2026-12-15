@@ -617,8 +617,8 @@ protected:
 		ClassDB::bind_method(D_METHOD("register_handle", "slot", "world", "handle", "scale", "clock", "rate"), &TDCrowdBuffer::register_handle);
 		ClassDB::bind_method(D_METHOD("retire_handle", "slot", "handle"), &TDCrowdBuffer::retire_handle);
 		ClassDB::bind_method(D_METHOD("snapshot_death", "slot", "handle", "sink", "destination", "clock", "duration"), &TDCrowdBuffer::snapshot_death);
-		ClassDB::bind_method(D_METHOD("strike_span", "targets", "start", "page", "context", "recipients"), &TDCrowdBuffer::strike_span);
-		ClassDB::bind_method(D_METHOD("resume_stuns_shared", "due", "start", "store", "service", "crowd", "schema"), &TDCrowdBuffer::resume_stuns);
+		ClassDB::bind_method(D_METHOD("strike_span", "snapshots", "page", "context"), &TDCrowdBuffer::strike_span);
+		ClassDB::bind_method(D_METHOD("resume_stuns_shared", "ids", "slots", "poses", "rates"), &TDCrowdBuffer::resume_stuns);
 		ClassDB::bind_method(D_METHOD("distance_scores", "eye", "units"), &TDCrowdBuffer::distance_scores);
 		ClassDB::bind_method(D_METHOD("pack_shadows"), &TDCrowdBuffer::pack_shadows);
 		ClassDB::bind_method(D_METHOD("set_clip","slot","clip","phase","rate"), &TDCrowdBuffer::set_clip);
@@ -631,8 +631,8 @@ protected:
 		ClassDB::bind_method(D_METHOD("count"), &TDCrowdBuffer::count);
 	}
 public:
-	Vector4i strike_span(const Array &targets, int start, Object *page, Dictionary ctx, Array recipients);
-	int resume_stuns(const Array &due, int start, Object *store, Object *service, Object *crowd, const Array &schema);
+	Vector4i strike_span(const Array &snapshots, Dictionary page, Dictionary ctx);
+	int resume_stuns(const PackedInt64Array &ids, const PackedInt32Array &slots, const PackedInt32Array &poses, const PackedVector2Array &rates);
 	void allocate(int capacity) {
 		if (capacity < 0 || capacity > 1000000) return;
 		rows.assign(capacity, Row{});

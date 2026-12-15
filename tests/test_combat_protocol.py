@@ -38,11 +38,8 @@ class CombatProtocol(unittest.TestCase):
         # modules (including all observation and damage paths) start at zero.
         remaining = {
             "buff_timeline.hpp": 1,
-            "cohort_insert.hpp": 37,
-            "cohort_resume.hpp": 43,
             "flight_step.cpp": 5,
             "hud_geometry.hpp": 11,
-            "strike_span.hpp": 70,
         }
         reflection = re.compile(r"->\s*(?:get|set|call|callv|callp|get_indexed|set_indexed)\s*\(")
         for path in NATIVE.rglob("*"):

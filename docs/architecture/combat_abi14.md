@@ -19,3 +19,9 @@
 脚本捕获无观察者的法术前缀，原生端按单位 ID 与句柄核验行归属，返回伤害、暴击值和首次受伤索引。脚本再按顺序发布 HUD 与恢复通知。路径采样绑定时传入高度策略，移动提交只接收可恢复行和返回的脏标记。加载器检查 commit_motion 参数数以拒绝早期开发包。
 
 .godot/r32-a 下 21 项契约通过，两套 600 步对账与 R3.1 一致。.godot/r32-perf-{regular,extreme} 的 Windows Release 为常规 6.223、极限技能 14.136 ms/步。
+
+## R3.3 眩晕批量提交与天雷
+
+批处理以命名快照传入属性和控制资格。原生端验证重复 ID、时长和姿态代际，提交无回调前缀，返回表现页、伤害量和持续时间。脚本沿用 TimedControlStore 和 ControlService 登记、释放并发布状态。
+
+.godot/r33-a 下 21 项契约与两套 600 步对账通过。补充的重复 ID、非有限时长、同刻租约取消见 .godot/r33-queue。Windows Release 常规 6.270、极限技能 14.153 ms/步，见 .godot/r33-perf-{regular,extreme}。
