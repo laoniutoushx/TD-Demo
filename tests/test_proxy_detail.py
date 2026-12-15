@@ -19,9 +19,13 @@ class ProxyDetail(unittest.TestCase):
         report = dict(kills=1, workload=dict(damaging_hits=4, buff_expirations=3))
         detail = dict(coverage=dict(hits=dict(native=2, elite=1, proxy=1),
                                     kills=dict(boss=1), expirations=dict(numeric=2, alias=1)))
-        world = dict(hits=2, kills=0, expirations=2)
+        world = dict(hits=2, kills=0, expirations=2, script_hits=1)
         rows = coverage_breakdown(report, detail, world)
         self.assertTrue(all(row["passed"] for row in rows.values()))
         self.assertEqual(rows["hits"]["gap"], 2)
+        for key in world:
+            bad = dict(world)
+            bad[key] += 1
+            self.assertFalse(all(row["passed"] for row in coverage_breakdown(report, detail, bad).values()))
         detail["coverage"]["hits"]["proxy"] = 2
         self.assertFalse(coverage_breakdown(report, detail, world)["hits"]["passed"])

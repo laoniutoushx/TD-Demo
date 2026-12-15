@@ -79,9 +79,13 @@ def coverage_breakdown(report, detail, delta):
         if any(type(n) is not int or n < 0 for n in parts.values()):
             raise ValueError("invalid coverage count")
         residual = total - sum(parts.values())
+        observed = parts.get("numeric" if name == "expirations" else "native", 0)
+        world_residual = delta[name] - observed
+        proxy_match = name != "hits" or parts.get("proxy", 0) == delta["script_hits"]
         result[name] = dict(parts=parts, counted=sum(parts.values()), total=total,
                             world=delta[name], gap=total - delta[name], residual=residual,
-                            passed=not residual and not parts.get("unknown"))
+                            world_residual=world_residual, proxy_match=proxy_match,
+                            passed=not (residual or world_residual or parts.get("unknown")) and proxy_match)
     return result
 
 
@@ -389,19 +393,25 @@ def main():
     if args.soak and not certifiable:
         failures.append("diagnostic arguments cannot certify a soak")
     summary = dict(command=command, scenario=scenario, build=build, campaign=report, trace=trace, errors=errors[:25], soak=args.soak,
-                   profile=profile, world_coverage=coverage, exit_code=status, failures=failures,
-                   parity_passed=args.parity_reference is not None and not failures,
-                   release_soak_passed=release and args.soak and not failures)
+                   profile=profile, world_coverage=coverage, exit_code=status, failures=failures)
     if "--m4-profile-cpu-detail" in command:
         detail_path = Path(str(binary) + ".cpu.json")
         if detail_path.exists() and not status:
             detail = summary["cpu_detail"] = json.loads(detail_path.read_bytes())
-            if "coverage" in detail and coverage.get("delta"):
+            if "coverage" in detail and coverage.get("delta") and not args.story:
                 rows = coverage_breakdown(report, detail, coverage["delta"])
                 summary["coverage_breakdown"] = rows
                 failures.extend("unexplained " + k for k, v in rows.items() if not v["passed"])
+                from report_cpu_detail import proxy_summary
+                try:
+                    summary["proxy_summary"] = proxy_summary(detail, coverage["delta"]["script_hits"],
+                                                             report["workload"].get("handle_script_skill_hits", 0))
+                except ValueError as exc:
+                    failures.append(str(exc))
         else:
             failures.append("missing cpu detail")
+    summary["parity_passed"] = args.parity_reference is not None and not failures
+    summary["release_soak_passed"] = release and args.soak and not failures
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps({"failures": failures, "campaign": report, "interval_ms": trace and trace["interval_ms"]}))
     return int(bool(failures))

@@ -1592,8 +1592,10 @@ func advance(delta: float) -> void:
 			var exp_entry: Dictionary = _leases[lid]
 			if CpuDetail.active:
 				var group: Dictionary = _groups.get(exp_entry.target_id, {}).get(exp_entry.group_key, {})
-				var kind := "numeric" if group.has("numeric") else "script" if exp_entry.target_id < 0 else "actor"
-				CpuDetail.add_event("expirations", kind)
+				if group.has("numeric"):
+					CpuDetail.pending_numeric[lid] = true
+				else:
+					CpuDetail.add_event("expirations", "script" if exp_entry.target_id < 0 else "actor")
 			var exp_def: BuffDefinition = exp_entry.get("definition") as BuffDefinition
 			if exp_def != null and not bool(exp_entry.get("is_alias", false)) and not exp_def.on_expire_effects.is_empty():
 				var exp_id: int = exp_entry.target_id
@@ -1604,6 +1606,7 @@ func advance(delta: float) -> void:
 						# Death may already have retired this entire generation.
 						if is_same(_leases.get(lid), exp_entry):
 							_remove_lease_entry(lid, true, false, true)
+						if CpuDetail.active: CpuDetail.finish_numeric(lid)
 						offset += 1
 						continue
 					_aura_pool.borrow(-exp_id, &"expiry_fallback")
@@ -1614,6 +1617,7 @@ func advance(delta: float) -> void:
 					Pressure.expiry_end(&"on_expire_effects", effect_started)
 			if _leases.has(lid):
 				_remove_lease_entry(lid, true, false, true)
+			if CpuDetail.active: CpuDetail.finish_numeric(lid)
 		offset += 1
 	if CombatRuntime.cpu_closure:
 		if CpuDetail.active: Pressure.count_work(&"buff_due_rows", expired_lids.size())

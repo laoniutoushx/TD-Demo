@@ -16,6 +16,7 @@ static var damage := false
 static var aura := false
 static var rows: Variant
 static var names: Variant
+static var pending_numeric := {}
 static var coverage := {}
 static var proxy_hits := {}
 static var hits: Variant
@@ -26,6 +27,7 @@ static func reset(mode := "all") -> void:
 	rows = [Scope.new()]
 	if names == null:
 		names = {}
+	pending_numeric.clear()
 	coverage = {"hits": {}, "kills": {}, "expirations": {}}
 	proxy_hits = {}
 	hits = {}
@@ -80,6 +82,11 @@ static func pop() -> void:
 static func add_event(metric: String, kind: String, count := 1) -> void:
 	var bucket: Dictionary = coverage[metric]
 	bucket[kind] = bucket.get(kind, 0) + count
+
+
+static func finish_numeric(lid: int, kind := "retired_during_expiry") -> void:
+	if pending_numeric.erase(lid):
+		add_event("expirations", kind)
 
 
 static func identity(unit: Object) -> String:

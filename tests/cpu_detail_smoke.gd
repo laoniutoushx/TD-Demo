@@ -16,6 +16,12 @@ func _initialize() -> void:
 	assert(not Detail.active)
 	_nested(2)
 	Detail.reset()
+	Detail.pending_numeric[42] = true
+	Detail.finish_numeric(42, "numeric")
+	Detail.finish_numeric(42)
+	Detail.pending_numeric[43] = true
+	Detail.finish_numeric(43)
+	assert(Detail.coverage.expirations == {"numeric": 1, "retired_during_expiry": 1})
 	_nested(2)
 	_nested(0)
 	var data := Detail.finish()

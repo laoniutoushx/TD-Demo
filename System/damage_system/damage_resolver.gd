@@ -466,7 +466,7 @@ static func _apply_defenses(ctx: DamageCtx, result: DamageResult, target: BaseUn
 	var taken_mult := target.damage_taken_mult if target_modifiers else 1.0
 	var type_mult := _element_multiplier(ctx, target, ctx.source, battle, buff_service, source_modifiers, target_modifiers)
 	if (_batch_simple_hits and target_modifiers and target.runtime.vitals_borrowed
-			and ctx.damage_source_type == DamageCtx.DamageSourceType.UNIT
+			and ctx.damage_source_type in [DamageCtx.DamageSourceType.UNIT, DamageCtx.DamageSourceType.SKILL]
 			and _proxy_defenses(ctx, result, target, battle, buff_service, impact_position, dmg_cat, type_mult)):
 		return result
 	# Crit, source and target callbacks, immunity and evasion have already run.
