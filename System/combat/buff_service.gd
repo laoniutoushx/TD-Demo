@@ -1791,6 +1791,8 @@ func _schedule_expire(lid: int, entry: Dictionary, delay: float, already_renewed
 
 
 func _schedule_periodic(lid: int, entry: Dictionary, fire_time: float) -> void:
+	var definition: BuffDefinition = entry.get("definition")
+	entry["expire_before_periodic_tick"] = definition != null and definition.expire_before_periodic_tick
 	var pgen := int(entry.get("periodic_gen", 0)) + 1
 	entry["periodic_gen"] = pgen
 	_heap_push(fire_time, lid, pgen, _HEAP_KIND_PERIODIC)

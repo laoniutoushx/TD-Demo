@@ -120,7 +120,8 @@ static func ensure_native() -> bool:
 		var corridor := ClassDB.instantiate(&"TDCorridor") as RefCounted if ClassDB.class_exists(&"TDCorridor") else null
 		if (corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI
 				or not _supports_snapshot(&"TDCombatWorld", &"commit_motion", 7)
-				or not _supports_snapshot(&"TDCrowdBuffer", &"strike_span", 3)):
+				or not _supports_snapshot(&"TDCrowdBuffer", &"strike_span", 3)
+				or not _supports_snapshot(&"TDHudGeometry", &"project", 4)):
 			native_failure = "unsupported runtime ABI"
 		else:
 			for required in REQUIRED:

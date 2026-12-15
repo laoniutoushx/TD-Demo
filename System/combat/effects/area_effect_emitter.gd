@@ -654,11 +654,17 @@ class _AreaEmitterRuntime extends EffectRuntime:
 			else:
 				return cursor
 		var start := AreaMetrics.begin() if AreaMetrics.profile_scale_work else -1
+		var team := int(_ctx.source_snapshot.get("team", 0))
+		var eligible := PackedByteArray()
+		for i in range(cursor, _query_buf.size()):
+			var unit := _query_buf[i] as Enemy
+			eligible.append(int(is_instance_valid(unit) and unit.get_script() == Enemy and unit._is_logic_alive
+				and unit.player_owner_idx == team and unit.immune_tags.is_empty()))
 		var span: Vector2i = native.capped_prefix(_query_buf, cursor, low, high, _present_targets, _current_ids, {
 			"members": index.refs, "groups": svc._groups, "leases": svc._leases, "targets": svc._targets,
 			"roster": _roster, "initial": initial, "selected": selected, "handles": handles, "active": _active_leases,
 			"traits": svc._hit_traits, "burns": svc._burn_cache, "definition": buff, "script": Enemy,
-			"team": int(_ctx.source_snapshot.get("team", 0)), "stack": buff.stacking,
+			"eligible": eligible,
 			"key": key,
 		})
 		if BuffService._track_hit_traits_revision:

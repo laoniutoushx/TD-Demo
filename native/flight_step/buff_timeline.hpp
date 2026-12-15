@@ -50,9 +50,7 @@ class TDBuffTimeline : public RefCounted {
 		if (x.id == y.id && x.expiry != y.expiry) {
 			if (leases.has(x.id)) {
 				const Dictionary entry = leases[x.id];
-				const Variant asset = entry.get("definition", Variant());
-				Object *def = asset.get_validated_object();
-				if (def && bool(def->get(expire_first))) return x.expiry;
+				if (bool(entry.get(expire_first, false))) return x.expiry;
 			}
 			return !x.expiry;
 		}

@@ -94,7 +94,14 @@ class _AoeBurstRuntime extends EffectRuntime:
 				var ss: Object = su.get(&"skill_system") if su != null else null
 				var native_index: Variant = ss.get(&"spatial_index") if is_instance_valid(ss) else null
 				if native_index is SpatialUnitIndex and native_index._native_query != null and native_index._native_query.has_method(&"burst_targets"):
-					filtered = native_index._native_query.burst_targets(candidates, origin, rad, src_group, Enemy)
+					var eligible := PackedByteArray()
+					for candidate in candidates:
+						var actor := candidate as Enemy
+						if not is_instance_valid(actor) or actor.get_script() != Enemy:
+							break
+						eligible.append(int(actor._is_logic_alive and (src_group == null or actor.player_group != src_group)))
+					if eligible.size() == candidates.size():
+						filtered = native_index._native_query.burst_targets(candidates, origin, rad, eligible, Enemy)
 			if filtered is Array:
 				targets = filtered
 				if Pressure.enabled:

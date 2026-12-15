@@ -181,7 +181,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("next_mixed_entry", "world", "roster", "epoch", "members", "cursor", "low", "high", "quiet_spec"), &TDSpatialQuery::next_mixed_entry, DEFVAL(0));
 		ClassDB::bind_method(D_METHOD("capped_prefix", "hits", "cursor", "low", "high", "present", "current", "state"), &TDSpatialQuery::capped_prefix);
 		ClassDB::bind_method(D_METHOD("departures", "present", "current"), &TDSpatialQuery::departures);
-		ClassDB::bind_method(D_METHOD("burst_targets","hits","center","radius","excluded_team","script"), &TDSpatialQuery::burst_targets);
+		ClassDB::bind_method(D_METHOD("burst_targets","hits","center","radius","eligible","script"), &TDSpatialQuery::burst_targets);
 		ClassDB::bind_method(D_METHOD("first_candidates","hits","script"), &TDSpatialQuery::first_candidates);
 		ClassDB::bind_method(D_METHOD("order_hits","hits","unit_order"), &TDSpatialQuery::order_hits);
 		ClassDB::bind_method(D_METHOD("collect","bucket","center","r2","planar","hits"), &TDSpatialQuery::collect);
@@ -214,17 +214,14 @@ public:
 	// Filter an already ordered query before the first damage callback. A custom
 	// actor may override a getter, so defer the entire snapshot to script then.
 	Variant burst_targets(const Array &hits, Vector3 center, double radius,
-			const Variant &excluded_team, const Variant &script) const {
-		const StringName alive("_is_logic_alive"), team("player_group");
-		const bool exclude = excluded_team.get_type() != Variant::NIL;
-		if (exclude && excluded_team.get_type() != Variant::INT) return Variant();
+			const PackedByteArray &eligible, const Variant &script) const {
+		if (eligible.size() != hits.size()) return Variant();
 		Array out;
 		for (int i = 0; i < hits.size(); ++i) {
 			const Variant &unit = hits[i];
 			auto *actor = Object::cast_to<Node3D>(unit.get_validated_object());
 			if (!actor || actor->get_script() != script) return Variant();
-			if (!actor->is_inside_tree() || !bool(actor->get(alive))
-					|| (exclude && actor->get(team) == excluded_team)) continue;
+			if (!actor->is_inside_tree() || !eligible[i]) continue;
 			const auto found = bindings.lookup(actor->get_instance_id());
 			Vector3 position;
 			if (found) {
@@ -469,9 +466,10 @@ public:
 		const Dictionary handles = state["handles"];
 		Dictionary traits = state["traits"], burns = state["burns"];
 		const Variant script = state["script"], group_key = state["key"];
-		const int64_t team = state["team"];
+		const PackedByteArray eligible = state["eligible"];
+		if (eligible.size() != hits.size() - cursor) return Vector2i(cursor, 0);
+		const int start = cursor;
 		const String suffix = String(":") + String(StringName(group_key));
-		const StringName alive("_is_logic_alive"), owner("player_owner_idx"), immune("immune_tags");
 		int applied = 0;
 		for (; cursor < hits.size(); ++cursor) {
 			const Variant &unit = hits[cursor];
@@ -497,8 +495,7 @@ public:
 				if (!handles.is_empty() && handles.has(String::num_int64(id) + suffix)) break;
 				Object *actor = unit.get_validated_object();
 				if (!actor || actor->get_script() != script || actor->is_queued_for_deletion()
-						|| !bool(actor->get(alive)) || int64_t(actor->get(owner)) != team
-						|| !Array(actor->get(immune)).is_empty()) break;
+						|| !eligible[cursor - start]) break;
 				if (roster.is_valid()) roster->touch(id);
 				else present[id] = members[id];
 				traits.erase(id);

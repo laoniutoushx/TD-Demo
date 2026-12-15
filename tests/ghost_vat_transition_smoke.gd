@@ -522,9 +522,9 @@ func _run() -> void:
 				var script = unit.get_script()
 				var radius: float = far[1].get_world_position().distance_to(expected)
 				var ordered := actors.filter(func(u): return u.get_world_position().distance_to(expected) <= radius)
-				assert(query.burst_targets(actors, expected, radius, null, script) == ordered)
-				assert(query.burst_targets(actors, expected, radius, unit.player_group, script) == [])
-				assert(query.burst_targets([unit, level], expected, radius, null, script) == null)
+				assert(query.burst_targets(actors, expected, radius, PackedByteArray([1,1,1,1]), script) == ordered)
+				assert(query.burst_targets(actors, expected, radius, PackedByteArray([0,0,0,0]), script) == [])
+				assert(query.burst_targets([unit, level], expected, radius, PackedByteArray([1,1]), script) == null)
 				print("M4_NATIVE_BURST_OK")
 			for probe in [expected, original, Vector3.ZERO, Vector3(50, 5, 2)]:
 				for radius in [0.0, 1.0, 8.0, 17.5, 120.0]:

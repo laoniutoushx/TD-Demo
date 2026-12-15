@@ -35,9 +35,6 @@ class TDHudGeometry : public RefCounted {
 		return state;
 	}
 	std::vector<Label> labels;
-	const StringName features{"draw_flags"}, anchor{"_cached_health_anchor"}, height{"_head_anchor_offset_y"};
-	const StringName hp{"hp_ratio"}, lag{"trail_ratio"}, level{"level_text"}, numbers{"hp_text"};
-	const StringName get_pose{"get_world_transform"};
 	// Preserve the current Font's fallback, shaping, variation and subpixel placement.
 	double digit_width[12][10]{}, ascent[12]{};
 	const Color badge = Color::html("f0e5c9"), text = Color::html("f6eed8");
@@ -58,7 +55,6 @@ class TDHudGeometry : public RefCounted {
 	float sampling = 1;
 	int value_lines = 0;
 	std::vector<Quad> letters;
-	const StringName health_value{"health"}, health_max{"max_health"};
 
 	// No per-unit strings or shaping. The longest line is two signed
 	// 64-bit numbers with a separator. Position is relative to the baseline.
@@ -187,13 +183,13 @@ public:
 			write_line(badge_line, face, pos + Vector2(.8, 1), shadow);
 			write_line(badge_line, face, pos, badge);
 			if (compact && !(row.flags & 12)) continue;
-			auto *state = row.id ? states[row.id].get_validated_object() : nullptr;
-			if (row.id && !state) continue;
+			if (row.id && !states.has(row.id)) continue;
+			const Dictionary state = states.get(row.id, Dictionary());
 			const Face &small = faces[std::max(7, int(std::round(7.2 * scale)))];
 			Line hp_line;
-			hp_line.number(small, std::llround(state ? double(state->get(health_value)) : row.current));
+			hp_line.number(small, std::llround(row.id ? double(state["health"]) : row.current));
 			hp_line.append(small, 11); hp_line.append(small, 10); hp_line.append(small, 11);
-			hp_line.number(small, std::llround(state ? double(state->get(health_max)) : row.maximum));
+			hp_line.number(small, std::llround(row.id ? double(state["max_health"]) : row.maximum));
 			const Vector2 p(row.origin.x + 20.5 * scale + (71 * scale - std::ceil(hp_line.width)) * .5,
 					row.origin.y + 6.25 * scale + 4 * scale + small.ascent * .36);
 			write_line(hp_line, small, p + Vector2(-.6, 0), Color(0,0,0,.85));
@@ -237,47 +233,25 @@ public:
 		}
 	};
 	// Dictionary order is UI overlap order. Only retain IDs and geometry.
-	void project(Camera3D *camera, Rect2 rect, const Dictionary &states, const Ref<TDSpatialQuery> &spatial,
-			Array enemies, Array allies) {
+	void project(Camera3D *camera, Rect2 rect, const Dictionary &states, Array enemies) {
 		if (!camera) return;
 		const HudView view(camera);
 		const Vector3 eye = view.eye;
 		const Array ids = states.keys();
 		for (int i = 0; i < ids.size(); ++i) {
 			const int64_t id = ids[i];
-			const Variant &value = states[id];
-			auto *state = value.get_validated_object();
-			if (!state) continue;
-			const int64_t packed = state->get(features);
+			const Dictionary state = states[id];
+			const int64_t packed = state["flags"];
 			const int flags = int(packed & 15);
-			if (!(flags & 1)) continue;
-			if (flags & 2) { allies.append(id); continue; }
-			auto *actor = Object::cast_to<Node3D>(ObjectDB::get_instance(id));
-			if (!actor || !actor->is_visible() || !actor->is_inside_tree()) continue;
-			Transform3D pose;
-			const bool bound = spatial.is_valid() && spatial->read_transform(id, pose);
-			const Variant node = actor->get(anchor);
-			auto *head = Object::cast_to<Node3D>(node.get_validated_object());
-			Vector3 point;
-			if (head && head->is_inside_tree()) {
-				point = head->get_global_position();
-				if (bound) point = pose.xform(actor->to_local(point));
-				else {
-					pose = actor->call(get_pose);
-					if (pose != actor->get_global_transform()) point = pose.xform(actor->to_local(point));
-				}
-			} else {
-				if (!bound) pose = actor->call(get_pose);
-				point = pose.origin + Vector3(0, double(actor->get(height)), 0);
-			}
+			const Vector3 point = state["point"];
 			Vector2 screen;
 			if (!view.project(point, rect, screen)) continue;
 			const double scale = std::clamp(21. / std::max(1., double(eye.distance_to(point))), 0.78, 1.02);
 			const Vector2 origin = (screen - Vector2(48, 20) * scale).round();
 			const Color tint = flags & 4 ? Color(1.06,1.04,0.98,1) : Color(1,1,1,1);
-			add_bar(origin, scale, tint, state->get(hp), state->get(lag));
+			add_bar(origin, scale, tint, state["hp_ratio"], state["trail_ratio"]);
 			labels.push_back({id, origin, scale, flags, packed >> 4});
-			enemies.append(value);
+			enemies.append(id);
 		}
 	}
 	bool set_world_level(const Ref<TDCombatWorld> &world, int64_t handle, int64_t value) {
@@ -333,11 +307,11 @@ public:
 	void draw_labels(RID canvas, const Ref<Font> &font, const Dictionary &states, bool compact) {
 		if (font.is_null()) return;
 		for (const auto &row : labels) {
-			auto *state = row.id ? states[row.id].get_validated_object() : nullptr;
-			if (row.id && !state) continue;
+			if (row.id && !states.has(row.id)) continue;
+			const Dictionary state = states.get(row.id, Dictionary());
 			const double scale = row.scale;
 			const int size = std::clamp(int(std::round(10.8 * scale)), 8, 11);
-			const String label = state ? String(state->get(level)) : String::num_int64(row.level);
+			const String label = row.id ? String(state["level_text"]) : String::num_int64(row.level);
 			if (!ascent[size]) ascent[size] = font->get_ascent(size);
 			const Vector2 center = row.origin + Vector2(11.75, 10) * scale;
 			if (label.length() == 1 && label[0] >= '0' && label[0] <= '9') {
@@ -354,7 +328,7 @@ public:
 			}
 			if (!compact || (row.flags & 12)) {
 				const int fs = std::max(7, int(std::round(7.2 * scale)));
-				const String line = state ? String(state->get(numbers)) : String::num_int64(std::llround(row.current))
+				const String line = row.id ? String(state["hp_text"]) : String::num_int64(std::llround(row.current))
 						+ " / " + String::num_int64(std::llround(row.maximum));
 				if (!ascent[fs]) ascent[fs] = font->get_ascent(fs);
 				const double w = font->get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x;
@@ -371,7 +345,7 @@ protected:
 		ClassDB::bind_method(D_METHOD("reset"), &TDHudGeometry::reset);
 		ClassDB::bind_method(D_METHOD("add_bar", "origin", "scale", "tint", "ratio", "lag"), &TDHudGeometry::add_bar);
 		ClassDB::bind_method(D_METHOD("geometry", "pass_index"), &TDHudGeometry::geometry);
-		ClassDB::bind_method(D_METHOD("project", "camera", "rect", "states", "spatial", "enemies", "allies"), &TDHudGeometry::project);
+		ClassDB::bind_method(D_METHOD("project", "camera", "rect", "states", "enemies"), &TDHudGeometry::project);
 		ClassDB::bind_method(D_METHOD("project_world", "world", "camera", "rect", "delta", "hovered", "selected", "anchors"), &TDHudGeometry::project_world);
 		ClassDB::bind_method(D_METHOD("set_world_level", "world", "handle", "value"), &TDHudGeometry::set_world_level);
 		ClassDB::bind_method(D_METHOD("draw_labels", "canvas", "font", "states", "compact"), &TDHudGeometry::draw_labels);

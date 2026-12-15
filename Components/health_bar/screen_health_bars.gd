@@ -528,12 +528,26 @@ func _draw_bars() -> void:
 	var view_rect := get_viewport_rect().grow(60.0)
 	var cam_pos := camera.global_position
 	var to_draw: Variant = states
+	var snapshot := {}
 	if _hud_geometry != null:
-		var spatial: Object
-		if is_instance_valid(SystemUtil.skill_system) and SystemUtil.skill_system.spatial_index != null:
-			spatial = SystemUtil.skill_system.spatial_index._native_query
 		_friendly_ids.clear()
-		_hud_geometry.project(camera, view_rect, states, spatial, _enemy_draws, _friendly_ids)
+		for id in states:
+			var st: UnitHudState = states[id]
+			if not (st.draw_flags & 1):
+				continue
+			if st.draw_flags & 2:
+				_friendly_ids.append(id)
+				continue
+			var actor: BaseUnit = st.unit_ref.get_ref()
+			if not is_instance_valid(actor) or not actor.visible or not actor.is_inside_tree():
+				continue
+			snapshot[id] = {"point": _resolve_anchor_point(actor), "flags": st.draw_flags,
+				"hp_ratio": st.hp_ratio, "trail_ratio": st.trail_ratio, "health": st.health,
+				"max_health": st.max_health, "level_text": st.level_text, "hp_text": st.hp_text}
+		var projected := []
+		_hud_geometry.project(camera, view_rect, snapshot, projected)
+		for id in projected:
+			_enemy_draws.append(states[id])
 		if _world != null:
 			_world_visible = _hud_geometry.project_world(_world, camera, view_rect, _world_delta,
 				_world_hovered, _world_selected, _world_anchors)
@@ -658,9 +672,9 @@ func _draw_bars() -> void:
 
 	# Pass 11: Text (Level badges & HP/MP numbers)
 	if _hud_geometry != null and _atlas != null:
-		_submit_geometry(_hud_geometry.label_geometry(states, _compact_enemy_numbers), _atlas.get_rid())
+		_submit_geometry(_hud_geometry.label_geometry(snapshot, _compact_enemy_numbers), _atlas.get_rid())
 	elif _hud_geometry != null:
-		_hud_geometry.draw_labels(get_canvas_item(), _font, states, _compact_enemy_numbers)
+		_hud_geometry.draw_labels(get_canvas_item(), _font, snapshot, _compact_enemy_numbers)
 	else:
 		for item in _enemy_draws:
 			var st := item

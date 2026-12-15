@@ -33,21 +33,14 @@ class CombatProtocol(unittest.TestCase):
         self.assertNotRegex(world, r"\bCombatTable\s+\w+\s*;")
         self.assertNotIn("Ref<TDCombatVitals>", (NATIVE / "strike_span.hpp").read_text("utf8"))
 
-    def test_native_reflection_budget(self):
-        # Temporary upper bounds for the remaining Gen 1 migrations. New
-        # modules (including all observation and damage paths) start at zero.
-        remaining = {
-            "buff_timeline.hpp": 1,
-            "flight_step.cpp": 5,
-            "hud_geometry.hpp": 11,
-        }
+    def test_no_native_script_reflection(self):
         reflection = re.compile(r"->\s*(?:get|set|call|callv|callp|get_indexed|set_indexed)\s*\(")
         for path in NATIVE.rglob("*"):
             relative = path.relative_to(NATIVE)
             if "third_party" in relative.parts or path.suffix not in {".hpp", ".cpp", ".h", ".cc", ".inl"}:
                 continue
             sites = reflection.findall(path.read_text("utf8"))
-            self.assertLessEqual(len(sites), remaining.get(relative.as_posix(), 0), str(relative))
+            self.assertFalse(sites, str(relative))
 
     def test_interleaved_release_limits(self):
         from compare_combat_releases import measure
