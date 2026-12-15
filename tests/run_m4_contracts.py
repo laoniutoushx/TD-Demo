@@ -23,7 +23,7 @@ CASES = {
     "m4_world_targeting_smoke": ("M4_WORLD_TARGETS_OK candidates=1000 proxies=5",),
     "m4_world_vat_smoke": ("M4_WORLD_VAT_OK handles=1025", "M4_VAT_PROXY_RETIRE_OK", "M4_MINION_MODELS_OK"),
     "native_spawn_stats_smoke": ("M4_NATIVE_SPAWN_OK",),
-    "combat_world_bench": ("M4_ORDERED_EXPIRY_OK", "M4_WORLD_PROJECTION_OK", "M4_WORLD_CONTRACTS_OK", "M4_CAPTURED_DAMAGE_OK"),
+    "combat_world_bench": ("M4_IMPACT_OK", "M4_ORDERED_EXPIRY_OK", "M4_WORLD_PROJECTION_OK", "M4_WORLD_CONTRACTS_OK", "M4_CAPTURED_DAMAGE_OK"),
     "combat_spec_registry_smoke": ("M4_COMBAT_SPECS_OK",),
     "m4_proxy_smoke": ("M4_PROXY_OK", "M4_MIXED_ROSTER_OK"),
     "m4_wave_handles_smoke": ("M4_WAVE_HANDLES_OK",),

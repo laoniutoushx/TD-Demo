@@ -854,7 +854,7 @@ protected:
 	}
 public:
 	double step_delta() const { return elapsed; }
-	int runtime_abi() const { return 17; }
+	int runtime_abi() const { return 18; }
 	void bind_actor(int i, td::Handle h) {
 		if (i >= 0 && size_t(i) < motion.size()) motion[i].actor_handle = h;
 	}
@@ -1128,6 +1128,8 @@ extern "C" GDExtensionBool GDE_EXPORT td_native_flight_init(
 			ClassDB::register_class<TDHudGeometry>();
 			ClassDB::register_class<TDBuffTimeline>();
 			ClassDB::register_class<TDDamageCommand>();
+			ClassDB::register_class<TDImpactRefreshRequest>();
+			ClassDB::register_class<TDImpactRefreshResult>();
 			ClassDB::register_class<TDDamageSpanRequest>();
 			ClassDB::register_class<TDHitVisualBuffer>();
 			ClassDB::register_class<TDDamageSpanResult>();

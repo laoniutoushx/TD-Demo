@@ -315,6 +315,15 @@ void strongest_slow() {
 	const auto h = create(t), a = create(t), b = create(t);
 	const Row i = Row(h);
 	const auto initial = allocations;
+	const auto ordered = s.acquire_ordered(t, h, 1, 3., 42);
+	assert(ordered && s.bind_ordered(ordered, 42, 17));
+	assert(s.impact_allowed(t, h, ordered, 42, 17, 1, 3.));
+	assert(!s.impact_allowed(t, h, ordered, 42, 18, 1, 3.));
+	assert(!s.impact_allowed(t, h, ordered, 42, 17, 1, 4.));
+	const auto mixed = s.acquire_ordered(t, h, 2, 4., 43);
+	assert(mixed && !s.impact_allowed(t, h, ordered, 42, 17, 1, 3.));
+	assert(s.release(t, mixed) && s.release(t, ordered));
+	assert(!s.impact_allowed(t, h, ordered, 42, 17, 1, 3.));
 	const auto first = s.acquire(t, h, a, 1);
 	const auto second = s.acquire(t, h, b, 2, 1.);
 	assert(first && second && first != second && t.stat[SPEED][i] == 4. + 4. * -.22);

@@ -3,7 +3,7 @@ extends RefCounted
 ## Process-wide policy. Never change state ownership part way through a match.
 ## Reference A keeps the explicit flags of historical M3 diagnostics. Actual
 ## games and candidate B select coherent groups, never individual switches.
-const ABI := 17
+const ABI := 18
 # Features are a compatibility lookup for callers. Candidate and the
 # explicit production rehearsal always select the complete Route D set.
 const ROUTE_D := [
@@ -30,6 +30,7 @@ const ROUTE_D := [
 ]
 const REQUIRED := [&"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery",
 	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatWorld",
+	&"TDImpactRefreshRequest", &"TDImpactRefreshResult",
 	&"TDDamageCommand", &"TDDamageSpanRequest", &"TDDamageSpanResult", &"TDHitVisualBuffer"]
 # Default remains on the previously shipped path until the independent
 # production gate passes. "default" is retained in historical capture logs.
