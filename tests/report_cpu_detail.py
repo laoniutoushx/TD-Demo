@@ -84,6 +84,14 @@ def summarize(data):
                                 difference_ms=traced - sum(damage.values()) / scale,
                                 components={k: v / scale for k, v in damage.most_common()})
     result["self_ms_per_tick"] = {k: round(v / scale, 4) for k, v in tags.most_common()}
+    counts = campaign["workload"]
+    result["boundaries"] = {k: n for k, n in counts.items()
+                            if k.startswith(("impact_", "aura_"))}
+    for label, rows_key, calls_key in (("projection", "aura_projection_rows", "aura_projection_runs"),
+                                       ("refresh", "impact_span_rows", "impact_span_calls")):
+        calls = counts.get(calls_key, 0)
+        if calls:
+            result["boundaries"][label + "_mean_rows"] = counts.get(rows_key, 0) / calls
     result["script_hit_sources"] = sources.most_common()
     result["skill_role_paths"] = Counter(detail["hits"]).most_common()
     return result
@@ -96,6 +104,9 @@ def compare(control, profile, scene):
     if a != b or build != other or "--m4-profile-cpu-detail" in json.loads((left / "summary.json").read_bytes())["command"]:
         raise ValueError("mismatched workload, build or control")
     data = json.loads((right / "summary.json").read_bytes())
+    reference = json.loads((left / "summary.json").read_bytes())
+    if reference["campaign"]["workload"]["buff_expirations"] != data["campaign"]["workload"]["buff_expirations"]:
+        raise ValueError("mismatched expiration counts")
     if "--m4-profile-cpu-detail" not in data["command"]:
         raise ValueError("missing detail flag")
     result = summarize(data)

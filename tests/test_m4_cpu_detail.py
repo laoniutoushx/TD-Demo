@@ -19,6 +19,11 @@ class CpuDetailTests(unittest.TestCase):
         self.assertEqual(report["cpu"]["ms"], 1.11)
         self.assertEqual(report["skills"]["top5"][0][1], 0.77)
 
+    def test_projection_runs(self):
+        counts = dict(handle_script_skill_hits=2, aura_projection_runs=2, aura_projection_rows=7)
+        result = summarize(dict(cpu_detail=self.detail, campaign=dict(ticks=1, workload=counts)))
+        self.assertEqual(result["boundaries"]["projection_mean_rows"], 3.5)
+
     def test_unbalanced(self):
         self.detail["errors"] = 1
         with self.assertRaises(ValueError):

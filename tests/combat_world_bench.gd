@@ -288,6 +288,12 @@ func _mixed_aura_contract() -> void:
 	assert(epoch > 0 and w.metrics().zones == 1)
 	var admitted := []
 	var order := [hs[1], hs[2]]
+	# A nested scan invalidates the outer continuation before the next row.
+	var nested: int = w.reconcile_mixed_aura(hs[0], 3, 8.0, roster, [], [])
+	assert(nested > epoch)
+	assert(w.submit_mixed_buff_batch(hs[0], 3, epoch, order, 0, -1, 1, admitted) == 0)
+	assert(admitted.is_empty() and w.active_lease_count() == 0)
+	epoch = nested
 	w.set_view(hs[2], true)
 	assert(w.submit_mixed_buff_batch(hs[0], 3, epoch, order, 0, -1, 1, admitted) == 1)
 	assert(admitted == [hs[1]] and w.armor_at(hs[1]) == 15 and w.armor_at(hs[2]) == 10)

@@ -59,6 +59,7 @@ var _passive: Dictionary = {} # generation -> ordered passive groups
 var _attached: Dictionary[int, int] = {} # proxy ID -> generation
 var _views: Dictionary[int, int] = {} # generation -> proxy ID
 var _aura_scan_serial := 0
+var _quiet_view_scan := 0
 var _quiet_cap_scan := 0
 var _quiet_cap_spec := 0
 var _quiet_apply_scan := 0
@@ -279,16 +280,26 @@ func enter_handle_aura(h: int, def: BuffDefinition, source: RefCounted, _context
 	var key := def.group_id
 	var tid: int = _views.get(h, 0)
 	var target: Variant = instance_from_id(tid) if tid else null
-	if tid:
-		_quiet_apply_scan = 0
 	if tid and (not is_instance_valid(target) or not target.immune_tags.is_empty() or _timed.by_target.has(tid)):
 		return -1
 	if (_passive.has(h) and _passive[h].has(key)) or (tid and _groups.has(tid) and _groups[tid].has(key)):
 		if tid:
-			_quiet_cap_scan = 0
 			_invalidate_hit_traits(tid)
 			_burn_cache.erase(tid)
-			buff_updated.emit(target, def.buff_id, key)
+			if (scan and scan == _aura_scan_serial and scan == _quiet_cap_scan
+					and _attached.get(tid) == h and _passive.has(h) and _passive[h].has(key)
+					and not attribute_service._target_attr_leases.has(tid)
+					and target.get_meta(&"_world_proxy", 0) == h and not target.is_queued_for_deletion()
+					and _aura_world.impact_view_clear(h, target.world_session, tid)
+					and (scan == _quiet_view_scan or _quiet_updates())):
+				_quiet_view_scan = scan
+				if CpuDetail.active: Pressure.count("aura_quiet_view_caps")
+			else:
+				_quiet_apply_scan = 0
+				_quiet_cap_scan = 0
+				_aura_scan_serial += 1
+				if CpuDetail.active: Pressure.count("aura_observed_view_caps")
+				buff_updated.emit(target, def.buff_id, key)
 		elif not scan or scan != _quiet_cap_scan or scan != _aura_scan_serial:
 			if Pressure.profile_scale_work:
 				Pressure.count("world_aura_cap_probes")
@@ -300,6 +311,9 @@ func enter_handle_aura(h: int, def: BuffDefinition, source: RefCounted, _context
 		if Pressure.profile_scale_work:
 			Pressure.count("world_aura_capped")
 		return 0
+	if tid:
+		_quiet_apply_scan = 0
+		_aura_scan_serial += 1
 	# A lease interrupts the cap span. A series of unobserved additions
 	# can still share its own apply checks until a script boundary.
 	_quiet_cap_scan = 0
@@ -390,9 +404,25 @@ func can_project_zone(scan: int, def: BuffDefinition, initial := false) -> bool:
 
 func project_zone(handles: Array, owned: Dictionary, spec: int, def: BuffDefinition, source: RefCounted) -> void:
 	var battle: Variant = _aura_battle.get_ref()
+	var lid := _next_lease_id
+	_next_lease_id += handles.size()
+	var key := def.group_id
+	var source_key := source.get_instance_id()
 	for h: int in handles:
-		owned[-h] = _record_projection(h, spec, def, source)
-		battle.prepare_rule_only_event(&"on_status_applied", null, null)
+		owned[-h] = lid
+		_passive.get_or_add(h, {})[key] = {"lease_ids": [lid], "stacking": def.stacking,
+			"definition": def, "source_map": {}}
+		_leases[lid] = {"handle": h, "spec": spec, "definition": def, "group_key": key,
+			"source_key": source_key, "generation": INITIAL_LEASE_GENERATION}
+		if Pressure.proof != null:
+			Pressure.proof.world_lease(lid, h, source, def, def.duration)
+		lid += 1
+	battle.reserve_zone_events(handles.size())
+	if Pressure.profile_scale_work:
+		Pressure.count_work(&"world_aura_leases", handles.size())
+	if CpuDetail.active:
+		Pressure.count("aura_projection_runs")
+		Pressure.count_work(&"aura_projection_rows", handles.size())
 
 
 ## The first entry proves there are no external observers. Revoke on
@@ -1057,7 +1087,7 @@ func _impact_prefix(def: BuffDefinition, prepared: PreparedSource, source: Objec
 			or def.lifetime_mode != CombatTypes.LifetimeMode.TIMED or not _quiet_updates()):
 		return 0
 	var battle: Variant = _aura_battle.get_ref()
-	if battle == null or not battle.accepting_events or (source is BaseUnit and not source.is_alive()):
+	if battle == null or not battle.accepting_events or (source.has_method(&"is_alive") and not source.is_alive()):
 		return 0
 	ids.clear()
 	var effective: BuffDefinition
@@ -1128,7 +1158,7 @@ func acquire_impact_batch(definition: BuffDefinition, source: Object, targets: A
 	var request: Variant
 	var result: Variant
 	var ids: Array[int] = []
-	var spans := CombatRuntime.candidate and _timeline != null and _aura_catalog != null and index is SpatialUnitIndex
+	var spans: bool = CombatRuntime.candidate and _timeline != null and _aura_catalog != null and index != null and index.get_script() != null and index.get_script().resource_path == "res://System/unit_system/spatial_unit_index.gd"
 	while cursor < targets.size():
 		var member: Variant = targets[cursor]
 		if (spans and member is int and _views.has(member) and prepared != null

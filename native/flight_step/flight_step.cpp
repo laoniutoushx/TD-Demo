@@ -168,6 +168,19 @@ class TDSpatialQuery : public RefCounted {
 	std::vector<int64_t> prefix;
 	struct OrderKey { int64_t order; int index; };
 	std::vector<OrderKey> ordered;
+	// A nested scan cannot borrow either buffer from its caller.
+	struct ZoneBuffers { Array members, admitted; };
+	mutable std::vector<std::unique_ptr<ZoneBuffers>> zone_buffers;
+	mutable size_t zone_depth = 0;
+	struct ZoneFrame {
+		const TDSpatialQuery &query;
+		ZoneBuffers &buffers;
+		~ZoneFrame() {
+			buffers.members.clear();
+			buffers.admitted.clear();
+			--query.zone_depth;
+		}
+	};
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("reserve_bindings","count"), &TDSpatialQuery::reserve_bindings);
@@ -360,7 +373,10 @@ public:
 		const Vector3i aborted(-1,0,0);
 		if (world.is_null() || !enter.is_valid() || !flush.is_valid() || !leave.is_valid()) return aborted;
 		auto roster = world->owned_roster(owner, spec);
-		Array members, admitted;
+		if (zone_depth == zone_buffers.size()) zone_buffers.emplace_back(std::make_unique<ZoneBuffers>());
+		ZoneFrame frame{*this, *zone_buffers[zone_depth++]};
+		auto &members = frame.buffers.members;
+		auto &admitted = frame.buffers.admitted;
 		const auto epoch = world->reconcile_mixed_aura(owner, spec, radius, roster, actors, members);
 		if (!epoch) return aborted;
 		auto valid = [&]() { return roster->mixed_scan_valid(epoch) && world->is_node_free(owner); };
@@ -374,11 +390,13 @@ public:
 			[&](int cursor, bool quiet) {
 				return next_mixed_entry(world,roster,epoch,members,cursor,low,high,quiet ? spec : 0);
 			}, [&](int i) {
-				if (members[i].get_type() != Variant::INT) return false;
+				using State = td::CombatZones::Admission;
+				if (members[i].get_type() != Variant::INT) return State::actor;
 				const int64_t h = members[i];
-				if (!world->unborrowed_row(h) || !world->enter_handle_aura(h,spec,owner)) return false;
+				if (!world->is_node_free(h)) return State::invalid;
+				if (!world->unborrowed_row(h) || !world->enter_handle_aura(h,spec,owner)) return State::proxy;
 				admitted.push_back(h);
-				return true;
+				return State::projected;
 			}, project, [&](int i) {
 				const int state = enter.call(members[i]);
 				return valid() ? state : -1;

@@ -83,6 +83,7 @@ class CombatZones {
 public:
 	// Keep the query snapshot in spatial order. After a script boundary,
 	// revalidate both the owner and listeners before admitting another run.
+	enum class Admission { projected, proxy, actor, invalid };
 	template<class Next, class Admit, class Flush, class Boundary>
 	static int scan_mixed(int count, Next next, Admit admit, Flush flush, Boundary boundary, bool quiet = false) {
 		int cursor = 0, entries = 0;
@@ -92,7 +93,11 @@ public:
 			if (i == count) break;
 			cursor = i + 1;
 			++entries;
-			if (quiet && admit(i)) continue;
+			if (quiet) {
+				const auto state = admit(i);
+				if (state == Admission::projected) continue;
+				if (state == Admission::invalid) { --entries; continue; }
+			}
 			if (!flush()) return -1;
 			const int state = boundary(i);
 			if (state < 0) return -1;
