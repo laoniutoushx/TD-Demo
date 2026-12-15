@@ -89,7 +89,12 @@ void validation() {
 	assert(!s.configure(catalog, 10, nullptr, 4));
 	assert(!s.configure(catalog, 10, modifiers, 3));
 	double row[] = {1, 0, 1, 0, 1, 1, 0, 0, 0, 0};
-	double invalid[] = {0, 2, -1, -1, 5, 0, 256, 256, .5, 1};
+	// DEITY (256) and CURSE (512) are valid protocol flags.
+	BuffStore flag_check;
+	row[7] = 256 | 512;
+	assert(flag_check.configure(row, 10, nullptr, 0));
+	row[7] = 0;
+	double invalid[] = {0, 2, -1, -1, 5, 0, 256, 1024, .5, 1};
 	for (size_t k = 0; k < std::size(row); ++k) {
 		std::swap(row[k], invalid[k]);
 		assert(!s.configure(row, 10, nullptr, 0));
@@ -288,7 +293,10 @@ void strongest_slow() {
 	s.clear(t, a);
 	assert(!s.active() && t.stat[SPEED][i] == 4.);
 	assert(allocations == initial && !s.growths);
-	changes[5] = 2; // mixed operation in the group
+	changes[5] = 2; // Mixed percentage and multiplier slows are supported.
+	assert(s.configure(slows, std::size(slows), changes, std::size(changes)));
+	assert(s.supports(1) && s.supports(2) && s.supports(3));
+	changes[5] = 0; // Mixing additive and relative modifiers is ambiguous.
 	assert(s.configure(slows, std::size(slows), changes, std::size(changes)));
 	assert(!s.supports(1) && !s.supports(2) && s.supports(3));
 }

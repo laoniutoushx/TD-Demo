@@ -322,6 +322,13 @@ public:
 	int64_t mixed_lease_count() const { return int64_t(buffs.mixed_leases()); }
 	int64_t active_lease_count() const { return int64_t(buffs.active()); }
 	bool supports_buff(unsigned spec) const { return buffs.supports(spec); }
+	bool bind_ordered_lease(int64_t token, int64_t lid, int64_t source) {
+		return open && buffs.bind_ordered(token, lid, source);
+	}
+	int64_t remove_ordered_owner(int64_t token, int64_t lid) {
+		return open ? buffs.remove_ordered_owner(token, lid) : -1;
+	}
+	int64_t ordered_lease_id(int64_t token) const { return open ? buffs.ordered_id(token) : 0; }
 	bool renew_ordered_buff(int64_t token, double duration) { return open && buffs.renew_ordered(token, duration); }
 	bool release_ordered_buff(int64_t token, bool expired) { return open && buffs.release(table, token, expired); }
 	int64_t ordered_lease_count() const { return int64_t(buffs.ordered_leases()); }
@@ -648,6 +655,16 @@ public:
 		return out;
 	}
 	bool alive(Handle h) const { return open && table.living(h); }
+	// Status eligibility is synchronous. Do not materialize a full
+	// presentation snapshot merely to validate a timed modifier.
+	int status_target_spec(Handle h, bool needs_movement) const {
+		if (!open || !is_node_free(h)) return 0;
+		const auto i = Row(h);
+		const auto blocked = table.block_mask(i);
+		if (!(table.hp[i] > 0.) || (table.flags[i] & (td::IMMUNE | td::MAGIC_IMMUNE)) ||
+				(blocked & (1u | 4u)) || (needs_movement && (blocked & 32u))) return 0;
+		return int(table.definition[i]);
+	}
 	int spec_id(Handle h) const { return valid(h) ? int(table.definition[Row(h)]) : 0; }
 	Vector3 position_at(Handle h) const {
 		if (!valid(h)) return {};
@@ -711,6 +728,7 @@ public:
 		d["zone_enter"] = int64_t(zones.entries); d["zone_exit"] = int64_t(zones.exits);
 		d["zone_stay"] = int64_t(zones.stays); d["zone_capped"] = int64_t(zones.capped);
 		d["leases"] = int64_t(buffs.leases);
+		d["standalone_deadlines"] = int64_t(buffs.queued_deadlines());
 		d["ordered_leases"] = int64_t(buffs.ordered_leases());
 		d["mixed_leases"] = mixed_lease_count();
 		d["active_leases"] = int64_t(buffs.active());

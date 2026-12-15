@@ -51,7 +51,7 @@ func _open(id: int) -> Variant:
 	# Timed slow, stun, presence aura and an explicitly script-only definition.
 	var buffs := PackedFloat64Array([1, 0, .1, 0, 2, 1, 0, 64, 0, 1,
 		2, 0, .05, 0, 4, 1, 32, 0, 0, 0, 3, 1, 0, 0, 2, 1, 0, 0, 1, 1,
-		4, 2, 0, 0, 4, 1, 0, 16, 2, 0])
+		4, 2, 0, 0, 4, 1, 0, 16, 2, 0, 5, 0, .05, 0, 0, 1, 32, 0, 0, 0])
 	assert(not w.register_specs(2, enemy, buffs, modifiers))
 	assert(w.register_specs(1, enemy, buffs, modifiers))
 	assert(not w.supports_buff(4))
@@ -152,8 +152,16 @@ func _contracts() -> void:
 func _ordered_expiry_contract() -> void:
 	var w: Variant = _open(7)
 	var hs: PackedInt64Array = w.spawn_batch(PackedInt32Array([1]), 1, PackedFloat64Array([2]), PackedFloat64Array([0]))
-	var first: PackedInt64Array = w.submit_buff_batch(hs, 0, 2, 0.05, true)
+	var first: PackedInt64Array = w.submit_buff_batch(hs, 0, 5, 0.05, true)
 	assert(first[0] and w.ordered_lease_count() == 1)
+	assert(w.bind_ordered_lease(first[0], 31, 201))
+	assert(not w.bind_ordered_lease(first[0], 31, 202))
+	assert(w.bind_ordered_lease(first[0], 32, 202))
+	assert(w.bind_ordered_lease(first[0], 33, 203))
+	assert(w.remove_ordered_owner(first[0], 33) == 31)
+	assert(w.remove_ordered_owner(first[0], 33) == -1)
+	assert(w.remove_ordered_owner(first[0], 31) == 32)
+	assert(w.ordered_lease_id(first[0]) == 32 and w.metrics().standalone_deadlines == 0)
 	w.advance_status(0.05)
 	# Numeric state must survive until the ordered expiry effect has run.
 	assert(w.control_mask(hs[0]) == 32 and w.metrics().expirations == 0)
@@ -161,8 +169,9 @@ func _ordered_expiry_contract() -> void:
 	w.advance_status(0.05)
 	assert(w.release_ordered_buff(first[0], false))
 	assert(w.metrics().expirations == 0 and w.control_mask(hs[0]) == 0)
-	var second: PackedInt64Array = w.submit_buff_batch(hs, 0, 2, 0.05, true)
+	var second: PackedInt64Array = w.submit_buff_batch(hs, 0, 5, 0.05, true)
 	assert(second[0] != first[0] and not w.renew_ordered_buff(first[0], 1.0))
+	assert(w.ordered_lease_id(first[0]) == 0 and not w.bind_ordered_lease(first[0], 33, 203))
 	w.advance_status(0.1)
 	assert(w.release_ordered_buff(second[0], true))
 	assert(w.metrics().expirations == 1 and w.ordered_lease_count() == 0)

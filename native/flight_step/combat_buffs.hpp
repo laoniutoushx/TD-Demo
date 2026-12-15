@@ -34,8 +34,11 @@ class BuffStore {
 		std::array<double, ATTR_COUNT> base{};
 	};
 	struct Link { Id prev = none, next = none; };
+	struct LeaseOwner { int64_t id, source; };
 	struct Claim {
 		int64_t token = 0;
+		int64_t lease_id = 0, source_id = 0;
+		std::vector<LeaseOwner> aliases;
 		Handle target = 0, source = 0;
 		double end = 0;
 		Id spec = 0, position = none, channel = 0;
@@ -88,6 +91,9 @@ class BuffStore {
 	}
 	void schedule(Id i, double end) {
 		auto &c = pool[i];
+		// The session timeline alone queues ordered expiry. Update the
+		// numeric claim's deadline without inserting a second heap node.
+		if (c.channel == ordered_channel) { c.end = end; return; }
 		if (c.position == none) {
 			c.position = Id(deadlines.size());
 			deadlines.push_back(i);
@@ -482,10 +488,49 @@ public:
 		if (token) ++ordered_active;
 		return token;
 	}
+	// A recycled pool slot must never inherit the old public lease.
+	bool bind_ordered(int64_t token, int64_t lid, int64_t source_id) {
+		const Id i = Id(token);
+		if (lid <= 0 || i >= pool.size() || pool[i].token != token || pool[i].channel != ordered_channel) return false;
+		auto &c = pool[i];
+		if (!c.lease_id) {
+			c.lease_id = lid;
+			c.source_id = source_id;
+			return true;
+		}
+		if (specs[c.spec].policy > LONGEST || lid <= c.lease_id ||
+				(!c.aliases.empty() && lid <= c.aliases.back().id)) return false;
+		c.aliases.push_back({lid, source_id});
+		return true;
+	}
+	// Expired aliases are removed before the primary. Preserve survivor
+	// order, including a same-tick cancellation inside an expiry callback.
+	int64_t remove_ordered_owner(int64_t token, int64_t lid) {
+		const Id i = Id(token);
+		if (lid <= 0 || i >= pool.size() || pool[i].token != token || pool[i].channel != ordered_channel) return -1;
+		auto &c = pool[i];
+		if (lid == c.lease_id) {
+			if (c.aliases.empty()) return 0; // numeric release follows the expiry hook
+			c.lease_id = c.aliases.front().id;
+			c.source_id = c.aliases.front().source;
+			c.aliases.erase(c.aliases.begin());
+		} else {
+			auto it = std::lower_bound(c.aliases.begin(), c.aliases.end(), lid,
+					[](const LeaseOwner &v, int64_t key) { return v.id < key; });
+			if (it == c.aliases.end() || it->id != lid) return -1;
+			c.aliases.erase(it);
+		}
+		return c.lease_id;
+	}
+	int64_t ordered_id(int64_t token) const {
+		const Id i = Id(token);
+		return i < pool.size() && pool[i].token == token ? pool[i].lease_id : 0;
+	}
+	size_t queued_deadlines() const { return deadlines.size(); }
 	bool matches_ordered(int64_t token, Handle h, Handle source, unsigned spec) const {
 		const Id i = Id(token);
 		return i < pool.size() && pool[i].token == token && pool[i].target == h &&
-			pool[i].source == source && pool[i].spec == spec && pool[i].channel == ordered_channel;
+			pool[i].lease_id == int64_t(source) && pool[i].spec == spec && pool[i].channel == ordered_channel;
 	}
 	bool renew_ordered(int64_t token, double duration) {
 		const Id i = Id(token);
@@ -605,13 +650,6 @@ public:
 		if (delta < 0 || !std::isfinite(time+delta)) return;
 		time += delta;
 		while (!deadlines.empty() && pool[deadlines.front()].end <= time + 1.e-6) {
-			// Keep the attribute in effect for the on-expire hook.
-			// Release or rearm at its exact global event position.
-			if (pool[deadlines.front()].channel == ordered_channel) {
-				pool[deadlines.front()].position = none;
-				unschedule(0);
-				continue;
-			}
 			detach(t, deadlines.front(), true);
 			++expirations;
 		}

@@ -854,7 +854,7 @@ protected:
 	}
 public:
 	double step_delta() const { return elapsed; }
-	int runtime_abi() const { return 14; }
+	int runtime_abi() const { return 15; }
 	void bind_actor(int i, td::Handle h) {
 		if (i >= 0 && size_t(i) < motion.size()) motion[i].actor_handle = h;
 	}

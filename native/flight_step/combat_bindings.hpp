@@ -2,6 +2,7 @@
 namespace godot {
 inline void TDCombatWorld::_bind_methods() {
 	bind_vitals<TDCombatWorld>();
+	ClassDB::bind_method(D_METHOD("status_target_spec","handle","needs_movement"), &TDCombatWorld::status_target_spec);
 	ClassDB::bind_method(D_METHOD("impact_view_clear","handle","session","proxy"), &TDCombatWorld::impact_view_clear);
 	ClassDB::bind_method(D_METHOD("impact_view_valid","handle","session"), &TDCombatWorld::impact_view_valid);
 	ClassDB::bind_method(D_METHOD("commit_mixed_slows","targets","start","specs","lids","tokens","duration","leases"), &TDCombatWorld::commit_mixed_slows);
@@ -45,6 +46,9 @@ inline void TDCombatWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("submit_mixed_buff_span","owner","spec","epoch","members","cursor","low","high","admitted","quiet_caps"), &TDCombatWorld::submit_mixed_buff_span);
 	ClassDB::bind_method(D_METHOD("enter_ordered_zone","roster","epoch","members","cursor","source","spec","duration","out"), &TDCombatWorld::enter_ordered_zone);
 	ClassDB::bind_method(D_METHOD("submit_buff_batch","targets","source","spec","duration","ordered"), &TDCombatWorld::submit_buff_batch, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("bind_ordered_lease","token","lease_id","source_id"), &TDCombatWorld::bind_ordered_lease);
+	ClassDB::bind_method(D_METHOD("remove_ordered_owner","token","lease_id"), &TDCombatWorld::remove_ordered_owner);
+	ClassDB::bind_method(D_METHOD("ordered_lease_id","token"), &TDCombatWorld::ordered_lease_id);
 	ClassDB::bind_method(D_METHOD("renew_ordered_buff","token","duration"), &TDCombatWorld::renew_ordered_buff);
 	ClassDB::bind_method(D_METHOD("release_ordered_buff","token","expired"), &TDCombatWorld::release_ordered_buff);
 	ClassDB::bind_method(D_METHOD("ordered_lease_count"), &TDCombatWorld::ordered_lease_count);
