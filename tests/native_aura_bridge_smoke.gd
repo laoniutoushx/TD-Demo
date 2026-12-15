@@ -301,15 +301,15 @@ func _mixed_locks(h: int, freeze: Variant) -> void:
 	var service = _battle.resolve_buff_service()
 	var target = _pool.borrow(h)
 	var first = service.acquire(freeze, self, target)
-	_check(_world.ordered_lease_count() == 1 and _world.row_state(h)[10] == 224, "native frost mask")
+	_check(_world.ordered_lease_count() == 1 and _world.control_mask(h) == 224, "native frost mask")
 	var locks := []
 	for cap in freeze.controls:
 		locks.append(service.control_service.acquire(target, cap))
 	service.release(first)
-	_check(_world.row_state(h)[10] == 224, "stagger survives native frost expiry")
+	_check(_world.control_mask(h) == 224, "stagger survives native frost expiry")
 	for lease in locks:
 		service.control_service.release(lease)
-	_check(_world.row_state(h)[10] == 0, "last script lock releases")
+	_check(_world.control_mask(h) == 0, "last script lock releases")
 	_pool._finish_picks()
 
 
@@ -323,11 +323,11 @@ func _handle_refresh_alias(h: int, definition: Variant) -> void:
 	if first == null or alias == null:
 		return
 	_check(_pool.existing_proxy(h) == null and _world.ordered_lease_count() == 1, "shared numeric claim")
-	_check(is_equal_approx(_world.row_state(h)[7], 3.0), "one curse application")
+	_check(is_equal_approx(_world.speed_at(h), 3.0), "one curse application")
 	service.release(first)
-	_check(is_equal_approx(_world.row_state(h)[7], 3.0), "promote alias without removing modifier")
+	_check(is_equal_approx(_world.speed_at(h), 3.0), "promote alias without removing modifier")
 	service.release(alias)
-	_check(_world.row_state(h)[7] == 4 and _world.ordered_lease_count() == 0, "release last source")
+	_check(_world.speed_at(h) == 4 and _world.ordered_lease_count() == 0, "release last source")
 
 
 func _impact_contract(h: int, second: int, ice: Variant) -> void:
@@ -387,22 +387,22 @@ func _mixed_slows(h: int, ice: Variant, nova: Variant) -> void:
 	var target = _pool.borrow(h)
 	var first = service.acquire(ice, a, target)
 	var second = service.acquire(ice, b, target)
-	var speed: float = _world.row_state(h)[7]
+	var speed: float = _world.speed_at(h)
 	_check(speed < 4 and _world.ordered_lease_count() == 2, "two independent ice claims")
 	service.acquire(nova, a, target)
-	_check(_world.ordered_lease_count() == 2 and _world.row_state(h)[7] == speed, "one strongest mixed slow")
+	_check(_world.ordered_lease_count() == 2 and _world.speed_at(h) == speed, "one strongest mixed slow")
 	_pool._finish_picks()
 	_check(_pool.existing_proxy(h) == null, "dormant ordered slows")
 	# A script modifier can join while overlapping native slows are live.
 	var attrs = _battle._get_attribute_service()
 	var overlay = attrs.acquire_modifier(_pool.borrow(h), &"move_speed", CombatTypes.ModOp.MULTIPLY, 0.904, &"overlay")
 	service.release(second)
-	_check(is_equal_approx(_world.row_state(h)[7], 2.4 * 0.904), "partial expiry retains script speed modifier")
+	_check(is_equal_approx(_world.speed_at(h), 2.4 * 0.904), "partial expiry retains script speed modifier")
 	attrs.release(overlay)
 	_pool._finish_picks()
-	_check(is_equal_approx(_world.row_state(h)[7], 2.4), "remaining percentage slow")
+	_check(is_equal_approx(_world.speed_at(h), 2.4), "remaining percentage slow")
 	service.release(first)
-	_check(_world.row_state(h)[7] == 4 and _world.ordered_lease_count() == 0, "ordered cleanup")
+	_check(_world.speed_at(h) == 4 and _world.ordered_lease_count() == 0, "ordered cleanup")
 
 
 func _overlap(first: int, other: int, target: int, far: int) -> void:
@@ -413,8 +413,8 @@ func _overlap(first: int, other: int, target: int, far: int) -> void:
 	_check(not _bridge.attach(first, _speed), "duplicate")
 	_check(_bridge.attach(other, _speed), "overlap")
 	_check(_bridge.active_count() == 2 and _ticker.active_count() == 2, "one zone per source")
-	_check(_world.row_state(first)[7] == 5 and _world.row_state(target)[7] == 5, "initial self + ally")
-	_check(_world.row_state(far)[7] == 4, "far unit")
+	_check(_world.speed_at(first) == 5 and _world.speed_at(target) == 5, "initial self + ally")
+	_check(_world.speed_at(far) == 4, "far unit")
 	var proxy: Variant = _pool.borrow(first)
 	var identity: int = proxy.get_instance_id()
 	var recipient: int = _pool.borrow(target).get_instance_id()
@@ -436,19 +436,19 @@ func _overlap(first: int, other: int, target: int, far: int) -> void:
 	_pool._process(0)
 	_ticker.advance(0.25)
 	_check(_pool.borrow(target).get_instance_id() == recipient, "same capped proxy")
-	_check(_world.row_state(target)[7] == 4, "no promotion while still inside")
+	_check(_world.speed_at(target) == 4, "no promotion while still inside")
 	_pool._finish_picks()
 	_check(_bridge.detach(other), "remove remaining")
 	_ticker.advance(0.25)
 	_check(_bridge.attach(other, _speed), "new emitter")
 	_check(_enters == [0, other, target], "mixed post-swap order " + str(_enters))
-	_check(_world.row_state(target)[7] == 5, "genuine re-entry")
+	_check(_world.speed_at(target) == 5, "genuine re-entry")
 	_check(_bridge.detach(other), "final detach")
-	_check(_world.row_state(target)[7] == 4, "speed restored")
+	_check(_world.speed_at(target) == 4, "speed restored")
 	_ticker.advance(0.25)
 	_cancel_handle = other
 	_check(not _bridge.attach(other, _speed), "reentrant cancellation")
-	_check(_world.row_state(target)[7] == 4 and _bridge.active_count() == 0, "cancelled scope removed")
+	_check(_world.speed_at(target) == 4 and _bridge.active_count() == 0, "cancelled scope removed")
 	_ticker.advance(0.25)
 	_actor.position = Vector3.BACK * 18
 	_index.update_unit(&"enemy", _actor)
@@ -459,7 +459,7 @@ func _overlap(first: int, other: int, target: int, far: int) -> void:
 	_cancel_handle = other
 	_ticker.advance(0.25)
 	_check(_bridge.active_count() == 0 and _actor.move_speed == 4, "late arrival releasing emitter")
-	_check(_world.row_state(target)[7] == 4, "late release restores remaining members")
+	_check(_world.speed_at(target) == 4, "late release restores remaining members")
 
 
 func _inventory(source: int, target: int, registry: Variant) -> void:
@@ -467,22 +467,22 @@ func _inventory(source: int, target: int, registry: Variant) -> void:
 		_check(_bridge.attach(source, bundle), "attach " + str(bundle.bundle_id))
 		_ticker.advance(0.25)
 		var proxy = _pool.borrow(target)
-		var row: PackedFloat64Array = _world.row_state(target)
+		var row: Dictionary = _world.snapshot(target)
 		match bundle.bundle_id:
 			&"enemy_aura_health":
-				_check(is_equal_approx(row[0], 44.8) and row[0] == row[1], "health ratio")
+				_check(is_equal_approx(row.hp, 44.8) and row.hp == row.max_hp, "health ratio")
 			&"enemy_aura_regen":
 				_check(proxy.health_recove_rate_factor == 12 and proxy.health_regen_pct == 0.035, "regen")
 			&"enemy_aura_armor":
-				_check(row[5] == 18, "armor")
+				_check(row.armor == 18, "armor")
 			&"enemy_aura_resist":
-				_check(row[6] == 0.18, "resistance")
+				_check(row.magic_resistance == 0.18, "resistance")
 			&"enemy_aura_speed":
-				_check(row[7] == 5, "speed")
+				_check(row.speed == 5, "speed")
 		_check(_bridge.detach(source), "detach " + str(bundle.bundle_id))
-		var cleared: PackedFloat64Array = _world.row_state(target)
-		_check(cleared[1] == 35 and is_equal_approx(cleared[0], 35)
-			and cleared[5] == 0 and cleared[6] == 0 and cleared[7] == 4, "actor base values " + str(cleared))
+		var cleared: Dictionary = _world.snapshot(target)
+		_check(cleared.max_hp == 35 and is_equal_approx(cleared.hp, 35)
+			and cleared.armor == 0 and cleared.magic_resistance == 0 and cleared.speed == 4, "actor base values " + str(cleared))
 		_pool._finish_picks()
 		_ticker.advance(0.25)
 
@@ -494,37 +494,37 @@ func _handle_inventory(source: int, target: int, other: int, registry: Variant) 
 	for bundle in registry.get_enemy_auras():
 		_check(_bridge.attach(source, bundle), "direct " + str(bundle.bundle_id))
 		_ticker.advance(0.25)
-		var row: PackedFloat64Array = _world.row_state(target)
+		var row: Dictionary = _world.snapshot(target)
 		_check(_pool.existing_proxy(target) == null, "no recipient adapter " + str(bundle.bundle_id))
 		match bundle.bundle_id:
 			&"enemy_aura_health":
-				_check(is_equal_approx(row[0], 44.8) and row[0] == row[1], "direct health")
+				_check(is_equal_approx(row.hp, 44.8) and row.hp == row.max_hp, "direct health")
 			&"enemy_aura_regen":
-				_check(row[12] == 12 and row[13] == 0.035, "direct regen")
+				_check(row.regen == 12 and row.regen_pct == 0.035, "direct regen")
 			&"enemy_aura_armor":
-				_check(row[5] == 18, "direct armor")
+				_check(row.armor == 18, "direct armor")
 			&"enemy_aura_resist":
-				_check(row[6] == 0.18, "direct resistance")
+				_check(row.magic_resistance == 0.18, "direct resistance")
 			&"enemy_aura_speed":
-				_check(row[7] == 5 and _actor.move_speed == 5, "direct speed and script actor")
+				_check(row.speed == 5 and _actor.move_speed == 5, "direct speed and script actor")
 		_check(_bridge.detach(source), "direct detach")
-		row = _world.row_state(target)
-		_check(row[1] == 35 and row[5] == 0 and row[6] == 0 and row[7] == 4
-			and row[12] == 0 and row[13] == 0, "direct restoration")
+		row = _world.snapshot(target)
+		_check(row.max_hp == 35 and row.armor == 0 and row.magic_resistance == 0 and row.speed == 4
+			and row.regen == 0 and row.regen_pct == 0, "direct restoration")
 		_ticker.advance(0.25)
 	_health_overlay(source, target, registry.get_enemy_aura(&"enemy_aura_health"))
 	var speed = registry.get_enemy_aura(&"enemy_aura_speed")
 	_check(_world.set_route_distance(other, 2.0, 0.0, 0.0), "second source")
 	_observed_overlap(source, other, speed)
 	_check(_bridge.attach(source, speed) and _bridge.attach(other, speed), "direct overlap")
-	_check(_world.row_state(target)[7] == 5 and _pool.existing_proxy(target) == null, "capped without proxy")
+	_check(_world.speed_at(target) == 5 and _pool.existing_proxy(target) == null, "capped without proxy")
 	_check(_bridge.detach(source), "remove winner")
 	_ticker.advance(0.25)
-	_check(_world.row_state(target)[7] == 4, "do not promote while present")
+	_check(_world.speed_at(target) == 4, "do not promote while present")
 	for distance in [9.125, 9.0, 9.125, 8.875]:
 		_check(_world.set_route_distance(target, distance, 0.0, 0.0), "same-cell move")
 		_ticker.advance(0.25)
-		_check(_world.row_state(target)[7] == (5 if distance <= 9 else 4), "inclusive boundary " + str(distance))
+		_check(_world.speed_at(target) == (5 if distance <= 9 else 4), "inclusive boundary " + str(distance))
 	_check(_pool.existing_proxy(target) == null, "no adapter for re-entry")
 	# Retiring a recipient removes its service lease before the issuer
 	# observes the departure. Both cleanup paths must remain idempotent.
@@ -534,7 +534,7 @@ func _handle_inventory(source: int, target: int, other: int, registry: Variant) 
 	_ticker.advance(0.25)
 	_check(_bridge.detach(other), "dispose after stale departure")
 	_ticker.advance(0.25)
-	_check(_actor.move_speed == 4 and _world.row_state(source)[7] == 4, "other members restored")
+	_check(_actor.move_speed == 4 and _world.speed_at(source) == 4, "other members restored")
 
 
 func _health_overlay(source: int, target: int, bundle: Resource) -> void:
@@ -613,8 +613,8 @@ func _arm_updates(_target: Object, _buff: StringName, group: StringName) -> void
 
 
 func _arm_removal(_target: Object, previous: int, following: int) -> void:
-	_check(_world.row_state(previous)[1] == 35, "quiet release committed up to visible proxy")
-	_check(is_equal_approx(_world.row_state(following)[1], 44.8), "release stopped before later rows")
+	_check(_world.snapshot(previous).max_hp == 35, "quiet release committed up to visible proxy")
+	_check(is_equal_approx(_world.snapshot(following).max_hp, 44.8), "release stopped before later rows")
 	var service = _battle.resolve_buff_service()
 	service.buff_removed.connect(_removed)
 
@@ -659,7 +659,7 @@ func _release_wave_with_proof(targets: PackedInt64Array) -> void:
 	pressure.proof = null
 	_check(proof._events == expected, "all ordered releases recorded " + str(proof._events))
 	for h in sample:
-		_check(_world.row_state(h)[7] == 4, "proof removed speed layer")
+		_check(_world.speed_at(h) == 4, "proof removed speed layer")
 		_check(_world.set_route_distance(h, 3, 0, 0), "proof return")
 	_ticker.advance(0.25)
 	print("M4_AURA_PROOF_RELEASE count=", proof._events.size())
@@ -706,14 +706,14 @@ func _quiet_caps(source: int, other: int, speed: Resource, stats: Variant, enemy
 	_check(released >= N, "silent native release span " + str(released))
 	_ticker.advance(0.25)
 	for h in targets:
-		_check(_world.row_state(h)[7] == 4, "no cap promotion while staying")
+		_check(_world.speed_at(h) == 4, "no cap promotion while staying")
 		_check(_world.set_route_distance(h, 3, 0, 12), "mass exit")
 	_ticker.advance(0.25)
 	for h in targets:
 		_check(_world.set_route_distance(h, 3, 0, 0), "mass return")
 	_ticker.advance(0.25)
 	for h in targets:
-		_check(_world.row_state(h)[7] == 5, "cap retries only after exit")
+		_check(_world.speed_at(h) == 5, "cap retries only after exit")
 	_release_wave_with_proof(targets)
 	before_release = pressure.counts.get("world_aura_batch_releases", 0)
 	for h in targets:
@@ -721,7 +721,7 @@ func _quiet_caps(source: int, other: int, speed: Resource, stats: Variant, enemy
 	_ticker.advance(0.25)
 	_check(pressure.counts.get("world_aura_batch_releases", 0) - before_release == N, "full native departure")
 	for h in targets:
-		_check(_world.row_state(h)[7] == 4, "mass departure removed every layer")
+		_check(_world.speed_at(h) == 4, "mass departure removed every layer")
 		_check(_world.set_route_distance(h, 3, 0, 0), "mass return after departure")
 	_ticker.advance(0.25)
 	_check(_bridge.detach(other), "release re-entered winner")
@@ -738,7 +738,7 @@ func _quiet_caps(source: int, other: int, speed: Resource, stats: Variant, enemy
 	var trigger: int = order[pivot]
 	_check(_world.set_route_distance(trigger, 3, 0, 12), "height exit")
 	_ticker.advance(0.25)
-	_check(_world.row_state(trigger)[7] == 4, "trigger outside")
+	_check(_world.speed_at(trigger) == 4, "trigger outside")
 	_check(_world.set_route_distance(trigger, 3, 0, 0), "height re-entry")
 	var service = _battle.resolve_buff_service()
 	service.buff_applied.connect(_arm_updates)

@@ -294,6 +294,7 @@ func _check_real_adapter() -> void:
 	await process_frame
 	var another = pool.acquire(handle, &"near")
 	_check(another.get_unit_level() == 17 and context.combat_rng.state == before, "RNG or level changed")
+	_check_observer_aliases(another, buffs, context.rules)
 	var definition = load("res://System/combat/buff_definition.gd").new()
 	definition.group_id = &"proxy_control"
 	definition.buff_id = &"proxy_control"
@@ -314,16 +315,16 @@ func _check_real_adapter() -> void:
 	pool.release(handle, &"near")
 	await process_frame
 	await process_frame
-	var row: PackedFloat64Array = world.row_state(handle)
+	var row: Dictionary = world.snapshot(handle)
 	_check(pool.acquire_tick(handle) == another and another.is_alive(), "lost script lease")
 	var owners: Dictionary = pool.metrics()
 	_check(owners.retained_owners.get("target/proxy_control") == 1 and owners.retained_owners.get("control") == 1,
 		"control lease accounting")
-	_check(row[7] == source.move_speed * 0.5 and row[6] == 0.20 and row[10] == 32, "buff readback")
-	_check(another.magic_resistance == 0.20 and another.move_speed == row[7], "script/world ownership diverged")
+	_check(row.speed == source.move_speed * 0.5 and row.magic_resistance == 0.20 and row.control_mask == 32, "buff readback")
+	_check(another.magic_resistance == 0.20 and another.move_speed == row.speed, "script/world ownership diverged")
 	buffs.release(lease)
-	row = world.row_state(handle)
-	_check(row[7] == source.move_speed and row[6] == 0.0 and row[10] == 0, "buff teardown")
+	row = world.snapshot(handle)
+	_check(row.speed == source.move_speed and row.magic_resistance == 0.0 and row.control_mask == 0, "buff teardown")
 	await process_frame
 	await process_frame
 	_check(not is_instance_valid(another) and world.valid(handle), "released script lease retained the facade")
@@ -341,7 +342,7 @@ func _check_real_adapter() -> void:
 	slow.controls.clear()
 	slow.modifiers.assign([speed])
 	lease = buffs.acquire(slow, level, another)
-	_check(lease.is_valid() and is_equal_approx(world.row_state(handle)[7], source.move_speed * 0.7), "slow immunity lost")
+	_check(lease.is_valid() and is_equal_approx(world.speed_at(handle), source.move_speed * 0.7), "slow immunity lost")
 	buffs.release(lease)
 	await _check_rolled_seeds(context, source, driver, pool)
 	pool.release(handle, &"near")
@@ -356,7 +357,7 @@ func _check_real_adapter() -> void:
 	var target_id: int = another.get_instance_id()
 	await process_frame
 	await process_frame
-	_check(control.is_valid() and is_instance_valid(another) and world.row_state(handle)[10] == 32, "direct control lost")
+	_check(control.is_valid() and is_instance_valid(another) and world.control_mask(handle) == 32, "direct control lost")
 	world.end_session()
 	another.heal(8)
 	_check(not another.is_alive() and dispatched.size() == 1, "stale session command")
@@ -367,6 +368,26 @@ func _check_real_adapter() -> void:
 	buffs.control_service.release(control)
 	level.queue_free()
 	await process_frame
+
+
+func _check_observer_aliases(unit, buffs, rules) -> void:
+	var policy = load("res://System/combat/view_observation.gd")
+	var bits: Dictionary = policy.bind()
+	var before: int = policy.mask(unit, buffs, rules)
+	var callbacks: Array = unit.take_damage_callback_list
+	var shields: Dictionary = unit.runtime.temporary_shields
+	var listener := func(): pass
+	callbacks.append(listener)
+	shields[-77] = 1.0
+	unit.set_meta(&"magic_immune", true)
+	unit.health_changed.connect(listener)
+	var expected: int = bits.OBS_SIGNAL | bits.OBS_META_IMMUNE | bits.OBS_TEMP_SHIELD | bits.OBS_DAMAGE_CB
+	_check(policy.mask(unit, buffs, rules) == (before | expected), "live observers through external aliases")
+	unit.health_changed.disconnect(listener)
+	unit.remove_meta(&"magic_immune")
+	shields.erase(-77)
+	callbacks.erase(listener)
+	_check(policy.mask(unit, buffs, rules) == before, "observer cleanup")
 
 
 func _check_rolled_seeds(context, source, driver, pool) -> void:
@@ -393,7 +414,7 @@ func _check_rolled_seeds(context, source, driver, pool) -> void:
 		var unit = pool.acquire(h, &"near")
 		_check(unit.base_max_health == source.max_health and unit.max_health == source.max_health * 1.28, "HP seed")
 		_check(unit.armor_amount == 36.0 and unit.magic_resistance == 0.25, "effective defenses")
-		if world.row_state(h).size() >= 14:
+		if world.valid(h):
 			_check(unit.health_recove_rate_factor == 4.0 and unit.health_regen_pct == 0.05, "effective recovery")
 		for key in [&"max_health", &"armor_amount", &"magic_resistance", &"health_regen_pct", &"health_recove_rate_factor"]:
 			unit.seed_aura_base(key)

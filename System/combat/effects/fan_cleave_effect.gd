@@ -96,7 +96,7 @@ class _FanCleaveRuntime extends EffectRuntime:
 				continue
 			var node: Object = member if not member is int else index.existing_proxy(member)
 			if member is int and node == null and src_group == 0:
-				if not index._world.is_node_free(member) or int(index._world.row_state(member)[10]) & (BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_TARGET):
+				if not index._world.is_node_free(member) or int(index._world.control_mask(member)) & (BaseUnit.CTRL_NO_DAMAGE | BaseUnit.CTRL_NO_TARGET):
 					continue
 				if batch == null:
 					batch = load("res://System/combat/observed_skill_batch.gd").new()

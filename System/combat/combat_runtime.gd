@@ -3,7 +3,7 @@ extends RefCounted
 ## Process-wide policy. Never change state ownership part way through a match.
 ## Reference A keeps the explicit flags of historical M3 diagnostics. Actual
 ## games and candidate B select coherent groups, never individual switches.
-const ABI := 12
+const ABI := 13
 const GROUPS := {
 	&"motion": [
 		&"movement-kernel", &"native-corridor", &"native-crowd-buffer", &"pose-authority",
@@ -39,7 +39,8 @@ const GROUPS := {
 const PROJECTILE_FEATURES := [&"missile-multimesh", &"managed-skill-projectiles"]
 const DEFAULT_GROUPS := []
 const REQUIRED := [&"TDCorridor", &"TDEnemyPoses", &"TDCrowdBuffer", &"TDSpatialQuery",
-	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatVitals", &"TDCombatWorld"]
+	&"TDHudGeometry", &"TDBuffTimeline", &"TDCombatVitals", &"TDCombatWorld",
+	&"TDDamageCommand", &"TDDamageSpanRequest", &"TDDamageSpanResult", &"TDHitVisualBuffer"]
 # Candidate uses C4.1 independently of the aura/lifetime comparison.
 static var cpu_closure := "--combat-profile=candidate" in OS.get_cmdline_user_args() and "--m4-cpu-closure=off" not in OS.get_cmdline_user_args()
 # Stage 0 replays the pre-meteor control,
@@ -116,14 +117,14 @@ static func ensure_native() -> bool:
 	elif not GDExtensionManager.is_extension_loaded(path) and GDExtensionManager.load_extension(path) != GDExtensionManager.LOAD_STATUS_OK:
 		native_failure = "extension load failed"
 	else:
-		for required in REQUIRED:
-			if not ClassDB.class_exists(required):
-				native_failure = "missing class " + String(required)
-				break
-		if native_failure.is_empty():
-			var corridor := ClassDB.instantiate(&"TDCorridor") as RefCounted
-			if corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI:
-				native_failure = "unsupported runtime ABI"
+		var corridor := ClassDB.instantiate(&"TDCorridor") as RefCounted if ClassDB.class_exists(&"TDCorridor") else null
+		if corridor == null or not corridor.has_method(&"runtime_abi") or corridor.call(&"runtime_abi") != ABI:
+			native_failure = "unsupported runtime ABI"
+		else:
+			for required in REQUIRED:
+				if not ClassDB.class_exists(required):
+					native_failure = "missing class " + String(required)
+					break
 	native_ready = native_failure.is_empty()
 	if not native_ready:
 		push_warning("Combat falling back to scene actors: " + native_failure)

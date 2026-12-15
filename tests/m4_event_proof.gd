@@ -41,16 +41,19 @@ func ordered_state_rows(driver: EnemySimulationManager) -> PackedFloat64Array:
 			if not _handles.has(member) or not world.is_node_free(member):
 				push_error("Stale or unbound World member in M4 proof")
 				return PackedFloat64Array()
-			var state: PackedFloat64Array = world.row_state(member)
-			if state.size() < 12:
+			var state: Dictionary = world.snapshot(member)
+			if state.is_empty():
 				push_error("Incomplete World state in M4 proof")
 				return PackedFloat64Array()
-			for column in 5:
-				data[i + column] = state[column]
+			data[i + 0] = state.hp
+			data[i + 1] = state.max_hp
+			data[i + 2] = state.mana
+			data[i + 3] = state.shell
+			data[i + 4] = state.shield
 			# Enemy._on_control_state_changed changes its FSM on CanMove
 			# loss/recovery only. Preserve every other control bit separately.
-			data[i + 5] = Enemy.EnemyState.STUN if int(state[10]) & BaseUnit.CTRL_NO_MOVE else Enemy.EnemyState.WALKING
-			data[i + 6] = state[10]
+			data[i + 5] = Enemy.EnemyState.STUN if int(state.control_mask) & BaseUnit.CTRL_NO_MOVE else Enemy.EnemyState.WALKING
+			data[i + 6] = state.control_mask
 			point = world.position_at(member)
 		else:
 			var actor: Enemy = member

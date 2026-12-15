@@ -214,7 +214,9 @@ func _check(director, batch, definition) -> bool:
 	if not is_equal_approx(before[2], 1.12) or not is_equal_approx(before[8], -1.12):
 		return false
 	var single := handles.slice(0, 1)
-	var hit := PackedFloat64Array([1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0])
+	var hit: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	hit.category = 1
+	hit.base = 1
 	if world.submit_damage_batch(single, hit, null, Callable()) != 1:
 		return false
 	world.submit_buff_batch(single, 0, 1, .05)
@@ -229,7 +231,7 @@ func _check(director, batch, definition) -> bool:
 		return false
 	# Kill and retire an entire bank. A replacement reuses a simulation
 	# slot immediately, while every recorded death stays at its own pose.
-	hit[1] = 1000.0
+	hit.base = 1000.0
 	if world.submit_damage_batch(handles, hit, null, Callable()) != TOTAL:
 		return false
 	var facade := Node3D.new()

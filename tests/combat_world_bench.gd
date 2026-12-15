@@ -13,7 +13,15 @@ var _events := []
 var _world: Variant
 var _rng := RandomNumberGenerator.new()
 var _next_target := 0
-var _kill := PackedFloat64Array([3, 20000, 1, 1, 0, .15, 1, 0, 1, 0, 1, 0])
+var _kill: RefCounted
+
+
+func _damage(category: int, base: float) -> RefCounted:
+	var cmd: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	cmd.category = category
+	cmd.base = base
+	cmd.armor_floor = 0.15
+	return cmd
 
 
 func _initialize() -> void:
@@ -29,11 +37,14 @@ func _initialize() -> void:
 		push_error("Missing TDCombatWorld")
 		quit(2)
 		return
+	_kill = _damage(3, 20000)
 	call_deferred("_run")
 
 
 func _open(id: int) -> Variant:
 	var w: Variant = ClassDB.instantiate(&"TDCombatWorld")
+	assert(ClassDB.get_parent_class(&"TDCombatWorld") == &"RefCounted")
+	assert(not w.has_method(&"apply_damage_span"))
 	assert(w.start_session(id, COUNT + 32))
 	var enemy := PackedFloat64Array([LIFE, 0, 1, 10, .25, 30, 20, 0, 0, 0, .1, .25, .1, 0, 1, 1, 1, 0, 1, 8])
 	var modifiers := PackedFloat64Array([1, 2, .5, 0, 24, 0, 5, 0])
@@ -49,7 +60,7 @@ func _open(id: int) -> Variant:
 	return w
 
 
-func _record(h: int, serial: int, _hp: float, _shell: float, _shield: float, _critical: bool, _broken: bool, killed: bool) -> void:
+func _record(h: int, serial: int, _hp: float, _shell: float, _shield: float, _critical: bool, _broken: bool, killed: bool, _outcome: int) -> void:
 	_events.append([h, serial, killed])
 	if killed:
 		assert(not _world.alive(h))
@@ -76,39 +87,40 @@ func _contracts() -> void:
 	assert(not other.valid(peers[0]) and other.attach(1) == 0)
 	var one := PackedInt64Array([middle])
 	var slow: PackedInt64Array = _world.submit_buff_batch(one, first, 1, -1)
-	assert(slow[0] > 0 and _world.row_state(middle)[7] == .5)
+	assert(slow[0] > 0 and _world.speed_at(middle) == .5)
 	var stop: PackedInt64Array = _world.submit_buff_batch(one, first, 2, .05)
 	var stop2: PackedInt64Array = _world.submit_buff_batch(one, first, 2, .075)
 	_world.advance_motion(DT)
 	assert(_world.position_at(middle).z == 2)
 	_world.advance_status(.05)
-	assert(_world.row_state(middle)[10] == 32 and not _world.release_buff(stop[0]))
+	assert(_world.control_mask(middle) == 32 and not _world.release_buff(stop[0]))
 	_world.advance_status(.025)
-	assert(_world.row_state(middle)[10] == 0 and not _world.release_buff(stop2[0]))
+	assert(_world.control_mask(middle) == 0 and not _world.release_buff(stop2[0]))
 	_world.advance_status(.025)
-	assert(_world.row_state(middle)[7] == 1 and not _world.release_buff(slow[0]))
+	assert(_world.speed_at(middle) == 1 and not _world.release_buff(slow[0]))
 	var expired: int = _world.metrics().expirations
 	_world.advance_status(0.1)
 	assert(expired == 3 and _world.metrics().expirations == expired)
 	assert(_world.reconcile_aura(first,3,1.3,-1,1))
 	assert(_world.reconcile_aura(first,3,1.3,-1,1))
 	assert(_world.active_lease_count() == 2 and _world.metrics().zone_stay == 2)
-	assert(_world.row_state(middle)[5] == 15 and _world.row_state(last)[5] == 10)
+	assert(_world.armor_at(middle) == 15 and _world.armor_at(last) == 10)
 	_world.remove_aura(first,3)
-	assert(_world.active_lease_count() == 0 and _world.row_state(middle)[5] == 10)
+	assert(_world.active_lease_count() == 0 and _world.armor_at(middle) == 10)
 	var aura: PackedInt64Array = _world.submit_buff_batch(one, first, 3, -1)
-	assert(aura[0] > 0 and _world.row_state(middle)[5] == 15)
-	var hit := PackedFloat64Array([2,100,1,1,0,.15,1,0,1,0,1,0])
-	var invalid := hit.duplicate()
-	invalid[7] = .7
-	invalid[10] = NAN
+	assert(aura[0] > 0 and _world.armor_at(middle) == 15)
+	var hit := _damage(2, 100)
+	var invalid := _damage(2, 100)
+	invalid.crit_chance = .7
+	invalid.elite_multiplier = NAN
 	var initial_rng := _rng.state
-	var snapshot = _world.row_state(middle)
+	var snapshot = _world.snapshot(middle)
 	assert(_world.submit_damage_batch(one, invalid, _rng, _record) == -1)
-	assert(_rng.state == initial_rng and _events.is_empty() and _world.row_state(middle) == snapshot)
+	assert(_rng.state == initial_rng and _events.is_empty() and _world.snapshot(middle) == snapshot)
 	assert(_world.submit_damage_batch(one, hit,_rng,Callable()) == 1)
-	assert(_world.health(middle) == LIFE - 25 and _world.row_state(middle)[3] == 0)
-	var pure := PackedFloat64Array([3,0,1,1,0,0,1,0,1,.01,1,0])
+	assert(_world.health(middle) == LIFE - 25 and _world.shell_at(middle) == 0)
+	var pure := _damage(3, 0)
+	pure.percent = .01
 	assert(_world.submit_damage_batch(one,pure,_rng,Callable()) == 1 and _world.health(middle) == LIFE - 115)
 	_world.set_view(first, true)
 	_world.bind_observers(first, 8, true, true)
@@ -124,7 +136,7 @@ func _contracts() -> void:
 	for h in fresh:
 		assert(_world.observer_mask(h) == -1)
 	var saved := _rng.state
-	hit[7] = 0.5
+	hit.crit_chance = 0.5
 	assert(_world.submit_damage_batch(handles,hit,_rng,Callable()) == 0 and _rng.state == saved)
 	var comparison := RandomNumberGenerator.new()
 	comparison.state = saved
@@ -143,11 +155,11 @@ func _ordered_expiry_contract() -> void:
 	assert(first[0] and w.ordered_lease_count() == 1)
 	w.advance_status(0.05)
 	# Numeric state must survive until the ordered expiry effect has run.
-	assert(w.row_state(hs[0])[10] == 32 and w.metrics().expirations == 0)
+	assert(w.control_mask(hs[0]) == 32 and w.metrics().expirations == 0)
 	assert(w.renew_ordered_buff(first[0], 0.2))
 	w.advance_status(0.05)
 	assert(w.release_ordered_buff(first[0], false))
-	assert(w.metrics().expirations == 0 and w.row_state(hs[0])[10] == 0)
+	assert(w.metrics().expirations == 0 and w.control_mask(hs[0]) == 0)
 	var second: PackedInt64Array = w.submit_buff_batch(hs, 0, 2, 0.05, true)
 	assert(second[0] != first[0] and not w.renew_ordered_buff(first[0], 1.0))
 	w.advance_status(0.1)
@@ -245,29 +257,45 @@ func _captured_contract() -> void:
 		PackedFloat64Array([0,0,0,0,0,0,0]))
 	for h in hs:
 		w.set_shield(h, 0)
-	var command := PackedFloat64Array([3, 7, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, -1, 0])
-	var packet := []
+	var command := _damage(3, 7)
+	var request: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
+	var result: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
 	w.set_view(hs[3], true)
 	var order := Array(hs)
 	order.append(self)
 	var before := _rng.state
-	assert(w.apply_damage_batch_packed(order, 0, command, _rng, Vector3.ZERO, 8, hs[1], true, 0, {}, packet) == 3)
-	assert(_rng.state == before and packet == [2, hs[3]])
-	assert(w.apply_damage_batch_packed(order, 3, command, _rng, Vector3.ZERO, 8, 0, false, hs[3], {}, packet) == 1)
-	assert(packet[2] == hs[3] and packet[3] == 7 and not packet[10])
-	w.set_health(hs[3], w.health(hs[3]) - packet[3])
+	request.prepare(command, _rng, order, {})
+	request.area(Vector3.ZERO, 8, hs[1])
+	request.resume(0, true, 0, 0)
+	assert(w.resolve_span(request, result) == 3)
+	assert(_rng.state == before and result.quiet_count == 2 and result.blocked == hs[3] and not result.has_hit)
+	request.prepare(command, _rng, order, {})
+	request.area(Vector3.ZERO, 8, 0)
+	request.resume(3, false, hs[3], 0)
+	assert(w.resolve_span(request, result) == 1)
+	assert(result.handle == hs[3] and result.hp == 7 and not result.killed)
+	w.set_health(hs[3], w.health(hs[3]) - result.hp)
 	w.set_view(hs[5], true)
-	assert(w.apply_damage_batch_packed(order, 4, command, _rng, Vector3.ZERO, 8, 0, true, 0, {}, packet) == 1)
-	assert(packet == [1, hs[5]])
+	request.prepare(command, _rng, order, {})
+	request.area(Vector3.ZERO, 8, 0)
+	request.resume(4, true, 0, 0)
+	assert(w.resolve_span(request, result) == 1)
+	assert(result.quiet_count == 1 and result.blocked == hs[5] and not result.has_hit)
 	for i in hs.size():
 		assert(w.health(hs[i]) == (LIFE if i in [1, 5, 6] else LIFE-7))
 	w.set_view(hs[5], false)
 	assert(w.set_health(hs[5], 4))
-	assert(w.apply_damage_batch_packed(order, 5, command, _rng, Vector3.ZERO, 8, 0, true, 0, {}, packet) == 1)
-	assert(packet[2] == hs[5] and packet[10] and w.health(hs[5]) == 4 and w.health(hs[6]) == LIFE)
+	request.prepare(command, _rng, order, {})
+	request.area(Vector3.ZERO, 8, 0)
+	request.resume(5, true, 0, 0)
+	assert(w.resolve_span(request, result) == 1)
+	assert(result.handle == hs[5] and result.killed and w.health(hs[5]) == 4 and w.health(hs[6]) == LIFE)
 	w.set_health(hs[5], 0)
 	w.confirm_lethal(hs[5])
-	assert(w.apply_damage_batch_packed(order, 6, command, _rng, Vector3.ZERO, 5, 0, true, 0, {}, packet) == 1)
+	request.prepare(command, _rng, order, {})
+	request.area(Vector3.ZERO, 5, 0)
+	request.resume(6, true, 0, 0)
+	assert(w.resolve_span(request, result) == 1)
 	assert(w.health(hs[6]) == LIFE)
 	w.end_session()
 	print("M4_CAPTURED_DAMAGE_OK")
@@ -292,9 +320,11 @@ func _run() -> void:
 			_offset.append((i%5-2)*.2)
 			_progress.append(4+9*group+(i/5)*.02)
 	var samples := PackedInt64Array()
-	var commands := [PackedFloat64Array([1,12,1,1,.12,.15,1,0,1,0,1,0]),
-		PackedFloat64Array([2,15,1,1,.1,.15,1,.25,1.5,0,1,0]),
-		PackedFloat64Array([3,10,1,1,0,.15,1,0,1,0,1,0])]
+	var commands := [_damage(1, 12), _damage(2, 15), _damage(3, 10)]
+	commands[0].penetration = .12
+	commands[1].penetration = .1
+	commands[1].crit_chance = .25
+	commands[1].crit_multiplier = 1.5
 	var casts := 0
 	var dead := PackedInt64Array()
 	var handles := PackedInt64Array()
@@ -313,7 +343,7 @@ func _run() -> void:
 				assert(_world.reconcile_aura(handles[group*100],3,3.0,-1,1))
 			if tower < 10 and phase % 15 == 0:
 				_world.submit_buff_batch(targets,handles[group*100],1,-1)
-			var hit: PackedFloat64Array = _kill if phase == BURST-1 and tower >= 20 else commands[tower/10]
+			var hit: RefCounted = _kill if phase == BURST-1 and tower >= 20 else commands[tower/10]
 			casts += _world.submit_damage_batch(targets, hit, _rng, Callable())
 		_world.advance_status(DT)
 		if phase == BURST-1:

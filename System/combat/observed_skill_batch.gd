@@ -34,7 +34,6 @@ var _quiet_damage := false
 var _critical_filter := -1
 var _floating: FloatingTextSystem
 var _collect_survivors := false
-var _visuals := []
 
 
 # A fresh context owns the exact per-effect lineage, category and
@@ -295,7 +294,7 @@ func captured(ctx: DamageCtx, targets: Array, first: int, pulse: Variant, skill:
 			return 0
 		ctx.damage_type = DamageCtx.DamageType.NORMAL
 	var bonus := float(_battle.global_stats.get(&"origination_dual_curse_mult", 0.0))
-	var cursed: bool = bonus > 0.0 and _battle.world.has_method(&"apply_damage_span")
+	var cursed: bool = bonus > 0.0 and _battle.world.has_method(&"resolve_span")
 	if Pressure.enabled:
 		Pressure.count("batch_compile")
 	if CpuDetail.damage: CpuDetail.push("compile")
@@ -307,7 +306,7 @@ func captured(ctx: DamageCtx, targets: Array, first: int, pulse: Variant, skill:
 			Pressure.count("native_batch_reject_" + String(_compiler.rejected))
 		return 0
 	if _percent > 0.0:
-		if not _battle.world.has_method(&"apply_damage_span"):
+		if not _battle.world.has_method(&"resolve_span"):
 			return 0
 		_compiler.set_pre_percent(_base, _percent, ctx.source.runtime.get_spirit_skill_mult())
 	_effect_bonus = bonus if cursed else 0.0
@@ -347,19 +346,22 @@ func captured(ctx: DamageCtx, targets: Array, first: int, pulse: Variant, skill:
 func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, exclude: int, bonus := 0.0) -> int:
 	var cursor := first
 	var approved := 0
-	var packet := []
+	var result: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
+	var request: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
 	var channels: Dictionary = {} if _floating == null else _floating._bucket_channels
+	request.prepare(_compiler.command, _compiler.rng, targets, channels)
+	request.area(origin, radius, exclude)
+	var visuals: RefCounted = result.visuals
 	var multipliers := PackedFloat64Array()
 	var limit := targets.size()
 	var reference := bonus > 0.0 and curse_reference.is_valid()
 	if reference:
 		multipliers = curse_reference.call(_buffs, targets, first, bonus)
 		limit = first + multipliers.size()
-	elif bonus > 0.0:
-		multipliers = PackedFloat64Array([1.0 + bonus, 1.0])
+		request.curses(multipliers, first)
 	var bits := Observation.bind() if _world.has_method(&"observe_view") else {}
 	var mode := 0
-	if not bits.is_empty() and _quiet_allowed and Pressure.proof == null and not Pressure.sample_damage_sources and _world.has_method(&"apply_damage_span"):
+	if not bits.is_empty() and _quiet_allowed and Pressure.proof == null and not Pressure.sample_damage_sources and _world.has_method(&"resolve_span"):
 		var template: DamageCtx = _splash if _splash != null else _pulse.ctx
 		mode = int(bits.SPAN_PRESENT) | int(bits.SPAN_VIEWS)
 		if _battle.rules.critical_dispatch_empty(template.is_secondary, template.resolve_damage_category() == DamageCtx.DamageCategory.MAGICAL):
@@ -370,13 +372,13 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 			mode |= int(bits.SPAN_INHERITED)
 	while cursor < limit:
 		_quiet_damage = _quiet_allowed
-		_compiler.args[23] = 0.0
+		_compiler.command.script_deity_burn = false
 		if approved != 0:
 			var target := _index.existing_proxy(approved)
 			if not _eligible(target, _world):
 				break
-			if _compiler.args[22] != 1.0 and _buffs.has_active_group(target, &"five_deity_burn"):
-				_compiler.args[23] = 1.0
+			if _compiler.command.melt != 1.0 and _buffs.has_active_group(target, &"five_deity_burn"):
+				_compiler.command.script_deity_burn = true
 			if _quiet_damage and _battle.rules.has_damage_owner(target.get_instance_id()):
 				_quiet_damage = false
 		var audible: bool = is_instance_valid(SOS.main) and SOS.main.config.sound_volume > 0.0 and not CommonUtil.audio_throttled(
@@ -389,69 +391,68 @@ func _consume_order(targets: Array, first: int, origin: Vector3, radius: float, 
 			var options := (mode | (int(bits.SPAN_AUDIO) if audible else 0)) if deferred else 0
 			if bonus > 0.0 and not reference:
 				options |= int(bits.SPAN_CURSE) if not bits.is_empty() else 32
-				if approved:
-					multipliers[1] = 1.0 + bonus if _buffs.count_distinct_curse_groups(_index.existing_proxy(approved)) >= 2 else 1.0
+				var dual_view := approved != 0 and _buffs.count_distinct_curse_groups(_index.existing_proxy(approved)) >= 2
+				request.dual_curses(1.0 + bonus, 1.0 + bonus if dual_view else 1.0)
 			var saturated := (_floating == null or _floating.normal_budget_full()) if deferred else quiet
 			if CpuDetail.damage: CpuDetail.push("native_span")
-			consumed = _world.apply_damage_span(targets, cursor, _compiler.args, _compiler.rng,
-				origin, radius, exclude, saturated, approved, channels, packet, multipliers, first,
-				_visuals, options)
+			request.resume(cursor, saturated, approved, options)
+			consumed = _world.resolve_span(request, result)
 			if CpuDetail.damage: CpuDetail.pop()
 			if Pressure.enabled and bonus > 0.0 and consumed > 0:
 				Pressure.count_work(&"reference_curse_rows" if reference else &"native_curse_rows", consumed)
 		else:
 			if CpuDetail.damage: CpuDetail.push("native_packed")
-			consumed = _world.apply_damage_batch_packed(targets, cursor, _compiler.args, _compiler.rng,
-				origin, radius, exclude, quiet, approved, channels, packet)
+			request.resume(cursor, quiet, approved, 0)
+			consumed = _world.resolve_span(request, result)
 			if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:
 			Pressure.record_batch(consumed, targets.size(), cursor)
 			if consumed >= 0:
-				if packet[1]:
+				if result.blocked:
 					Pressure.count("batch_stop_view")
 					Pressure.count("view_stop_deferred" if deferred else "view_stop_serial")
 					Pressure.count("view_stop_zero" if consumed == 0 else "view_stop_single" if consumed == 1 else "view_stop_multi")
-				elif packet.size() > 2:
-					Pressure.count("batch_stop_" + ("lethal" if packet[10] else "outcome" if packet[8] else "shell" if packet[7] else "crit" if packet[6] else "audio" if audible else "bucket" if channels.has(-packet[2]) else "observed"))
+				elif result.has_hit:
+					Pressure.count("batch_stop_" + ("lethal" if result.killed else "outcome" if result.outcome else "shell" if result.broken else "crit" if result.critical else "audio" if audible else "bucket" if channels.has(-result.handle) else "observed"))
 		if consumed < 0:
 			return -1 if cursor == first else cursor - first
 		cursor += consumed
-		if packet[0] > 0:
+		if result.quiet_count > 0:
 			if _collect_survivors:
-				var end := cursor - int(packet.size() > 2)
-				for i in range(end - int(packet[0]), end):
+				var end := cursor - int(result.has_hit)
+				for i in range(end - int(result.quiet_count), end):
 					_affected.append(targets[i])
 			var drained := 0
 			if deferred:
 				if CpuDetail.damage: CpuDetail.push("visuals")
-				for j in range(0, _visuals.size(), 4):
-					var ordinal: int = _visuals[j]
+				for j in visuals.size():
+					var ordinal: int = visuals.ordinal(j)
 					if ordinal > drained:
 						_commit_quiet_count(ordinal - drained)
-					var flags: int = _visuals[j + 3]
-					_settle_captured(_visuals[j + 1], _visuals[j + 2], 0, 0, bool(flags & 2),
+					var flags: int = visuals.flags(j)
+					_settle_captured(visuals.handle(j), visuals.damage(j), 0, 0, bool(flags & 2),
 						bool(flags & 4), Compiler.Outcome.DAMAGE, 0, bool(flags & 1), true)
 					if flags & 1:
 						audible = false
 					drained = ordinal + 1
 				if CpuDetail.damage: CpuDetail.pop()
 				if Pressure.enabled:
-					Pressure.count_work(&"batch_visual_rows", _visuals.size() >> 2)
-			if packet[0] > drained:
-				_commit_quiet_count(packet[0] - drained)
-		approved = packet[1]
+					Pressure.count_work(&"batch_visual_rows", visuals.size())
+			if result.quiet_count > drained:
+				_commit_quiet_count(result.quiet_count - drained)
+		approved = result.blocked
 		if approved != 0:
 			continue
-		if packet.size() == 2:
+		if not result.has_hit:
 			break
-		var resume := _settle_captured(packet[2], packet[3], packet[4], packet[5], packet[6],
-			packet[7], packet[8], packet[9], audible)
-		if _collect_survivors and not packet[10] and packet[8] not in [Compiler.Outcome.IMMUNE, Compiler.Outcome.MISS] and _world.alive(packet[2]):
-			_affected.append(packet[2])
-		if packet[10]:
-			_world.confirm_lethal(packet[2])
+		var resume := _settle_captured(result.handle, result.hp, result.shell, result.shield, result.critical,
+			result.broken, result.outcome, result.rolled, audible)
+		if _collect_survivors and not result.killed and result.outcome not in [Compiler.Outcome.IMMUNE, Compiler.Outcome.MISS] and _world.alive(result.handle):
+			_affected.append(result.handle)
+		if result.killed:
+			_world.confirm_lethal(result.handle)
 			break
-		if not resume or packet[7]:
+		if not resume or result.broken:
 			break
 	return cursor - first
 
@@ -479,7 +480,7 @@ func _settle_captured(h: int, hp: float, shell: float, shield: float, critical: 
 			if outcome == Compiler.Outcome.MISS:
 				_floating.spawn(location, "闪避", Color(0.75, 0.82, 0.9, 1.0), DamageCtx.DamageType.MISS)
 			elif _index._proxy_pool.admit_immune_text(h):
-				var blocked := int(_world.row_state(h)[10])
+				var blocked := int(_world.control_mask(h))
 				var physical := ctx.resolve_damage_category() == DamageCtx.DamageCategory.PHYSICAL
 				var label := "物免" if physical else "魔免"
 				var color := Color(0.45, 0.85, 1.0) if physical else Color(0.95, 0.65, 0.25)
@@ -569,28 +570,30 @@ func _run(world: Object) -> int:
 	if CpuDetail.damage: CpuDetail.push("batch")
 	Pressure.damage_depth += 1
 	var done := 0
-	var packet := []
+	var result: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
+	var request: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
 	var channels := {}
+	request.prepare(_compiler.command, _compiler.rng, _ids, channels)
 	while done < _ids.size():
 		var h: int = _ids[done]
 		var view := _index.existing_proxy(h)
 		if not _eligible(view, world):
 			break
-		_compiler.args[23] = float(_compiler.args[22] != 1.0 and _buffs.has_active_group(view, &"five_deity_burn"))
+		_compiler.command.script_deity_burn = (_compiler.command.melt != 1.0 and _buffs.has_active_group(view, &"five_deity_burn"))
 		if CpuDetail.damage: CpuDetail.push("native_packed")
-		var n: int = world.apply_damage_batch_packed(_ids, done, _compiler.args, _compiler.rng,
-			Vector3.ZERO, -1.0, 0, false, h, channels, packet)
+		request.resume(done, false, h, 0)
+		var n: int = world.resolve_span(request, result)
 		if CpuDetail.damage: CpuDetail.pop()
 		if Pressure.enabled:
 			Pressure.record_batch(n, _ids.size(), done)
-		if n != 1 or packet.size() != 11 or packet[2] != h:
+		if n != 1 or not result.has_hit or result.handle != h:
 			break
 		done += 1
-		var resume := _settle(h, packet[3], packet[4], packet[5], packet[6], packet[7], packet[8], packet[9])
-		if packet[10]:
+		var resume := _settle(h, result.hp, result.shell, result.shield, result.critical, result.broken, result.outcome, result.rolled)
+		if result.killed:
 			world.confirm_lethal(h)
 			break
-		if not resume or packet[7]:
+		if not resume or result.broken:
 			break
 	Pressure.damage_depth -= 1
 	if CpuDetail.damage: CpuDetail.pop()
@@ -636,7 +639,7 @@ func _settle(h: int, hp: float, shell: float, shield: float, critical: bool, bro
 		ctx = _pulse.ctx
 	var result := Resolver.DamageResult.new()
 	result.target_alive = true
-	ctx.damage_dealt_mult = _compiler.args[Compiler.Slot.OUTGOING]
+	ctx.damage_dealt_mult = _compiler.command.outgoing
 	ctx.damage = rolled
 	target.play_damage_contact_audio()
 	if outcome == Compiler.Outcome.MISS:

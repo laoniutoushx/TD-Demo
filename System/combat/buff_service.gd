@@ -1080,12 +1080,12 @@ func try_handle_status(h: int, definition: BuffDefinition, source: Object, snaps
 			return null
 	elif _aura_observable(buff_updated, &"_on_service_buff_updated"):
 		return null
-	var state: PackedFloat64Array = _aura_world.row_state(h)
+	var state: Dictionary = _aura_world.snapshot(h)
 	# ControlService.KNOWN_CAPABILITIES bits for CanTakeDamage and
 	# CanTakeMagicDamage. Store-only tests load this before scene autoloads.
 	const DAMAGE_BLOCKED := (1 << 0) | (1 << 2)
 	const IMMUNE_FLAGS := (1 << 4) | (1 << 5) # td::IMMUNE and MAGIC_IMMUNE
-	if state.is_empty() or state[0] <= 0 or int(state[9]) & IMMUNE_FLAGS or int(state[10]) & DAMAGE_BLOCKED:
+	if state.is_empty() or state.hp <= 0 or int(state.flags) & IMMUNE_FLAGS or int(state.control_mask) & DAMAGE_BLOCKED:
 		return null
 	var effective := definition
 	var duration := definition.duration
@@ -1096,7 +1096,7 @@ func try_handle_status(h: int, definition: BuffDefinition, source: Object, snaps
 		var tier := int(res.population_weight >= 2)
 		if key == &"frost_stun":
 			if (not fresh or control_service.control_changed.has_connections() or &"splitter" in res.affixes
-					or int(state[10]) & (1 << ControlService.MOVE_CAPABILITY) or not _aura_catalog.ordered_id(definition)):
+					or int(state.control_mask) & (1 << ControlService.MOVE_CAPABILITY) or not _aura_catalog.ordered_id(definition)):
 				return null
 			duration = _control_duration_for_id(definition, -h, true, res, tier)
 			if duration < 0.0:

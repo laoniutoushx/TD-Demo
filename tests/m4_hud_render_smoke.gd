@@ -96,7 +96,9 @@ func _world_smoke(canvas: SubViewport, hud) -> bool:
 		return false
 	# Shield damage alone is enough to reveal a bar. In a crowd, only
 	# priority, hovered or selected rows show full HP labels.
-	var hit := PackedFloat64Array([1, 1, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0])
+	var hit: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	hit.category = 1
+	hit.base = 1
 	if world.submit_damage_batch(handles, hit, null, Callable()) != handles.size():
 		return false
 	hud.set_world_focus(handles[1], PackedInt64Array([handles[2]]))

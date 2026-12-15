@@ -102,17 +102,9 @@ public:
 	void observe_view(Handle h, uint32_t mask, bool dual, bool burn) { registry.observe_view(h, mask, dual, burn); }
 	void set_view(Handle h, bool attached) { registry.set_view(h, attached); }
 	PackedInt64Array drain_deaths() { return log.drain_deaths(); }
-	int apply_damage_batch_packed(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out) { return resolver.apply_damage_batch_packed(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out); }
-	int apply_damage_batch_curses(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out,
-			const PackedFloat64Array &multipliers, int offset) { return resolver.apply_damage_batch_curses(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out, multipliers, offset); }
-	int apply_damage_span(const Array &order, int start, const PackedFloat64Array &args,
-			const Ref<RandomNumberGenerator> &rng, Vector3 origin, double radius, Handle exclude,
-			bool quiet, Handle approved, const Dictionary &channels, Array out,
-			const PackedFloat64Array &multipliers, int offset, Array visuals, int mode) { return resolver.apply_damage_span(order, start, args, rng, origin, radius, exclude, quiet, approved, channels, out, multipliers, offset, visuals, mode); }
+	int resolve_span(const Ref<TDDamageSpanRequest> &request, const Ref<TDDamageSpanResult> &result) {
+		return resolver.resolve_span(request, result);
+	}
 	void confirm_lethal(Handle h) { resolver.confirm_lethal(h); }
 	bool set_path(PackedVector3Array p, PackedVector3Array r, PackedFloat32Array l) {
 		return open && motion.set_path(p, r, l);
@@ -649,20 +641,31 @@ public:
 		const Row i = Row(h);
 		return Vector3(table.x[i], table.y[i], table.z[i]);
 	}
-	PackedFloat64Array row_state(Handle h) const {
-		PackedFloat64Array out;
+	int64_t control_mask(Handle h) const { return valid(h) ? table.block_mask(Row(h)) : 0; }
+	double speed_at(Handle h) const { return valid(h) ? table.stat[td::SPEED][Row(h)] : 0.; }
+	Dictionary snapshot(Handle h) const {
+		Dictionary out;
 		if (!valid(h)) return out;
 		const Row i = Row(h);
-		const double values[] = {table.hp[i],table.stat[td::MAX_HP][i],table.mana[i],table.shell[i],table.shield[i],
-			table.stat[td::ARMOR][i],table.stat[td::MAGIC_RESIST][i],table.stat[td::SPEED][i],table.progress[i],
-			double(table.flags[i]),double(table.block_mask(i)),table.stat[td::TAKEN][i],
-			table.stat[td::REGEN][i],table.stat[td::REGEN_PCT][i]};
-		out.resize(14); std::copy_n(values, 14, out.ptrw());
+		out["hp"] = table.hp[i];
+		out["max_hp"] = table.stat[td::MAX_HP][i];
+		out["mana"] = table.mana[i];
+		out["shell"] = table.shell[i];
+		out["shield"] = table.shield[i];
+		out["armor"] = table.stat[td::ARMOR][i];
+		out["magic_resistance"] = table.stat[td::MAGIC_RESIST][i];
+		out["speed"] = table.stat[td::SPEED][i];
+		out["progress"] = table.progress[i];
+		out["flags"] = table.flags[i];
+		out["taken"] = table.stat[td::TAKEN][i];
+		out["regen"] = table.stat[td::REGEN][i];
+		out["regen_pct"] = table.stat[td::REGEN_PCT][i];
+		out["control_mask"] = int64_t(table.block_mask(i));
 		return out;
 	}
-	int submit_damage_batch(PackedInt64Array targets, PackedFloat64Array args,
+	int submit_damage_batch(PackedInt64Array targets, const Ref<TDDamageCommand> &command,
 			const Ref<RandomNumberGenerator> &rng, const Callable &on_hit) {
-		return resolver.run_damage(targets, args, rng, on_hit);
+		return resolver.run_damage(targets, command, rng, on_hit);
 	}
 	double missing_health_damage(Handle h, double base, double ratio) const {
 		if (!is_node_free(h)) return -1.;

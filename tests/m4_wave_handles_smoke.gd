@@ -37,7 +37,9 @@ func _external_death(id: int, unit: Object) -> void:
 
 func _kill(handle: int) -> void:
 	var ids := PackedInt64Array([handle])
-	var hit := PackedFloat64Array([3, 100000, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0])
+	var hit: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	hit.category = 3
+	hit.base = 100000
 	_check(_world.submit_damage_batch(ids, hit, null, Callable()) == 1, "native fatal hit")
 	_check(not _world.alive(handle) and _world.valid(handle), "row recycled before callbacks")
 	_check(_wm.finish_handle(handle, &"killed"), "kill")

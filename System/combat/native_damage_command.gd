@@ -8,29 +8,23 @@ const CombatRuntime = preload("res://System/combat/combat_runtime.gd")
 const Resolver = preload("res://System/damage_system/damage_resolver.gd")
 const Matrix = preload("res://System/damage_system/damage_type_matrix.gd")
 const RandomStream = preload("res://System/combat/combat_rng.gd")
-const STRIDE := 21
 enum Outcome { DAMAGE, MISS, IMMUNE, ZERO }
-enum Slot {
-	CATEGORY, BASE, OUTGOING, FALLBACK_ELEMENT, PENETRATION, ARMOR_FLOOR, SHELL,
-	CRIT_CHANCE, CRIT_MULTIPLIER, EXTRA_HP_PERCENT, ELITE_MULTIPLIER, BYPASS,
-	NORMAL, METAL, WOOD, WATER, FIRE, EARTH, HERO, HIT_CHANCE, PIERCE_MAGIC_IMMUNE,
-}
-var args := PackedFloat64Array()
+var command: RefCounted
+var _elements := PackedFloat64Array()
 var rng: RandomNumberGenerator
 var rejected: StringName = &""
 
 
-# An extra slot selects pre-crit AoE arithmetic. Legacy 24-slot commands
-# still apply EXTRA_HP_PERCENT after the roll.
 func set_pre_percent(base: float, ratio: float, spirit: float) -> void:
-	args[Slot.BASE] = base
-	args[Slot.EXTRA_HP_PERCENT] = ratio
-	args.append(spirit)
+	command.base = base
+	command.percent = ratio
+	command.percent_before_crit = true
+	command.spirit = spirit
 
 
 func _reject(why: StringName) -> bool:
 	rejected = why
-	args.clear()
+	command = null
 	rng = null
 	return false
 
@@ -102,38 +96,36 @@ func compile(ctx: DamageCtx, battle: Object, source_modifiers := true, target_mo
 	if rng == null and (chance > 0 or hit >= 0):
 		return _reject(&"missing_rng")
 
-	# First 12 fields mirror td::Hit. The input DamageCtx already includes
-	# any percentage contribution evaluated by its originating effect.
-	args.resize(STRIDE + 3 if packed else STRIDE)
-	if packed:
-		args[21] = 1.0 # gonggong_tide
-		args[22] = 1.0 # zhurong_melt
-		args[23] = 0.0 # approved borrowed view has five_deity_burn
-	args[Slot.CATEGORY] = category
-	args[Slot.BASE] = ctx.damage
-	args[Slot.OUTGOING] = source.damage_dealt_mult if modify else ctx.damage_dealt_mult
-	args[Slot.PENETRATION] = Resolver._source_stat(ctx, &"armor_pen" if physical else &"magic_pen")
-	args[Slot.ARMOR_FLOOR] = ctx.armor_min_damage_ratio
-	args[Slot.SHELL] = ctx.shell_multiplier
-	args[Slot.CRIT_CHANCE] = chance
-	args[Slot.CRIT_MULTIPLIER] = multiplier
-	args[Slot.EXTRA_HP_PERCENT] = 0.0
-	args[Slot.ELITE_MULTIPLIER] = 1.0 + maxf(0.0, Resolver._source_stat(ctx, &"boss_dmg"))
-	args[Slot.BYPASS] = int(ctx.bypasses_defense())
-	args[Slot.HIT_CHANCE] = hit
-	args[Slot.PIERCE_MAGIC_IMMUNE] = int(ctx.pierces_magic_immune)
-	if not _compile_elements(ctx, battle, source, modify, skill):
+	if command == null:
+		if not ClassDB.class_exists(&"TDDamageCommand"):
+			return _reject(&"unsupported_runtime")
+		command = ClassDB.instantiate(&"TDDamageCommand")
+	command.percent_before_crit = false
+	command.spirit = 1.0
+	command.script_deity_burn = false
+	command.category = category
+	command.base = ctx.damage
+	command.outgoing = source.damage_dealt_mult if modify else ctx.damage_dealt_mult
+	command.penetration = Resolver._source_stat(ctx, &"armor_pen" if physical else &"magic_pen")
+	command.armor_floor = ctx.armor_min_damage_ratio
+	command.shell_multiplier = ctx.shell_multiplier
+	command.crit_chance = chance
+	command.crit_multiplier = multiplier
+	command.percent = 0.0
+	command.elite_multiplier = 1.0 + maxf(0.0, Resolver._source_stat(ctx, &"boss_dmg"))
+	command.bypass = ctx.bypasses_defense()
+	command.hit_chance = hit
+	command.pierce_magic = ctx.pierces_magic_immune
+	if not _compile_elements(ctx, battle, source, modify, skill, packed):
 		return false
-	for i in args.size():
-		if not is_finite(args[i]):
-			return _reject(&"nonfinite_damage")
+	if not command.valid():
+		return _reject(&"nonfinite_damage")
 	rejected = &""
 	return true
 
 
-func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify: bool, skill: bool) -> bool:
+func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify: bool, skill: bool, packed: bool) -> bool:
 	# Preserve multiply order from DamageResolver._element_multiplier.
-	# Slots 12..18 cover every defense element. Index 3 handles unknown IDs.
 	var element := ctx.attack_element_type
 	var affinity := 1.0
 	var power := 1.0
@@ -153,19 +145,20 @@ func _compile_elements(ctx: DamageCtx, battle: Object, source: BaseUnit, modify:
 			if element == 2 and skill and battle.draft.get_card_level(&"qing_teng") > 0:
 				card += float(battle.draft.ranked_value(&"qing_teng", [0.04, 0.07, 0.10]))
 			if element == 3 and battle.draft.get_card_level(&"gonggong_tide") > 0:
-				if args.size() == STRIDE:
+				if not packed:
 					return _reject(&"per_target_speed")
 				tide = 1.0 + float(battle.draft.ranked_value(&"gonggong_tide", [0.04, 0.07, 0.10]))
 			if element == 4 and battle.draft.get_card_level(&"zhurong_melt") > 0:
-				if args.size() == STRIDE:
+				if not packed:
 					return _reject(&"per_target_burn_group")
 				melt = 1.0 + float(battle.draft.ranked_value(&"zhurong_melt", [0.03, 0.05, 0.07]))
-	if args.size() > STRIDE:
-		args[21] = tide
-		args[22] = melt
-	args[Slot.FALLBACK_ELEMENT] = affinity * power * card
+	command.tide = tide
+	command.melt = melt
+	command.fallback_element = affinity * power * card
+	_elements.resize(Matrix.ELEMENT_COUNT)
 	for defense in Matrix.ELEMENT_COUNT:
-		args[Slot.NORMAL + defense] = Matrix.get_multiplier(element, defense) * affinity * power * card
+		_elements[defense] = Matrix.get_multiplier(element, defense) * affinity * power * card
+	command.elements = _elements
 	return true
 
 
@@ -179,7 +172,7 @@ func submit(world: Object, targets: PackedInt64Array, ctx: DamageCtx, battle: Ob
 		return -1
 	if not compile(ctx, battle, source_modifiers, target_modifiers):
 		return -1
-	var count: int = world.submit_damage_batch(targets, args, rng, on_hit)
+	var count: int = world.submit_damage_batch(targets, command, rng, on_hit)
 	if count < 0:
 		_reject(&"world_rejected")
 	return count

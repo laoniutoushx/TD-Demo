@@ -84,11 +84,11 @@ inline void TDCombatWorld::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("position_at","handle"), &TDCombatWorld::position_at);
 	ClassDB::bind_method(D_METHOD("spec_id","handle"), &TDCombatWorld::spec_id);
 	ClassDB::bind_method(D_METHOD("alive","handle"), &TDCombatWorld::alive);
-	ClassDB::bind_method(D_METHOD("row_state","handle"), &TDCombatWorld::row_state);
+	ClassDB::bind_method(D_METHOD("snapshot","handle"), &TDCombatWorld::snapshot);
+	ClassDB::bind_method(D_METHOD("speed_at","handle"), &TDCombatWorld::speed_at);
+	ClassDB::bind_method(D_METHOD("control_mask","handle"), &TDCombatWorld::control_mask);
 	ClassDB::bind_method(D_METHOD("set_view","handle","attached"), &TDCombatWorld::set_view);
-	ClassDB::bind_method(D_METHOD("apply_damage_batch_packed","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out"), &TDCombatWorld::apply_damage_batch_packed);
-	ClassDB::bind_method(D_METHOD("apply_damage_batch_curses","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out","multipliers","offset"), &TDCombatWorld::apply_damage_batch_curses);
-	ClassDB::bind_method(D_METHOD("apply_damage_span","order","start","args","rng","origin","radius","exclude","quiet","approved","channels","out","multipliers","offset","visuals","mode"), &TDCombatWorld::apply_damage_span);
+	ClassDB::bind_method(D_METHOD("resolve_span","request","result"), &TDCombatWorld::resolve_span);
 	ClassDB::bind_method(D_METHOD("confirm_lethal","handle"), &TDCombatWorld::confirm_lethal);
 	ClassDB::bind_method(D_METHOD("submit_damage_batch","targets","command","rng","on_hit"), &TDCombatWorld::submit_damage_batch);
 	ClassDB::bind_method(D_METHOD("retire_batch","handles"), &TDCombatWorld::retire_batch);

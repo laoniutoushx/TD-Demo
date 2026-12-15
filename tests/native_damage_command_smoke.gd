@@ -88,7 +88,10 @@ func _run() -> void:
 		_battle.draft.affinity[i] = i * 3.25
 		_source.runtime.element_affinities[i] = 1.5
 	_battle.draft.card_stacks[&"qing_teng"] = 2
-	_preflight()
+	if ClassDB.class_exists(&"TDDamageCommand"):
+		_preflight()
+	else:
+		_reject(_make_context(0, null), &"unsupported_runtime")
 	if _world != null:
 		_setup_world()
 		# Every batch interleaves defense elements 0..6. Cases vary source,
@@ -143,14 +146,14 @@ func _preflight() -> void:
 		var initial_damage: float = ctx.damage
 		assert(_compiler.compile(ctx, _battle, modify), str(_compiler.rejected))
 		assert(ctx.damage == initial_damage and _compiler.rng == _battle.combat_rng)
-		assert(_compiler.args.size() == 21)
-		assert(_compiler.args[1] == initial_damage)
-		assert(_compiler.args[2] == (_source.damage_dealt_mult if modify else ctx.damage_dealt_mult))
-		assert(_compiler.args[10] == 1.5)
+		assert(_compiler.command.valid())
+		assert(_compiler.command.base == initial_damage)
+		assert(_compiler.command.outgoing == (_source.damage_dealt_mult if modify else ctx.damage_dealt_mult))
+		assert(_compiler.command.elite_multiplier == 1.5)
 		for defense in range(-1, 7):
 			target.defense_element_type = defense
 			var expected: float = _resolver._element_multiplier(ctx, target, _source, _battle, null, modify, true)
-			assert(_compiler.args[3 if defense < 0 else 12 + defense] == expected)
+			assert((_compiler.command.fallback_element if defense < 0 else _compiler.command.elements[defense]) == expected)
 	var sample = _make_context(0, null)
 	_source.action_damage_callback_list.append(_record)
 	_reject(sample, &"source_callbacks")
@@ -164,12 +167,12 @@ func _preflight() -> void:
 	_battle.draft.card_stacks[&"gonggong_tide"] = 1
 	_reject(_make_context(3, null), &"per_target_speed")
 	assert(_compiler.compile(_make_context(3, null), _battle, true, true, true))
-	assert(_compiler.args[21] > 1.0)
+	assert(_compiler.command.tide > 1.0)
 	_battle.draft.card_stacks.erase(&"gonggong_tide")
 	_battle.draft.card_stacks[&"zhurong_melt"] = 1
 	_reject(_make_context(4, null), &"per_target_burn_group")
 	assert(_compiler.compile(_make_context(4, null), _battle, true, true, true))
-	assert(_compiler.args[22] > 1.0)
+	assert(_compiler.command.melt > 1.0)
 	_battle.draft.card_stacks.erase(&"zhurong_melt")
 	sample.damage = NAN
 	_reject(sample, &"nonfinite_damage")
@@ -179,7 +182,7 @@ func _preflight() -> void:
 
 func _reject(ctx: Variant, reason: StringName) -> void:
 	assert(not _compiler.compile(ctx, _battle))
-	assert(_compiler.rejected == reason and _compiler.args.is_empty() and _compiler.rng == null)
+	assert(_compiler.rejected == reason and _compiler.command == null and _compiler.rng == null)
 
 
 func _setup_world() -> void:
@@ -202,98 +205,152 @@ func _setup_world() -> void:
 
 
 func _check_curse_prefix() -> void:
-	var args := PackedFloat64Array([3, 100, 1, 1, 0, 0, 1, 0, 1, 0, 1, 0,
-			1, 1, 1, 1, 1, 1, 1, -1, 0, 1, 1, 0])
+	var command: RefCounted = ClassDB.instantiate(&"TDDamageCommand")
+	command.category = 3
+	command.base = 100
 	var order := [0]
 	for i in 3:
 		order.append(_world.spawn_resolved(1, 1, _rows[0], 4, 0, 0, 0, 0))
-	var packet := []
+	var request: RefCounted = ClassDB.instantiate(&"TDDamageSpanRequest")
+	var result: RefCounted = ClassDB.instantiate(&"TDDamageSpanResult")
 	var rng: RandomNumberGenerator = _battle.combat_rng
 	var before := rng.state
 	var weights := PackedFloat64Array([1, 1.25])
-	assert(_world.apply_damage_batch_curses(order, 1, args, rng, Vector3.ZERO, -1, 0,
-		true, 0, {}, packet, weights, 1) == 2)
-	assert(packet[0] == 2 and _world.health(order[1]) == 99900 and _world.health(order[2]) == 99875)
+	request.prepare(command, rng, order, {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.curses(weights, 1)
+	request.resume(1, true, 0, 0)
+	assert(_world.resolve_span(request, result) == 2)
+	assert(result.quiet_count == 2 and _world.health(order[1]) == 99900 and _world.health(order[2]) == 99875)
 	assert(_world.health(order[3]) == 100000)
-	assert(_world.apply_damage_batch_curses(order, 3, args, rng, Vector3.ZERO, -1, 0,
-		true, 0, {}, packet, weights, 1) == -1)
+	request.prepare(command, rng, order, {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.curses(weights, 1)
+	request.resume(3, true, 0, 0)
+	assert(_world.resolve_span(request, result) == -1)
 	assert(rng.state == before and _world.health(order[3]) == 100000)
 	# Two inherited crits on one active bucket, audio only once.
-	var visual := []
+	var visual: RefCounted = result.visuals
 	var h: int = order[3]
-	assert(_world.apply_damage_span([h,h], 0, args, rng, Vector3.ZERO, -1, 0, true, 0,
-		{-h: 1}, packet, PackedFloat64Array(), 0, visual, 1 | 2 | 8 | 16) == 2)
-	assert(visual == [0,h,100.0,3,1,h,100.0,2] and _world.health(h) == 99800)
+	request.prepare(command, rng, [h,h], {-h: 1})
+	request.area(Vector3.ZERO, -1, 0)
+	request.resume(0, true, 0, 1 | 2 | 8 | 16)
+	assert(_world.resolve_span(request, result) == 2)
+	assert(visual.size() == 2 and _world.health(h) == 99800)
+	for i in 2:
+		assert(visual.ordinal(i) == i and visual.handle(i) == h and visual.damage(i) == 100)
+	assert(visual.flags(0) == 3 and visual.flags(1) == 2)
+	# A malformed retry must leave even the previous output intact.
+	command.crit_chance = 1
+	command.elements = PackedFloat64Array([1, NAN, 1, 1, 1, 1, 1])
+	assert(_world.resolve_span(request, result) == -1)
+	assert(result.quiet_count == 2 and visual.size() == 2 and _world.health(h) == 99800)
+	command.elements = PackedFloat64Array()
+	request.resume(0, true, 0, 128)
+	assert(_world.resolve_span(request, result) == -1)
+	assert(result.quiet_count == 2 and visual.size() == 2 and _world.health(h) == 99800)
 	assert(rng.state == before)
-	# The new slot applies spirit before a guaranteed crit. Legacy commands
+	# Pre-crit applies spirit before a guaranteed crit. Post-crit commands
 	# continue to add the percentage after the roll.
-	args[7] = 1
-	args[8] = 2
-	args[9] = 0.01
-	args.append(1.5)
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0, true, 0,
-		{}, packet, PackedFloat64Array(), 0, visual, 2 | 16) == 1)
-	assert(visual == [0,h,3300.0,2] and _world.health(h) == 96500)
-	args.resize(24)
-	assert(_world.apply_damage_batch_packed([h], 0, args, rng, Vector3.ZERO, -1, 0,
-		true, 0, {}, packet) == 1)
-	assert(packet[3] == 1200 and packet[6])
-	args[7] = 0
-	args[9] = 0
-	var pair := PackedFloat64Array([1.25, 1])
+	command.crit_chance = 1
+	command.crit_multiplier = 2
+	command.percent = 0.01
+	command.percent_before_crit = true
+	command.spirit = 1.5
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.resume(0, true, 0, 2 | 16)
+	assert(_world.resolve_span(request, result) == 1)
+	assert(visual.size() == 1 and visual.ordinal(0) == 0 and visual.handle(0) == h and visual.damage(0) == 3300 and visual.flags(0) == 2 and _world.health(h) == 96500)
+	command.percent_before_crit = false
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.resume(0, true, 0, 0)
+	assert(_world.resolve_span(request, result) == 1)
+	assert(result.hp == 1200 and result.critical)
+	command.crit_chance = 0
+	command.percent = 0
 	for spec in [5, 6]:
 		var claim: int = _world.submit_buff_batch(PackedInt64Array([h]), 0, spec, 2)[0]
 		assert(claim > 0)
 		var health: float = _world.health(h)
-		assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-			true, 0, {}, packet, pair, 0, visual, 32) == 1)
+		request.prepare(command, rng, [h], {})
+		request.area(Vector3.ZERO, -1, 0)
+		request.dual_curses(1.25, 1.0)
+		request.resume(0, true, 0, 32)
+		assert(_world.resolve_span(request, result) == 1)
 		assert(health - _world.health(h) == (100 if spec == 5 else 125))
 	_world.set_view(h, true)
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-		true, 0, {}, packet, pair, 0, visual, 32) == 0 and packet[1] == h)
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.dual_curses(1.25, 1.0)
+	request.resume(0, true, 0, 32)
+	assert(_world.resolve_span(request, result) == 0 and result.blocked == h)
 	var flags: Dictionary = load("res://System/combat/view_observation.gd").bind()
 	var mode: int = flags.SPAN_VIEWS | flags.SPAN_PRESENT | flags.SPAN_CURSE
 	for mask in [flags.OBS_SIGNAL, 0, -1]:
 		if mask >= 0:
 			_world.observe_view(h, mask, true, false)
-		assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-			true, 0, {}, packet, pair, 0, visual, mode) == int(mask == 0))
+		request.prepare(command, rng, [h], {})
+		request.area(Vector3.ZERO, -1, 0)
+		request.dual_curses(1.25, 1.0)
+		request.resume(0, true, 0, mode)
+		assert(_world.resolve_span(request, result) == int(mask == 0))
 	_world.bind_observers(h, 0, false, false)
 	for bit in [flags.OBS_TEMP_SHIELD, flags.OBS_DAMAGE_CB, flags.OBS_LEGACY_EVASION, flags.OBS_SIGNAL,
 			flags.OBS_HIT_TRAITS, flags.OBS_RULE_OWNER, flags.OBS_META_IMMUNE]:
 		_world.set_observer(h, bit, true)
-		assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-			true, 0, {}, packet, pair, 0, visual, mode) == 0)
+		request.prepare(command, rng, [h], {})
+		request.area(Vector3.ZERO, -1, 0)
+		request.dual_curses(1.25, 1.0)
+		request.resume(0, true, 0, mode)
+		assert(_world.resolve_span(request, result) == 0)
 		_world.set_observer(h, bit, false)
 	_world.set_observed_status(h, false, true, false)
 	for repeat in 2:
 		var view_hp: float = _world.health(h)
-		assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-			true, 0, {}, packet, pair, 0, visual, mode) == 1 and view_hp - _world.health(h) == 125)
+		request.prepare(command, rng, [h], {})
+		request.area(Vector3.ZERO, -1, 0)
+		request.dual_curses(1.25, 1.0)
+		request.resume(0, true, 0, mode)
+		assert(_world.resolve_span(request, result) == 1 and view_hp - _world.health(h) == 125)
 	_world.set_view(h, false)
 	_world.set_view(h, true)
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-		true, 0, {}, packet, pair, 0, visual, mode) == 0)
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.dual_curses(1.25, 1.0)
+	request.resume(0, true, 0, mode)
+	assert(_world.resolve_span(request, result) == 0)
 	var previous: float = _world.health(h)
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, h,
-		true, 0, {}, packet, pair, 0, visual, 32) == 1 and _world.health(h) == previous)
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, -1, 0,
-		true, h, {}, packet, pair, 0, visual, 32) == 1 and _world.health(h) == previous - 100)
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, h)
+	request.dual_curses(1.25, 1.0)
+	request.resume(0, true, 0, 32)
+	assert(_world.resolve_span(request, result) == 1 and _world.health(h) == previous)
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, -1, 0)
+	request.dual_curses(1.25, 1.0)
+	request.resume(0, true, h, 32)
+	assert(_world.resolve_span(request, result) == 1 and _world.health(h) == previous - 100)
 	_world.set_view(h, false)
 	# Magic breaks the shell, pure ignores it. A borrowed second row
 	# must remain untouched until the caller has drained the first packet.
 	var armored: int = _world.spawn_resolved(2, 1, _rows[1], 4, 0, 0, 0, 0)
-	args[0] = 2
+	command.category = 2
 	_world.set_view(h, true)
 	var held: float = _world.health(h)
-	assert(_world.apply_damage_span([armored, h], 0, args, rng, Vector3.ZERO, 50, 0,
-		true, 0, {}, packet, PackedFloat64Array(), 0, visual, 16 | 4 | 1) == 1)
-	assert(packet[1] == h and _world.health(h) == held and visual.size() == 4 and visual[3] == 5)
+	request.prepare(command, rng, [armored,h], {})
+	request.area(Vector3.ZERO, 50, 0)
+	request.resume(0, true, 0, 16 | 4 | 1)
+	assert(_world.resolve_span(request, result) == 1)
+	assert(result.blocked == h and _world.health(h) == held and visual.size() == 1 and visual.flags(0) == 5)
 	_world.set_view(h, false)
-	args[0] = 3
-	assert(_world.apply_damage_span([h], 0, args, rng, Vector3.ZERO, 50, 0,
-		true, 0, {}, packet, PackedFloat64Array(), 0, visual, 16) == 1)
-	assert(visual.is_empty() and _world.health(h) == held - 100)
+	command.category = 3
+	request.prepare(command, rng, [h], {})
+	request.area(Vector3.ZERO, 50, 0)
+	request.resume(0, true, 0, 16)
+	assert(_world.resolve_span(request, result) == 1)
+	assert(visual.size() == 0 and _world.health(h) == held - 100)
 
 
 func _record(handle: int, seq: int, hp: float, shell: float, shield: float, critical: bool,

@@ -248,7 +248,7 @@ func update_control_block_mask(capability: StringName, allowed: bool) -> void:
 	super.update_control_block_mask(capability, allowed)
 	_script_controls = _control_block_mask
 	_world.sync_proxy_control(world_handle, _script_controls)
-	_control_block_mask = int(_world.row_state(world_handle)[10])
+	_control_block_mask = int(_world.control_mask(world_handle))
 
 
 func _on_control_state_changed(capability: StringName, _allowed: bool) -> void:
@@ -265,8 +265,8 @@ func _on_control_state_changed(capability: StringName, _allowed: bool) -> void:
 func refresh_from_world(level: int, terminal := false) -> void:
 	if not is_instance_valid(_world) or not _world.valid(world_handle) or (not terminal and not is_alive()):
 		return
-	var row: PackedFloat64Array = _world.row_state(world_handle)
-	if row.size() < 12:
+	var row: Dictionary = _world.snapshot(world_handle)
+	if row.is_empty():
 		return
 	# HP, armor, shell and shield are direct reads from the borrowed row.
 	# Synchronize only fields which BaseUnit still stores locally.
@@ -274,24 +274,24 @@ func refresh_from_world(level: int, terminal := false) -> void:
 	if runtime.unit_level != level:
 		runtime.unit_level = level
 		level_changed.emit(self, level)
-	if max_health != row[1]:
-		max_health = row[1]
-	if mana != row[2]:
-		mana = row[2]
-	if magic_resistance != row[6]:
-		magic_resistance = row[6]
-	if move_speed != row[7]:
-		move_speed = row[7]
-	is_burning = (int(row[9]) & 128) != 0
-	_control_block_mask = int(row[10])
+	if max_health != row.max_hp:
+		max_health = row.max_hp
+	if mana != row.mana:
+		mana = row.mana
+	if magic_resistance != row.magic_resistance:
+		magic_resistance = row.magic_resistance
+	if move_speed != row.speed:
+		move_speed = row.speed
+	is_burning = (int(row.flags) & 128) != 0
+	_control_block_mask = int(row.control_mask)
 	current_state = EnemyState.STUN if _control_block_mask & CTRL_NO_MOVE else EnemyState.WALKING
-	if damage_taken_mult != row[11]:
-		damage_taken_mult = row[11]
-	if row.size() >= 14:
-		if health_recove_rate_factor != row[12]:
-			health_recove_rate_factor = row[12]
-		if health_regen_pct != row[13]:
-			health_regen_pct = row[13]
+	if damage_taken_mult != row.taken:
+		damage_taken_mult = row.taken
+	if row.has("regen_pct"):
+		if health_recove_rate_factor != row.regen:
+			health_recove_rate_factor = row.regen
+		if health_regen_pct != row.regen_pct:
+			health_regen_pct = row.regen_pct
 	_syncing = false
 
 
